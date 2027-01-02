@@ -1,0 +1,2465 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>USDCLayerWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.usd</a> &gt; <span class="el_source">USDCLayerWriter.java</span></div><h1>USDCLayerWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.usd;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.USDUpAxis;
+import com.irurueta.geometry.io.internal.core.UTF8Encoder;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Writes the calls of {@link USDLayerWriter} as a crate (USDC) file of version 0.8.0, the binary encoding of OpenUSD
+ * (specified only by {@code crateFile.cpp}). Every call describes the same prims, properties and values as
+ * {@link USDALayerWriter}, so {@code usdcat} prints the same text for both.
+ * &lt;p&gt;
+ * The file is written to a {@link File}, because the header, which comes first, is completed at the end (it holds the
+ * position of the table of contents). Values (arrays and out-of-line scalars) are written in the order of the calls,
+ * and when the layer ends the six structural sections follow: {@code TOKENS}, {@code STRINGS}, {@code FIELDS},
+ * {@code FIELDSETS}, {@code PATHS} and {@code SPECS}, and the table of contents. Their integers use the coding of
+ * OpenUSD and LZ4 blocks made only of literals ({@link USDCCompression}).
+ * &lt;p&gt;
+ * Arrays of floats and of integers are written raw, aligned to 8 bytes and straight from the arrays of the caller,
+ * which are never kept. The exceptions are the arrays of equal integers written by
+ * {@link #constantIntArray(String, int, long)} and, when enabled with {@link #setCompressedIntArrayLimit(int)}, the
+ * integer arrays written by {@link #intArray(String, int[], int)}; those of at least {@value #MIN_COMPRESSED_ARRAY}
+ * elements are compressed, as OpenUSD does.
+ * &lt;p&gt;
+ * Memory: only tokens, strings, paths, fields, sets of fields and specs are kept in the heap, in primitive arrays that
+ * grow with the number of prims and properties, never with the number of vertices or faces. Positions are
+ * {@code long}. This class does not use {@code GLTFBufferOutput}: that class stages several buffers and keeps the
+ * locations of its arrays, while this one needs only a little-endian block over a single file whose header is
+ * rewritten at the end.
+ * &lt;p&gt;
+ * The output is deterministic: the same calls give the same bytes.
+ */
+public class USDCLayerWriter extends USDLayerWriter {
+
+    /**
+     * Default size in bytes of the block that is written to the file at once.
+     */
+    static final int DEFAULT_BUFFER_SIZE = 65536;
+
+    /**
+     * Number of elements from which OpenUSD compresses an array of integers; shorter arrays are always raw.
+     */
+    static final int MIN_COMPRESSED_ARRAY = 16;
+
+    /**
+     * Smallest block size.
+     */
+    private static final int MIN_BUFFER_SIZE = 16;
+
+    /**
+     * Alignment in bytes of the arrays written raw.
+     */
+    private static final int ALIGNMENT = 8;
+
+    /**
+     * Number of bytes of an integer.
+     */
+    private static final int INT_BYTES = 4;
+
+    /**
+     * Number of bytes of a long.
+     */
+    private static final int LONG_BYTES = 8;
+
+    /**
+     * Number of bytes of the name of a section in the table of contents.
+     */
+    private static final int SECTION_NAME_BYTES = 16;
+
+    /**
+     * Number of reserved bytes at the end of the header.
+     */
+    private static final int RESERVED_BYTES = 64;
+
+    /**
+     * Largest number of bytes of an array or an out-of-line value that is compared with the previous ones to write
+     * it only once.
+     */
+    private static final int DEDUP_LIMIT = 1024;
+
+    /**
+     * Shift of the type in a value representation.
+     */
+    private static final int TYPE_SHIFT = 48;
+
+    /**
+     * Position of the bit of a value representation that marks an array.
+     */
+    private static final int ARRAY_BIT_POSITION = 63;
+
+    /**
+     * Position of the bit of a value representation that marks an inlined value.
+     */
+    private static final int INLINED_BIT_POSITION = 62;
+
+    /**
+     * Position of the bit of a value representation that marks a compressed array.
+     */
+    private static final int COMPRESSED_BIT_POSITION = 61;
+
+    /**
+     * Jump value of a prim that has a child but no sibling.
+     */
+    private static final int JUMP_ONLY_CHILD = -1;
+
+    /**
+     * Jump value of a prim that has neither child nor sibling.
+     */
+    private static final int JUMP_LEAF = -2;
+
+    /**
+     * Bit of a value representation that marks an array.
+     */
+    private static final long ARRAY_BIT = 1L &lt;&lt; ARRAY_BIT_POSITION;
+
+    /**
+     * Bit of a value representation that marks an inlined value.
+     */
+    private static final long INLINED_BIT = 1L &lt;&lt; INLINED_BIT_POSITION;
+
+    /**
+     * Bit of a value representation that marks a compressed array.
+     */
+    private static final long COMPRESSED_BIT = 1L &lt;&lt; COMPRESSED_BIT_POSITION;
+
+    /**
+     * Mask of 32 bits.
+     */
+    private static final long INT_MASK = 0xFFFFFFFFL;
+
+    /**
+     * Mask of a byte.
+     */
+    private static final int BYTE_MASK = 0xFF;
+
+    /**
+     * Number of bits of a byte.
+     */
+    private static final int BYTE_BITS = 8;
+
+    /**
+     * Number of bits of the token of a key of a path.
+     */
+    private static final int TOKEN_BITS = 31;
+
+    /**
+     * Smallest integer that a signed byte holds.
+     */
+    private static final int MIN_BYTE = -128;
+
+    /**
+     * Largest integer that a signed byte holds.
+     */
+    private static final int MAX_BYTE = 127;
+
+    /**
+     * Largest integer that an unsigned byte holds.
+     */
+    private static final int MAX_UNSIGNED_BYTE = 255;
+
+    /**
+     * Code of the type of a value: {@code bool}.
+     */
+    private static final int T_BOOL = 1;
+
+    /**
+     * Code of the type of a value: {@code uchar}.
+     */
+    private static final int T_UCHAR = 2;
+
+    /**
+     * Code of the type of a value: {@code int}.
+     */
+    private static final int T_INT = 3;
+
+    /**
+     * Code of the type of a value: {@code uint}.
+     */
+    private static final int T_UINT = 4;
+
+    /**
+     * Code of the type of a value: {@code int64}.
+     */
+    private static final int T_INT64 = 5;
+
+    /**
+     * Code of the type of a value: {@code uint64}.
+     */
+    private static final int T_UINT64 = 6;
+
+    /**
+     * Code of the type of a value: {@code float}.
+     */
+    private static final int T_FLOAT = 8;
+
+    /**
+     * Code of the type of a value: {@code double}.
+     */
+    private static final int T_DOUBLE = 9;
+
+    /**
+     * Code of the type of a value: {@code string}.
+     */
+    private static final int T_STRING = 10;
+
+    /**
+     * Code of the type of a value: {@code token}.
+     */
+    private static final int T_TOKEN = 11;
+
+    /**
+     * Code of the type of a value: {@code asset}.
+     */
+    private static final int T_ASSET = 12;
+
+    /**
+     * Code of the type of a value: {@code matrix2d}.
+     */
+    private static final int T_MATRIX2D = 13;
+
+    /**
+     * Code of the type of a value: {@code matrix3d}.
+     */
+    private static final int T_MATRIX3D = 14;
+
+    /**
+     * Code of the type of a value: {@code matrix4d}.
+     */
+    private static final int T_MATRIX4D = 15;
+
+    /**
+     * Code of the type of a value: {@code double2}.
+     */
+    private static final int T_VEC2D = 19;
+
+    /**
+     * Code of the type of a value: {@code float2}.
+     */
+    private static final int T_VEC2F = 20;
+
+    /**
+     * Code of the type of a value: {@code int2}.
+     */
+    private static final int T_VEC2I = 22;
+
+    /**
+     * Code of the type of a value: {@code double3}.
+     */
+    private static final int T_VEC3D = 23;
+
+    /**
+     * Code of the type of a value: {@code float3}.
+     */
+    private static final int T_VEC3F = 24;
+
+    /**
+     * Code of the type of a value: {@code int3}.
+     */
+    private static final int T_VEC3I = 26;
+
+    /**
+     * Code of the type of a value: {@code double4}.
+     */
+    private static final int T_VEC4D = 27;
+
+    /**
+     * Code of the type of a value: {@code float4}.
+     */
+    private static final int T_VEC4F = 28;
+
+    /**
+     * Code of the type of a value: {@code int4}.
+     */
+    private static final int T_VEC4I = 30;
+
+    /**
+     * Code of the type of a value: list of tokens with operations.
+     */
+    private static final int T_TOKEN_LIST_OP = 32;
+
+    /**
+     * Code of the type of a value: list of paths with operations.
+     */
+    private static final int T_PATH_LIST_OP = 34;
+
+    /**
+     * Code of the type of a value: vector of tokens.
+     */
+    private static final int T_TOKEN_VECTOR = 41;
+
+    /**
+     * Code of the type of a value: specifier of a prim.
+     */
+    private static final int T_SPECIFIER = 42;
+
+    /**
+     * Code of the type of a value: variability of a property.
+     */
+    private static final int T_VARIABILITY = 44;
+
+    /**
+     * Code of a spec: attribute.
+     */
+    private static final int SPEC_ATTRIBUTE = 1;
+
+    /**
+     * Code of a spec: prim.
+     */
+    private static final int SPEC_PRIM = 6;
+
+    /**
+     * Code of a spec: pseudo root.
+     */
+    private static final int SPEC_PSEUDO_ROOT = 7;
+
+    /**
+     * Code of a spec: relationship.
+     */
+    private static final int SPEC_RELATIONSHIP = 8;
+
+    /**
+     * Header of a list operation with explicit items.
+     */
+    private static final int LIST_EXPLICIT = 3;
+
+    /**
+     * Header of a list operation with prepended items.
+     */
+    private static final int LIST_PREPENDED = 32;
+
+    /**
+     * Name of the field of the specifier of a prim.
+     */
+    private static final String F_SPECIFIER = &quot;specifier&quot;;
+
+    /**
+     * Name of the field of the type of a prim or a property.
+     */
+    private static final String F_TYPE_NAME = &quot;typeName&quot;;
+
+    /**
+     * Name of the field of the names of the children of a prim.
+     */
+    private static final String F_PRIM_CHILDREN = &quot;primChildren&quot;;
+
+    /**
+     * Name of the field of the names of the properties of a prim.
+     */
+    private static final String F_PROPERTIES = &quot;properties&quot;;
+
+    /**
+     * Name of the field that tells that a property is custom.
+     */
+    private static final String F_CUSTOM = &quot;custom&quot;;
+
+    /**
+     * Name of the field of the variability of a property.
+     */
+    private static final String F_VARIABILITY = &quot;variability&quot;;
+
+    /**
+     * Name of the field of the value of an attribute.
+     */
+    private static final String F_DEFAULT = &quot;default&quot;;
+
+    /**
+     * Name of the field of the connections of an attribute.
+     */
+    private static final String F_CONNECTION_PATHS = &quot;connectionPaths&quot;;
+
+    /**
+     * Name of the field of the targets of a relationship.
+     */
+    private static final String F_TARGET_PATHS = &quot;targetPaths&quot;;
+
+    /**
+     * Name of the section of tokens.
+     */
+    private static final String S_TOKENS = &quot;TOKENS&quot;;
+
+    /**
+     * Name of the section of strings.
+     */
+    private static final String S_STRINGS = &quot;STRINGS&quot;;
+
+    /**
+     * Name of the section of fields.
+     */
+    private static final String S_FIELDS = &quot;FIELDS&quot;;
+
+    /**
+     * Name of the section of sets of fields.
+     */
+    private static final String S_FIELDSETS = &quot;FIELDSETS&quot;;
+
+    /**
+     * Name of the section of paths.
+     */
+    private static final String S_PATHS = &quot;PATHS&quot;;
+
+    /**
+     * Name of the section of specs.
+     */
+    private static final String S_SPECS = &quot;SPECS&quot;;
+
+    /**
+     * Name of the token that is always the first one: it cannot be the element of a property, and negative indices
+     * mark properties in the paths.
+     */
+    private static final String FIRST_TOKEN = &quot;;-)&quot;;
+
+    /**
+     * Start of the message of a value that does not fit its type.
+     */
+    private static final String BAD_VALUE = &quot;The value does not fit the type &quot;;
+
+    /**
+     * Start of the message of a type that is not supported.
+     */
+    private static final String UNSUPPORTED_TYPE = &quot;Unsupported type: &quot;;
+
+    /**
+     * Message of a count that is not valid.
+     */
+    private static final String INVALID_COUNT = &quot;Invalid count&quot;;
+
+    /**
+     * Message of data that did not have the expected size.
+     */
+    private static final String WRONG_SIZE = &quot;Wrong number of bytes written&quot;;
+
+    /**
+     * Multiplier of the hash codes.
+     */
+    private static final int HASH_MULTIPLIER = 31;
+
+    /**
+     * Number of components of a tuple of 3.
+     */
+    private static final int TUPLE_3 = 3;
+
+    /**
+     * Number of components of a tuple of 4, and of a matrix of 2 by 2.
+     */
+    private static final int TUPLE_4 = 4;
+
+    /**
+     * Number of components of a matrix of 3 by 3.
+     */
+    private static final int MATRIX_3_SIZE = 9;
+
+    /**
+     * Number of components of a matrix of 4 by 4.
+     */
+    private static final int MATRIX_4_SIZE = 16;
+
+    /**
+     * Number of bytes of the version in the header.
+     */
+    private static final int VERSION_BYTES = 3;
+
+    /**
+     * Start of the message of an invalid path.
+     */
+    private static final String BAD_PATH = &quot;Invalid path: &quot;;
+
+    /**
+     * Suffix of the type of an array.
+     */
+    private static final String ARRAY_SUFFIX = &quot;[]&quot;;
+
+    /**
+     * Message of a layer that is not open.
+     */
+    private static final String NOT_OPEN = &quot;The layer is not open&quot;;
+
+    /**
+     * Message of a value that is not finite.
+     */
+    private static final String NOT_FINITE = &quot;A USD layer cannot hold a value that is not finite&quot;;
+
+    /**
+     * Code point that replaces an unpaired surrogate.
+     */
+    private static final int REPLACEMENT = 0xFFFD;
+
+    /**
+     * First code point that is not in the basic multilingual plane.
+     */
+    private static final int BMP_LIMIT = 0x10000;
+
+    /**
+     * Zeros used as padding.
+     */
+<span class="fc" id="L523">    private static final byte[] ZEROS = new byte[ALIGNMENT * ALIGNMENT];</span>
+
+    /**
+     * Index of the node of the root path.
+     */
+    private static final int ROOT_NODE = 0;
+
+    /**
+     * Value representation of {@code false}.
+     */
+<span class="fc" id="L533">    private static final long FALSE_REP = rep(T_BOOL, INLINED_BIT, 0L);</span>
+
+    /**
+     * Value representation of the specifier {@code def}.
+     */
+<span class="fc" id="L538">    private static final long DEF_REP = rep(T_SPECIFIER, INLINED_BIT, 0L);</span>
+
+    /**
+     * Types by name.
+     */
+<span class="fc" id="L543">    private static final Map&lt;String, TypeInfo&gt; TYPES = types();</span>
+
+    /**
+     * File that is written.
+     */
+    private final RandomAccessFile file;
+
+    /**
+     * Channel of the file.
+     */
+    private final FileChannel channel;
+
+    /**
+     * Block that is written to the file at once.
+     */
+    private final ByteBuffer buffer;
+
+    /**
+     * Scratch space of a value that is compared with the previous ones.
+     */
+<span class="fc" id="L563">    private final ByteBuffer scratch = ByteBuffer.allocate(DEDUP_LIMIT + LONG_BYTES).order(ByteOrder.LITTLE_ENDIAN);</span>
+
+    /**
+     * Stream that writes to the block.
+     */
+<span class="fc" id="L568">    private final OutputStream sink = new SinkStream();</span>
+
+    /**
+     * Tokens, in order.
+     */
+<span class="fc" id="L573">    private final List&lt;String&gt; tokens = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Index of each token.
+     */
+<span class="fc" id="L578">    private final Map&lt;String, Integer&gt; tokenIndices = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Index of the token of each string.
+     */
+<span class="fc" id="L583">    private final IntList strings = new IntList();</span>
+
+    /**
+     * Index of each string.
+     */
+<span class="fc" id="L588">    private final Map&lt;String, Integer&gt; stringIndices = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Index of the token of the name of each field.
+     */
+<span class="fc" id="L593">    private final IntList fieldTokens = new IntList();</span>
+
+    /**
+     * Value representation of each field.
+     */
+<span class="fc" id="L598">    private final List&lt;Long&gt; fieldReps = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Index of each different field.
+     */
+<span class="fc" id="L603">    private final Map&lt;FieldKey, Integer&gt; fieldIndices = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Sets of fields: indices of fields, each set terminated by {@code -1}.
+     */
+<span class="fc" id="L608">    private final IntList fieldSets = new IntList();</span>
+
+    /**
+     * Index of each different set of fields.
+     */
+<span class="fc" id="L613">    private final Map&lt;IntsKey, Integer&gt; fieldSetIndices = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Index of the path of each spec.
+     */
+<span class="fc" id="L618">    private final IntList specPaths = new IntList();</span>
+
+    /**
+     * Index of the set of fields of each spec.
+     */
+<span class="fc" id="L623">    private final IntList specFieldSets = new IntList();</span>
+
+    /**
+     * Type of each spec.
+     */
+<span class="fc" id="L628">    private final IntList specTypes = new IntList();</span>
+
+    /**
+     * Parent of each node of the tree of paths (the index of a node is the index of its path).
+     */
+<span class="fc" id="L633">    private final IntList nodeParents = new IntList();</span>
+
+    /**
+     * Element of each node: the index of its token, negated for a property.
+     */
+<span class="fc" id="L638">    private final IntList nodeElements = new IntList();</span>
+
+    /**
+     * First child of each node, or -1.
+     */
+<span class="fc" id="L643">    private final IntList nodeFirstChildren = new IntList();</span>
+
+    /**
+     * Last child of each node, or -1.
+     */
+<span class="fc" id="L648">    private final IntList nodeLastChildren = new IntList();</span>
+
+    /**
+     * Next sibling of each node, or -1.
+     */
+<span class="fc" id="L653">    private final IntList nodeSiblings = new IntList();</span>
+
+    /**
+     * Previous sibling of each node, or -1.
+     */
+<span class="fc" id="L658">    private final IntList nodePreviousSiblings = new IntList();</span>
+
+    /**
+     * Index of the spec of each node, or -1 when it has none (a path that is only referenced).
+     */
+<span class="fc" id="L663">    private final IntList nodeSpecs = new IntList();</span>
+
+    /**
+     * Node of each parent, token and kind of path.
+     */
+<span class="fc" id="L668">    private final Map&lt;Long, Integer&gt; nodeIndices = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Prims that are open, from the outermost to the innermost.
+     */
+<span class="fc" id="L673">    private final List&lt;OpenPrim&gt; openPrims = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Position and size of each section, in the order in which they were written.
+     */
+<span class="fc" id="L678">    private final List&lt;long[]&gt; sections = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Representation of each value that was written out of line and compared with the previous ones.
+     */
+<span class="fc" id="L683">    private final Map&lt;ValueKey, Long&gt; outOfLineValues = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Number of bytes that were written to the file.
+     */
+    private long flushed;
+
+    /**
+     * Maximum number of elements of an integer array that is compressed, or 0 to write them raw.
+     */
+    private int compressedIntArrayLimit;
+
+    /**
+     * Name of the default prim.
+     */
+    private String rootName;
+
+    /**
+     * Number of meters of a unit of the scene.
+     */
+    private double unit;
+
+    /**
+     * Up axis of the scene.
+     */
+    private USDUpAxis axis;
+
+    /**
+     * True once the layer has been started.
+     */
+    private boolean begun;
+
+    /**
+     * True once the layer has ended.
+     */
+    private boolean ended;
+
+    /**
+     * True once the file has been closed.
+     */
+    private boolean closed;
+
+    /**
+     * Constructor. The file is created, or truncated if it exists.
+     *
+     * @param target file to write.
+     * @throws IOException if the file cannot be opened.
+     */
+    public USDCLayerWriter(final File target) throws IOException {
+<span class="fc" id="L732">        this(target, DEFAULT_BUFFER_SIZE);</span>
+<span class="fc" id="L733">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param target     file to write, created or truncated.
+     * @param bufferSize size in bytes of the block that is written to the file at once.
+     * @throws IOException              if the file cannot be opened.
+     * @throws IllegalArgumentException if the block is too small.
+     */
+<span class="fc" id="L743">    USDCLayerWriter(final File target, final int bufferSize) throws IOException {</span>
+<span class="fc bfc" id="L744" title="All 2 branches covered.">        if (bufferSize &lt; MIN_BUFFER_SIZE) {</span>
+<span class="fc" id="L745">            throw new IllegalArgumentException(&quot;The buffer is too small&quot;);</span>
+        }
+<span class="fc" id="L747">        buffer = ByteBuffer.allocate(bufferSize).order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L748">        file = new RandomAccessFile(target, &quot;rw&quot;);</span>
+<span class="fc" id="L749">        channel = file.getChannel();</span>
+<span class="fc" id="L750">        file.setLength(0);</span>
+<span class="fc" id="L751">    }</span>
+
+    @Override
+    public void close() throws IOException {
+<span class="fc bfc" id="L755" title="All 2 branches covered.">        if (closed) {</span>
+<span class="fc" id="L756">            return;</span>
+        }
+<span class="fc" id="L758">        closed = true;</span>
+        try {
+<span class="fc bfc" id="L760" title="All 4 branches covered.">            if (begun &amp;&amp; !ended) {</span>
+<span class="fc" id="L761">                flushBuffer();</span>
+            }
+        } finally {
+<span class="fc" id="L764">            file.close();</span>
+        }
+<span class="fc" id="L766">    }</span>
+
+    /**
+     * Sets the largest integer array (see {@link #intArray(String, int[], int)}) that is written compressed, as
+     * OpenUSD does for arrays of at least {@value #MIN_COMPRESSED_ARRAY} elements. By default none is compressed.
+     *
+     * @param limit maximum number of elements, or 0 to write every array raw.
+     */
+    public void setCompressedIntArrayLimit(final int limit) {
+<span class="fc" id="L775">        compressedIntArrayLimit = limit;</span>
+<span class="fc" id="L776">    }</span>
+
+    @Override
+    public void begin(final String defaultPrim, final double metersPerUnit, final USDUpAxis upAxis)
+            throws IOException, GeometryDataException {
+<span class="fc bfc" id="L781" title="All 2 branches covered.">        if (begun) {</span>
+<span class="fc" id="L782">            throw new IllegalStateException(&quot;The layer was already started&quot;);</span>
+        }
+<span class="fc" id="L784">        requireIdentifier(defaultPrim, false);</span>
+<span class="fc" id="L785">        checkFinite(metersPerUnit);</span>
+<span class="fc bfc" id="L786" title="All 2 branches covered.">        if (metersPerUnit &lt;= 0.0) {</span>
+<span class="fc" id="L787">            throw new IllegalArgumentException(&quot;metersPerUnit must be positive&quot;);</span>
+        }
+<span class="fc" id="L789">        begun = true;</span>
+<span class="fc" id="L790">        rootName = defaultPrim;</span>
+<span class="fc" id="L791">        unit = metersPerUnit;</span>
+<span class="fc" id="L792">        axis = upAxis;</span>
+<span class="fc" id="L793">        putZeros(USDFormat.USDC_HEADER_SIZE);</span>
+<span class="fc" id="L794">        token(FIRST_TOKEN);</span>
+<span class="fc" id="L795">        addNode(-1, token(&quot;&quot;));</span>
+<span class="fc" id="L796">    }</span>
+
+    @Override
+    public void beginPrim(final String typeName, final String name, final PrimOptions options) throws IOException {
+<span class="fc" id="L800">        checkOpen();</span>
+<span class="fc" id="L801">        requireIdentifier(typeName, false);</span>
+<span class="fc" id="L802">        pushPrim(name);</span>
+<span class="fc bfc" id="L803" title="All 2 branches covered.">        final var parent = openPrims.isEmpty() ? ROOT_NODE : openPrims.get(openPrims.size() - 1).node();</span>
+<span class="fc" id="L804">        final var node = child(parent, name, false);</span>
+<span class="fc bfc" id="L805" title="All 2 branches covered.">        if (nodeSpecs.get(node) &gt;= 0) {</span>
+<span class="fc" id="L806">            popPrim();</span>
+<span class="fc" id="L807">            throw new IllegalArgumentException(&quot;Duplicated prim: &quot; + name);</span>
+        }
+<span class="fc" id="L809">        moveToEnd(node);</span>
+<span class="fc bfc" id="L810" title="All 2 branches covered.">        final var info = options == null ? PrimOptions.NONE : options;</span>
+<span class="fc bfc" id="L811" title="All 2 branches covered.">        for (final var schema : info.apiSchemas()) {</span>
+<span class="fc" id="L812">            requireIdentifier(schema, false);</span>
+<span class="fc" id="L813">        }</span>
+<span class="fc" id="L814">        openPrims.add(new OpenPrim(node, typeName, info));</span>
+<span class="fc" id="L815">    }</span>
+
+    @Override
+    public void endPrim() throws IOException {
+<span class="fc" id="L819">        checkOpen();</span>
+<span class="fc" id="L820">        popPrim();</span>
+<span class="fc" id="L821">        final var prim = openPrims.remove(openPrims.size() - 1);</span>
+<span class="fc" id="L822">        final var options = prim.options();</span>
+<span class="fc" id="L823">        final var set = new IntList();</span>
+<span class="fc" id="L824">        set.add(field(F_SPECIFIER, DEF_REP));</span>
+<span class="fc" id="L825">        set.add(field(F_TYPE_NAME, tokenRep(prim.typeName())));</span>
+<span class="fc bfc" id="L826" title="All 2 branches covered.">        if (options.kind() != null) {</span>
+<span class="fc" id="L827">            set.add(field(USDFormat.META_KIND, tokenRep(options.kind())));</span>
+        }
+<span class="fc bfc" id="L829" title="All 2 branches covered.">        if (options.displayName() != null) {</span>
+<span class="fc" id="L830">            set.add(field(USDFormat.META_DISPLAY_NAME, rep(T_STRING, INLINED_BIT, string(options.displayName()))));</span>
+        }
+<span class="fc bfc" id="L832" title="All 2 branches covered.">        if (!options.apiSchemas().isEmpty()) {</span>
+<span class="fc" id="L833">            final var schemas = new int[options.apiSchemas().size()];</span>
+<span class="fc bfc" id="L834" title="All 2 branches covered.">            for (var i = 0; i &lt; schemas.length; i++) {</span>
+<span class="fc" id="L835">                schemas[i] = token(options.apiSchemas().get(i));</span>
+            }
+<span class="fc" id="L837">            set.add(field(USDFormat.META_API_SCHEMAS, listOp(T_TOKEN_LIST_OP, LIST_PREPENDED, schemas)));</span>
+        }
+<span class="fc" id="L839">        addChildrenFields(prim.node(), set);</span>
+<span class="fc" id="L840">        addSpec(prim.node(), SPEC_PRIM, set);</span>
+<span class="fc" id="L841">    }</span>
+
+    @Override
+    public void attribute(final String type, final String name, final boolean uniform, final Object value)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L846">        checkInPrim();</span>
+<span class="fc" id="L847">        requireIdentifier(type, true);</span>
+<span class="fc" id="L848">        requireIdentifier(name, true);</span>
+<span class="fc" id="L849">        final var isArray = type.endsWith(ARRAY_SUFFIX);</span>
+<span class="fc bfc" id="L850" title="All 2 branches covered.">        final var info = typeOf(isArray ? type.substring(0, type.length() - ARRAY_SUFFIX.length()) : type);</span>
+<span class="fc bfc" id="L851" title="All 2 branches covered.">        final var rep = isArray ? packSmallArray(info, value, type) : packScalar(info, value, type);</span>
+<span class="fc" id="L852">        addAttribute(type, name, uniform, rep, null, null);</span>
+<span class="fc" id="L853">    }</span>
+
+    @Override
+    public void floatArray(final String type, final String name, final int tupleSize, final float[] values,
+                    final int count, final String interpolation) throws IOException, GeometryDataException {
+<span class="fc" id="L858">        checkInPrim();</span>
+<span class="fc" id="L859">        requireIdentifier(type, true);</span>
+<span class="fc" id="L860">        requireIdentifier(name, true);</span>
+<span class="fc bfc" id="L861" title="All 8 branches covered.">        if (tupleSize &lt; 1 || count &lt; 0 || count &gt; values.length || count % tupleSize != 0) {</span>
+<span class="fc" id="L862">            throw new IllegalArgumentException(&quot;Invalid count or tuple size&quot;);</span>
+        }
+<span class="fc bfc" id="L864" title="All 2 branches covered.">        if (!type.endsWith(ARRAY_SUFFIX)) {</span>
+<span class="fc" id="L865">            throw new IllegalArgumentException(&quot;The type is not an array: &quot; + type);</span>
+        }
+<span class="fc" id="L867">        final var info = typeOf(type.substring(0, type.length() - ARRAY_SUFFIX.length()));</span>
+<span class="fc bfc" id="L868" title="All 6 branches covered.">        if (info.kind() != Kind.FLOAT &amp;&amp; info.kind() != Kind.FLOAT_SCALAR || info.tupleSize() != tupleSize) {</span>
+<span class="fc" id="L869">            throw new IllegalArgumentException(&quot;The type does not fit the tuple size: &quot; + type);</span>
+        }
+<span class="fc bfc" id="L871" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc bfc" id="L872" title="All 2 branches covered.">            if (!Float.isFinite(values[i])) {</span>
+<span class="fc" id="L873">                throw new GeometryDataException(NOT_FINITE);</span>
+            }
+        }
+        final long rep;
+<span class="fc bfc" id="L877" title="All 4 branches covered.">        if (count &gt; 0 &amp;&amp; (long) count * Float.BYTES &lt;= DEDUP_LIMIT) {</span>
+<span class="fc" id="L878">            scratch.clear();</span>
+<span class="fc" id="L879">            scratch.putLong(count / tupleSize);</span>
+<span class="fc bfc" id="L880" title="All 2 branches covered.">            for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L881">                scratch.putFloat(values[i]);</span>
+            }
+<span class="fc" id="L883">            rep = outOfLine(info.type(), true);</span>
+        } else {
+<span class="fc" id="L885">            rep = rawArray(info.type(), count / tupleSize, (long) count * Float.BYTES, () -&gt; putFloats(values,</span>
+                    count));
+        }
+<span class="fc" id="L888">        addAttribute(type, name, false, rep, interpolation, null);</span>
+<span class="fc" id="L889">    }</span>
+
+    @Override
+    public void intArray(final String name, final int[] values, final int count)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L894">        checkInPrim();</span>
+<span class="fc" id="L895">        requireIdentifier(name, true);</span>
+<span class="fc bfc" id="L896" title="All 4 branches covered.">        if (count &lt; 0 || count &gt; values.length) {</span>
+<span class="fc" id="L897">            throw new IllegalArgumentException(INVALID_COUNT);</span>
+        }
+        final long rep;
+<span class="fc bfc" id="L900" title="All 4 branches covered.">        if (count &gt;= MIN_COMPRESSED_ARRAY &amp;&amp; count &lt;= compressedIntArrayLimit) {</span>
+<span class="fc" id="L901">            final var size = USDCCompression.compressedIntegersSize(values, count);</span>
+<span class="fc" id="L902">            rep = compressedIntArray(count, size, () -&gt; USDCCompression.compressIntegers(values, count, sink));</span>
+<span class="pc bpc" id="L903" title="1 of 4 branches missed.">        } else if (count &gt; 0 &amp;&amp; (long) count * INT_BYTES &lt;= DEDUP_LIMIT) {</span>
+<span class="fc" id="L904">            scratch.clear();</span>
+<span class="fc" id="L905">            scratch.putLong(count);</span>
+<span class="fc bfc" id="L906" title="All 2 branches covered.">            for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L907">                scratch.putInt(values[i]);</span>
+            }
+<span class="fc" id="L909">            rep = outOfLine(T_INT, true);</span>
+        } else {
+<span class="pc" id="L911">            rep = rawArray(T_INT, count, (long) count * INT_BYTES, () -&gt; putInts(values, count));</span>
+        }
+<span class="fc" id="L913">        addAttribute(USDFormat.TYPE_INT_ARRAY, name, false, rep, null, null);</span>
+<span class="fc" id="L914">    }</span>
+
+    @Override
+    public void constantIntArray(final String name, final int value, final long count) throws IOException {
+<span class="fc" id="L918">        checkInPrim();</span>
+<span class="fc" id="L919">        requireIdentifier(name, true);</span>
+<span class="fc bfc" id="L920" title="All 2 branches covered.">        if (count &lt; 0) {</span>
+<span class="fc" id="L921">            throw new IllegalArgumentException(INVALID_COUNT);</span>
+        }
+        final long array;
+<span class="fc bfc" id="L924" title="All 2 branches covered.">        if (count &gt;= MIN_COMPRESSED_ARRAY) {</span>
+<span class="fc" id="L925">            final var size = USDCCompression.compressedConstantIntegersSize(value, count);</span>
+<span class="fc" id="L926">            array = compressedIntArray(count, size, () -&gt; USDCCompression.compressConstantIntegers(value, count, sink));</span>
+<span class="fc" id="L927">        } else {</span>
+<span class="fc bfc" id="L928" title="All 2 branches covered.">            if (count == 0) {</span>
+<span class="fc" id="L929">                array = rep(T_INT, ARRAY_BIT, 0L);</span>
+            } else {
+<span class="fc" id="L931">                scratch.clear();</span>
+<span class="fc" id="L932">                scratch.putLong(count);</span>
+<span class="fc bfc" id="L933" title="All 2 branches covered.">                for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L934">                    scratch.putInt(value);</span>
+                }
+<span class="fc" id="L936">                array = outOfLine(T_INT, true);</span>
+            }
+        }
+<span class="fc" id="L939">        addAttribute(USDFormat.TYPE_INT_ARRAY, name, false, array, null, null);</span>
+<span class="fc" id="L940">    }</span>
+
+    @Override
+    public void relationship(final String name, final String targetPath) throws IOException {
+<span class="fc" id="L944">        checkInPrim();</span>
+<span class="fc" id="L945">        requireIdentifier(name, true);</span>
+<span class="fc" id="L946">        final var target = new int[]{pathNode(targetPath)};</span>
+<span class="fc" id="L947">        final var node = propertyNode(name);</span>
+<span class="fc" id="L948">        final var set = new IntList();</span>
+<span class="fc" id="L949">        set.add(field(F_VARIABILITY, rep(T_VARIABILITY, INLINED_BIT, 1L)));</span>
+<span class="fc" id="L950">        set.add(field(F_TARGET_PATHS, listOp(T_PATH_LIST_OP, LIST_EXPLICIT, target)));</span>
+<span class="fc" id="L951">        addSpec(node, SPEC_RELATIONSHIP, set);</span>
+<span class="fc" id="L952">    }</span>
+
+    @Override
+    public void end() throws IOException {
+<span class="fc" id="L956">        checkOpen();</span>
+<span class="fc bfc" id="L957" title="All 2 branches covered.">        if (getDepth() != 0) {</span>
+<span class="fc" id="L958">            throw new IllegalStateException(&quot;A prim is still open&quot;);</span>
+        }
+<span class="fc" id="L960">        ended = true;</span>
+<span class="fc" id="L961">        final var set = new IntList();</span>
+<span class="fc" id="L962">        set.add(field(USDFormat.META_DEFAULT_PRIM, tokenRep(rootName)));</span>
+<span class="fc" id="L963">        set.add(field(USDFormat.META_METERS_PER_UNIT, doubleRep(unit)));</span>
+<span class="fc" id="L964">        set.add(field(USDFormat.META_UP_AXIS, tokenRep(axis.getToken())));</span>
+<span class="fc" id="L965">        addChildrenFields(ROOT_NODE, set);</span>
+<span class="fc" id="L966">        addSpec(ROOT_NODE, SPEC_PSEUDO_ROOT, set);</span>
+
+<span class="fc" id="L968">        writeTokens();</span>
+<span class="fc" id="L969">        writeStrings();</span>
+<span class="fc" id="L970">        writeFields();</span>
+<span class="fc" id="L971">        writeFieldSets();</span>
+<span class="fc" id="L972">        writePaths();</span>
+<span class="fc" id="L973">        writeSpecs();</span>
+<span class="fc" id="L974">        final var tocOffset = position();</span>
+<span class="fc" id="L975">        writeTableOfContents();</span>
+<span class="fc" id="L976">        writeHeader(tocOffset);</span>
+<span class="fc" id="L977">        flushBuffer();</span>
+<span class="fc" id="L978">    }</span>
+
+    @Override
+    void connection(final String type, final String name, final String targetPath) throws IOException {
+<span class="fc" id="L982">        checkInPrim();</span>
+<span class="fc" id="L983">        requireIdentifier(type, true);</span>
+<span class="fc" id="L984">        requireIdentifier(name, true);</span>
+<span class="fc" id="L985">        final var target = new int[]{pathNode(targetPath)};</span>
+<span class="fc" id="L986">        addAttribute(type, name, false, -1L, null, listOp(T_PATH_LIST_OP, LIST_EXPLICIT, target));</span>
+<span class="fc" id="L987">    }</span>
+
+    @Override
+    void declaration(final String type, final String name) throws IOException {
+<span class="fc" id="L991">        checkInPrim();</span>
+<span class="fc" id="L992">        requireIdentifier(type, true);</span>
+<span class="fc" id="L993">        requireIdentifier(name, true);</span>
+<span class="fc" id="L994">        addAttribute(type, name, false, -1L, null, null);</span>
+<span class="fc" id="L995">    }</span>
+
+    @Override
+    long getLength() {
+<span class="fc" id="L999">        return position();</span>
+    }
+
+    /**
+     * Checks that the layer has been started and has not ended.
+     */
+    private void checkOpen() {
+<span class="pc bpc" id="L1006" title="1 of 6 branches missed.">        if (!begun || ended || closed) {</span>
+<span class="fc" id="L1007">            throw new IllegalStateException(NOT_OPEN);</span>
+        }
+<span class="fc" id="L1009">    }</span>
+
+    /**
+     * Checks that the layer is open and that a prim is open too.
+     */
+    private void checkInPrim() {
+<span class="fc" id="L1015">        checkOpen();</span>
+<span class="fc bfc" id="L1016" title="All 2 branches covered.">        if (openPrims.isEmpty()) {</span>
+<span class="fc" id="L1017">            throw new IllegalStateException(&quot;No prim is open&quot;);</span>
+        }
+<span class="fc" id="L1019">    }</span>
+
+    /**
+     * Checks that a number is finite.
+     *
+     * @param value number to check.
+     * @throws GeometryDataException if it is not.
+     */
+    private static void checkFinite(final double value) throws GeometryDataException {
+<span class="fc bfc" id="L1028" title="All 2 branches covered.">        if (!Double.isFinite(value)) {</span>
+<span class="fc" id="L1029">            throw new GeometryDataException(NOT_FINITE);</span>
+        }
+<span class="fc" id="L1031">    }</span>
+
+    /**
+     * Makes a value representation.
+     *
+     * @param type    code of the type.
+     * @param flags   flags (array, inlined, compressed).
+     * @param payload value or position of the value.
+     * @return representation.
+     */
+    private static long rep(final int type, final long flags, final long payload) {
+<span class="fc" id="L1042">        return ((long) type &lt;&lt; TYPE_SHIFT) | flags | payload;</span>
+    }
+
+    /**
+     * Gets the position in the file where the next byte goes.
+     *
+     * @return position.
+     */
+    private long position() {
+<span class="fc" id="L1051">        return flushed + buffer.position();</span>
+    }
+
+    /**
+     * Writes the block to the file.
+     *
+     * @throws IOException if the file cannot be written.
+     */
+    private void flushBuffer() throws IOException {
+<span class="fc" id="L1060">        buffer.flip();</span>
+<span class="fc" id="L1061">        final var length = buffer.remaining();</span>
+<span class="fc bfc" id="L1062" title="All 2 branches covered.">        while (buffer.hasRemaining()) {</span>
+<span class="fc" id="L1063">            channel.write(buffer);</span>
+        }
+<span class="fc" id="L1065">        flushed += length;</span>
+<span class="fc" id="L1066">        buffer.clear();</span>
+<span class="fc" id="L1067">    }</span>
+
+    /**
+     * Makes room for bytes in the block.
+     *
+     * @param bytes number of bytes that will be put.
+     * @throws IOException if the file cannot be written.
+     */
+    private void reserve(final int bytes) throws IOException {
+<span class="fc bfc" id="L1076" title="All 2 branches covered.">        if (buffer.remaining() &lt; bytes) {</span>
+<span class="fc" id="L1077">            flushBuffer();</span>
+        }
+<span class="fc" id="L1079">    }</span>
+
+    /**
+     * Writes a little-endian integer.
+     *
+     * @param value integer.
+     * @throws IOException if the file cannot be written.
+     */
+    private void putInt(final int value) throws IOException {
+<span class="fc" id="L1088">        reserve(INT_BYTES);</span>
+<span class="fc" id="L1089">        buffer.putInt(value);</span>
+<span class="fc" id="L1090">    }</span>
+
+    /**
+     * Writes a little-endian long.
+     *
+     * @param value long.
+     * @throws IOException if the file cannot be written.
+     */
+    private void putLong(final long value) throws IOException {
+<span class="fc" id="L1099">        reserve(LONG_BYTES);</span>
+<span class="fc" id="L1100">        buffer.putLong(value);</span>
+<span class="fc" id="L1101">    }</span>
+
+    /**
+     * Writes bytes.
+     *
+     * @param bytes  array containing the bytes.
+     * @param offset position of the first byte.
+     * @param length number of bytes.
+     * @throws IOException if the file cannot be written.
+     */
+    private void putBytes(final byte[] bytes, final int offset, final int length) throws IOException {
+<span class="fc" id="L1112">        var pos = offset;</span>
+<span class="fc" id="L1113">        var left = length;</span>
+<span class="fc bfc" id="L1114" title="All 2 branches covered.">        while (left &gt; 0) {</span>
+<span class="fc bfc" id="L1115" title="All 2 branches covered.">            if (!buffer.hasRemaining()) {</span>
+<span class="fc" id="L1116">                flushBuffer();</span>
+            }
+<span class="fc" id="L1118">            final var n = Math.min(left, buffer.remaining());</span>
+<span class="fc" id="L1119">            buffer.put(bytes, pos, n);</span>
+<span class="fc" id="L1120">            pos += n;</span>
+<span class="fc" id="L1121">            left -= n;</span>
+<span class="fc" id="L1122">        }</span>
+<span class="fc" id="L1123">    }</span>
+
+    /**
+     * Writes zeros.
+     *
+     * @param count number of bytes.
+     * @throws IOException if the file cannot be written.
+     */
+    private void putZeros(final long count) throws IOException {
+<span class="fc" id="L1132">        var left = count;</span>
+<span class="fc bfc" id="L1133" title="All 2 branches covered.">        while (left &gt; 0) {</span>
+<span class="fc bfc" id="L1134" title="All 2 branches covered.">            if (!buffer.hasRemaining()) {</span>
+<span class="fc" id="L1135">                flushBuffer();</span>
+            }
+<span class="fc" id="L1137">            final var n = (int) Math.min(left, Math.min(buffer.remaining(), ZEROS.length));</span>
+<span class="fc" id="L1138">            buffer.put(ZEROS, 0, n);</span>
+<span class="fc" id="L1139">            left -= n;</span>
+<span class="fc" id="L1140">        }</span>
+<span class="fc" id="L1141">    }</span>
+
+    /**
+     * Writes floats.
+     *
+     * @param values array containing the floats.
+     * @param count  number of floats.
+     * @throws IOException if the file cannot be written.
+     */
+    private void putFloats(final float[] values, final int count) throws IOException {
+<span class="fc" id="L1151">        var pos = 0;</span>
+<span class="fc bfc" id="L1152" title="All 2 branches covered.">        while (pos &lt; count) {</span>
+<span class="fc bfc" id="L1153" title="All 2 branches covered.">            if (buffer.remaining() &lt; Float.BYTES) {</span>
+<span class="fc" id="L1154">                flushBuffer();</span>
+            }
+<span class="fc" id="L1156">            final var n = Math.min(count - pos, buffer.remaining() / Float.BYTES);</span>
+<span class="fc" id="L1157">            buffer.asFloatBuffer().put(values, pos, n);</span>
+<span class="fc" id="L1158">            buffer.position(buffer.position() + n * Float.BYTES);</span>
+<span class="fc" id="L1159">            pos += n;</span>
+<span class="fc" id="L1160">        }</span>
+<span class="fc" id="L1161">    }</span>
+
+    /**
+     * Writes integers.
+     *
+     * @param ints  array containing the integers.
+     * @param count number of integers.
+     * @throws IOException if the file cannot be written.
+     */
+    private void putInts(final int[] ints, final int count) throws IOException {
+<span class="nc" id="L1171">        var pos = 0;</span>
+<span class="nc bnc" id="L1172" title="All 2 branches missed.">        while (pos &lt; count) {</span>
+<span class="nc bnc" id="L1173" title="All 2 branches missed.">            if (buffer.remaining() &lt; INT_BYTES) {</span>
+<span class="nc" id="L1174">                flushBuffer();</span>
+            }
+<span class="nc" id="L1176">            final var n = Math.min(count - pos, buffer.remaining() / INT_BYTES);</span>
+<span class="nc" id="L1177">            buffer.asIntBuffer().put(ints, pos, n);</span>
+<span class="nc" id="L1178">            buffer.position(buffer.position() + n * INT_BYTES);</span>
+<span class="nc" id="L1179">            pos += n;</span>
+<span class="nc" id="L1180">        }</span>
+<span class="nc" id="L1181">    }</span>
+
+    /**
+     * Pads with zeros up to a multiple of 8 bytes.
+     *
+     * @return the position after the padding.
+     * @throws IOException if the file cannot be written.
+     */
+    private long align() throws IOException {
+<span class="fc" id="L1190">        final var remainder = (int) (position() % ALIGNMENT);</span>
+<span class="fc bfc" id="L1191" title="All 2 branches covered.">        if (remainder != 0) {</span>
+<span class="fc" id="L1192">            putZeros(ALIGNMENT - remainder);</span>
+        }
+<span class="fc" id="L1194">        return position();</span>
+    }
+
+    /**
+     * Gets the index of a token, adding it when it is new.
+     *
+     * @param text text of the token.
+     * @return index.
+     */
+    private int token(final String text) {
+<span class="fc bfc" id="L1204" title="All 2 branches covered.">        if (text.indexOf('\0') &gt;= 0) {</span>
+<span class="fc" id="L1205">            throw new IllegalArgumentException(&quot;A USDC layer cannot hold a text with a NUL character&quot;);</span>
+        }
+<span class="fc" id="L1207">        final var found = tokenIndices.get(text);</span>
+<span class="fc bfc" id="L1208" title="All 2 branches covered.">        if (found != null) {</span>
+<span class="fc" id="L1209">            return found;</span>
+        }
+<span class="fc" id="L1211">        final var index = tokens.size();</span>
+<span class="fc" id="L1212">        tokens.add(text);</span>
+<span class="fc" id="L1213">        tokenIndices.put(text, index);</span>
+<span class="fc" id="L1214">        return index;</span>
+    }
+
+    /**
+     * Gets the index of a string, adding it when it is new.
+     *
+     * @param text text of the string.
+     * @return index.
+     */
+    private int string(final String text) {
+<span class="fc" id="L1224">        final var found = stringIndices.get(text);</span>
+<span class="fc bfc" id="L1225" title="All 2 branches covered.">        if (found != null) {</span>
+<span class="fc" id="L1226">            return found;</span>
+        }
+<span class="fc" id="L1228">        final var index = strings.size();</span>
+<span class="fc" id="L1229">        strings.add(token(text));</span>
+<span class="fc" id="L1230">        stringIndices.put(text, index);</span>
+<span class="fc" id="L1231">        return index;</span>
+    }
+
+    /**
+     * Makes the representation of a token.
+     *
+     * @param text text of the token.
+     * @return representation.
+     */
+    private long tokenRep(final String text) {
+<span class="fc" id="L1241">        return rep(T_TOKEN, INLINED_BIT, token(text));</span>
+    }
+
+    /**
+     * Makes the representation of a double.
+     *
+     * @param value value, which is finite.
+     * @return representation: inlined as a float when it is exact, else written out of line.
+     * @throws IOException if the file cannot be written.
+     */
+    private long doubleRep(final double value) throws IOException {
+<span class="fc" id="L1252">        final var asFloat = (float) value;</span>
+<span class="fc bfc" id="L1253" title="All 2 branches covered.">        if ((double) asFloat == value) {</span>
+<span class="fc" id="L1254">            return rep(T_DOUBLE, INLINED_BIT, Float.floatToRawIntBits(asFloat) &amp; INT_MASK);</span>
+        }
+<span class="fc" id="L1256">        scratch.clear();</span>
+<span class="fc" id="L1257">        scratch.putDouble(value);</span>
+<span class="fc" id="L1258">        return outOfLine(T_DOUBLE, false);</span>
+    }
+
+    /**
+     * Writes the content of the scratch space, unless an equal value was already written.
+     *
+     * @param type  code of the type of the value.
+     * @param array true if it is an array whose count has to be written first and which is aligned.
+     * @return representation.
+     * @throws IOException if the file cannot be written.
+     */
+    private long outOfLine(final int type, final boolean array) throws IOException {
+<span class="fc" id="L1270">        final var length = scratch.position();</span>
+<span class="fc" id="L1271">        final var key = new ValueKey(type, array, Arrays.copyOf(scratch.array(), length));</span>
+<span class="fc" id="L1272">        final var found = outOfLineValues.get(key);</span>
+<span class="fc bfc" id="L1273" title="All 2 branches covered.">        if (found != null) {</span>
+<span class="fc" id="L1274">            return found;</span>
+        }
+<span class="fc bfc" id="L1276" title="All 2 branches covered.">        final var start = array ? align() : position();</span>
+<span class="fc" id="L1277">        putBytes(scratch.array(), 0, length);</span>
+<span class="fc bfc" id="L1278" title="All 2 branches covered.">        final var result = rep(type, array ? ARRAY_BIT : 0L, start);</span>
+<span class="fc" id="L1279">        outOfLineValues.put(key, result);</span>
+<span class="fc" id="L1280">        return result;</span>
+    }
+
+    /**
+     * Writes a list operation with one list, unless an equal one was already written.
+     *
+     * @param type  code of the type (tokens or paths).
+     * @param bits  header of the list operation.
+     * @param items indices of the tokens or of the paths.
+     * @return representation.
+     * @throws IOException if the file cannot be written.
+     */
+    private long listOp(final int type, final int bits, final int[] items) throws IOException {
+<span class="fc" id="L1293">        scratch.clear();</span>
+<span class="fc" id="L1294">        scratch.put((byte) bits);</span>
+<span class="fc" id="L1295">        scratch.putLong(items.length);</span>
+<span class="fc bfc" id="L1296" title="All 2 branches covered.">        for (final var item : items) {</span>
+<span class="fc" id="L1297">            scratch.putInt(item);</span>
+        }
+<span class="fc" id="L1299">        return outOfLine(type, false);</span>
+    }
+
+    /**
+     * Adds the fields that list the children and the properties of a node.
+     *
+     * @param node index of the node.
+     * @param set  set of fields to add to.
+     * @throws IOException if the file cannot be written.
+     */
+    private void addChildrenFields(final int node, final IntList set) throws IOException {
+<span class="fc" id="L1310">        final var prims = new IntList();</span>
+<span class="fc" id="L1311">        final var properties = new IntList();</span>
+<span class="fc bfc" id="L1312" title="All 2 branches covered.">        for (var child = nodeFirstChildren.get(node); child &gt;= 0; child = nodeSiblings.get(child)) {</span>
+<span class="fc bfc" id="L1313" title="All 2 branches covered.">            if (nodeSpecs.get(child) &lt; 0) {</span>
+<span class="fc" id="L1314">                continue;</span>
+            }
+<span class="fc" id="L1316">            final var element = nodeElements.get(child);</span>
+<span class="fc bfc" id="L1317" title="All 2 branches covered.">            if (element &lt; 0) {</span>
+<span class="fc" id="L1318">                properties.add(-element);</span>
+            } else {
+<span class="fc" id="L1320">                prims.add(element);</span>
+            }
+        }
+<span class="fc bfc" id="L1323" title="All 2 branches covered.">        if (prims.size() &gt; 0) {</span>
+<span class="fc" id="L1324">            set.add(field(F_PRIM_CHILDREN, tokenVector(prims)));</span>
+        }
+<span class="fc bfc" id="L1326" title="All 2 branches covered.">        if (properties.size() &gt; 0) {</span>
+<span class="fc" id="L1327">            set.add(field(F_PROPERTIES, tokenVector(properties)));</span>
+        }
+<span class="fc" id="L1329">    }</span>
+
+    /**
+     * Writes a vector of tokens, unless an equal one was already written.
+     *
+     * @param indices indices of the tokens.
+     * @return representation.
+     * @throws IOException if the file cannot be written.
+     */
+    private long tokenVector(final IntList indices) throws IOException {
+<span class="fc" id="L1339">        scratch.clear();</span>
+<span class="fc" id="L1340">        final var needed = LONG_BYTES + (long) indices.size() * INT_BYTES;</span>
+<span class="fc bfc" id="L1341" title="All 2 branches covered.">        if (needed &gt; scratch.capacity()) {</span>
+<span class="fc" id="L1342">            return largeTokenVector(indices);</span>
+        }
+<span class="fc" id="L1344">        scratch.putLong(indices.size());</span>
+<span class="fc bfc" id="L1345" title="All 2 branches covered.">        for (var i = 0; i &lt; indices.size(); i++) {</span>
+<span class="fc" id="L1346">            scratch.putInt(indices.get(i));</span>
+        }
+<span class="fc" id="L1348">        return outOfLine(T_TOKEN_VECTOR, false);</span>
+    }
+
+    /**
+     * Writes a vector of tokens that does not fit the scratch space (it is not compared with the previous values).
+     *
+     * @param indices indices of the tokens.
+     * @return representation.
+     * @throws IOException if the file cannot be written.
+     */
+    private long largeTokenVector(final IntList indices) throws IOException {
+<span class="fc" id="L1359">        final var start = position();</span>
+<span class="fc" id="L1360">        putLong(indices.size());</span>
+<span class="fc bfc" id="L1361" title="All 2 branches covered.">        for (var i = 0; i &lt; indices.size(); i++) {</span>
+<span class="fc" id="L1362">            putInt(indices.get(i));</span>
+        }
+<span class="fc" id="L1364">        return rep(T_TOKEN_VECTOR, 0L, start);</span>
+    }
+
+    /**
+     * Gets the index of a field, adding it when it is new.
+     *
+     * @param name token of the name of the field.
+     * @param rep  value representation.
+     * @return index of the field.
+     */
+    private int field(final String name, final long rep) {
+<span class="fc" id="L1375">        final var key = new FieldKey(token(name), rep);</span>
+<span class="fc" id="L1376">        final var found = fieldIndices.get(key);</span>
+<span class="fc bfc" id="L1377" title="All 2 branches covered.">        if (found != null) {</span>
+<span class="fc" id="L1378">            return found;</span>
+        }
+<span class="fc" id="L1380">        final var index = fieldTokens.size();</span>
+<span class="fc" id="L1381">        fieldTokens.add(key.token());</span>
+<span class="fc" id="L1382">        fieldReps.add(rep);</span>
+<span class="fc" id="L1383">        fieldIndices.put(key, index);</span>
+<span class="fc" id="L1384">        return index;</span>
+    }
+
+    /**
+     * Gets the index of a set of fields, adding it when it is new.
+     *
+     * @param set indices of the fields.
+     * @return index of the first field of the set in the list of sets.
+     */
+    private int fieldSet(final IntList set) {
+<span class="fc" id="L1394">        final var key = new IntsKey(set.toArray());</span>
+<span class="fc" id="L1395">        final var found = fieldSetIndices.get(key);</span>
+<span class="fc bfc" id="L1396" title="All 2 branches covered.">        if (found != null) {</span>
+<span class="fc" id="L1397">            return found;</span>
+        }
+<span class="fc" id="L1399">        final var index = fieldSets.size();</span>
+<span class="fc bfc" id="L1400" title="All 2 branches covered.">        for (var i = 0; i &lt; set.size(); i++) {</span>
+<span class="fc" id="L1401">            fieldSets.add(set.get(i));</span>
+        }
+<span class="fc" id="L1403">        fieldSets.add(-1);</span>
+<span class="fc" id="L1404">        fieldSetIndices.put(key, index);</span>
+<span class="fc" id="L1405">        return index;</span>
+    }
+
+    /**
+     * Adds a spec to the node that it belongs to.
+     *
+     * @param node index of the node.
+     * @param type code of the type of spec.
+     * @param set  fields of the spec.
+     */
+    private void addSpec(final int node, final int type, final IntList set) {
+<span class="fc" id="L1416">        nodeSpecs.set(node, specPaths.size());</span>
+<span class="fc" id="L1417">        specPaths.add(node);</span>
+<span class="fc" id="L1418">        specFieldSets.add(fieldSet(set));</span>
+<span class="fc" id="L1419">        specTypes.add(type);</span>
+<span class="fc" id="L1420">    }</span>
+
+    /**
+     * Adds a node to the tree of paths.
+     *
+     * @param parent  index of the parent, or -1 for the root.
+     * @param element element: index of the token, negated for a property.
+     * @return index of the node.
+     */
+    private int addNode(final int parent, final int element) {
+<span class="fc" id="L1430">        final var index = nodeParents.size();</span>
+<span class="fc" id="L1431">        nodeParents.add(parent);</span>
+<span class="fc" id="L1432">        nodeElements.add(element);</span>
+<span class="fc" id="L1433">        nodeFirstChildren.add(-1);</span>
+<span class="fc" id="L1434">        nodeLastChildren.add(-1);</span>
+<span class="fc" id="L1435">        nodeSiblings.add(-1);</span>
+<span class="fc" id="L1436">        nodePreviousSiblings.add(-1);</span>
+<span class="fc" id="L1437">        nodeSpecs.add(-1);</span>
+<span class="fc bfc" id="L1438" title="All 2 branches covered.">        if (parent &gt;= 0) {</span>
+<span class="fc" id="L1439">            final var last = nodeLastChildren.get(parent);</span>
+<span class="fc bfc" id="L1440" title="All 2 branches covered.">            if (last &lt; 0) {</span>
+<span class="fc" id="L1441">                nodeFirstChildren.set(parent, index);</span>
+            } else {
+<span class="fc" id="L1443">                nodeSiblings.set(last, index);</span>
+<span class="fc" id="L1444">                nodePreviousSiblings.set(index, last);</span>
+            }
+<span class="fc" id="L1446">            nodeLastChildren.set(parent, index);</span>
+        }
+<span class="fc" id="L1448">        return index;</span>
+    }
+
+    /**
+     * Moves a node to the end of the children of its parent. A node that was only referenced (as the target of a
+     * relationship or a connection) is created before the prims and properties that follow it, but the lists of
+     * children and properties must be in the order in which they are defined.
+     *
+     * @param node index of the node.
+     */
+    private void moveToEnd(final int node) {
+<span class="fc" id="L1459">        final var parent = nodeParents.get(node);</span>
+<span class="fc" id="L1460">        final var last = nodeLastChildren.get(parent);</span>
+<span class="fc bfc" id="L1461" title="All 2 branches covered.">        if (last == node) {</span>
+<span class="fc" id="L1462">            return;</span>
+        }
+<span class="fc" id="L1464">        final var previous = nodePreviousSiblings.get(node);</span>
+<span class="fc" id="L1465">        final var next = nodeSiblings.get(node);</span>
+<span class="fc bfc" id="L1466" title="All 2 branches covered.">        if (previous &lt; 0) {</span>
+<span class="fc" id="L1467">            nodeFirstChildren.set(parent, next);</span>
+        } else {
+<span class="fc" id="L1469">            nodeSiblings.set(previous, next);</span>
+        }
+<span class="fc" id="L1471">        nodePreviousSiblings.set(next, previous);</span>
+<span class="fc" id="L1472">        nodeSiblings.set(last, node);</span>
+<span class="fc" id="L1473">        nodePreviousSiblings.set(node, last);</span>
+<span class="fc" id="L1474">        nodeSiblings.set(node, -1);</span>
+<span class="fc" id="L1475">        nodeLastChildren.set(parent, node);</span>
+<span class="fc" id="L1476">    }</span>
+
+    /**
+     * Gets the child of a node, adding it when it is new.
+     *
+     * @param parent   index of the parent.
+     * @param name     name of the prim or of the property.
+     * @param property true for a property.
+     * @return index of the node.
+     */
+    private int child(final int parent, final String name, final boolean property) {
+<span class="fc" id="L1487">        final var token = token(name);</span>
+<span class="fc bfc" id="L1488" title="All 2 branches covered.">        final var key = ((((long) parent &lt;&lt; TOKEN_BITS) | token) &lt;&lt; 1) | (property ? 1L : 0L);</span>
+<span class="fc" id="L1489">        final var found = nodeIndices.get(key);</span>
+<span class="fc bfc" id="L1490" title="All 2 branches covered.">        if (found != null) {</span>
+<span class="fc" id="L1491">            return found;</span>
+        }
+<span class="fc bfc" id="L1493" title="All 2 branches covered.">        final var index = addNode(parent, property ? -token : token);</span>
+<span class="fc" id="L1494">        nodeIndices.put(key, index);</span>
+<span class="fc" id="L1495">        return index;</span>
+    }
+
+    /**
+     * Gets the node of the property of the innermost prim, checking that it is new.
+     *
+     * @param name name of the property.
+     * @return index of the node.
+     */
+    private int propertyNode(final String name) {
+<span class="fc bfc" id="L1505" title="All 2 branches covered.">        if (name.indexOf('[') &gt;= 0) {</span>
+<span class="fc" id="L1506">            throw new IllegalArgumentException(&quot;Invalid name: &quot; + name);</span>
+        }
+<span class="fc" id="L1508">        final var node = child(openPrims.get(openPrims.size() - 1).node(), name, true);</span>
+<span class="fc bfc" id="L1509" title="All 2 branches covered.">        if (nodeSpecs.get(node) &gt;= 0) {</span>
+<span class="fc" id="L1510">            throw new IllegalArgumentException(&quot;Duplicated property: &quot; + name);</span>
+        }
+<span class="fc" id="L1512">        moveToEnd(node);</span>
+<span class="fc" id="L1513">        return node;</span>
+    }
+
+    /**
+     * Gets the node of an absolute path, adding the nodes that are missing (a path that is only referenced has no
+     * spec).
+     *
+     * @param path path, such as {@code /Root/Mat/Shader.outputs:surface}.
+     * @return index of the node.
+     */
+    private int pathNode(final String path) {
+<span class="fc bfc" id="L1524" title="All 6 branches covered.">        if (path == null || path.length() &lt; 2 || path.charAt(0) != '/') {</span>
+<span class="fc" id="L1525">            throw new IllegalArgumentException(BAD_PATH + path);</span>
+        }
+<span class="fc" id="L1527">        final var dot = path.indexOf('.');</span>
+<span class="fc bfc" id="L1528" title="All 2 branches covered.">        final var primPart = dot &lt; 0 ? path : path.substring(0, dot);</span>
+<span class="fc" id="L1529">        var node = ROOT_NODE;</span>
+<span class="fc" id="L1530">        var start = 1;</span>
+<span class="fc bfc" id="L1531" title="All 2 branches covered.">        while (start &lt;= primPart.length()) {</span>
+<span class="fc" id="L1532">            var end = primPart.indexOf('/', start);</span>
+<span class="fc bfc" id="L1533" title="All 2 branches covered.">            if (end &lt; 0) {</span>
+<span class="fc" id="L1534">                end = primPart.length();</span>
+            }
+<span class="fc" id="L1536">            final var segment = primPart.substring(start, end);</span>
+            try {
+<span class="fc" id="L1538">                requireIdentifier(segment, false);</span>
+<span class="fc" id="L1539">            } catch (final IllegalArgumentException e) {</span>
+<span class="fc" id="L1540">                throw new IllegalArgumentException(BAD_PATH + path, e);</span>
+<span class="fc" id="L1541">            }</span>
+<span class="fc" id="L1542">            node = child(node, segment, false);</span>
+<span class="fc" id="L1543">            start = end + 1;</span>
+<span class="fc" id="L1544">        }</span>
+<span class="fc bfc" id="L1545" title="All 2 branches covered.">        if (dot &gt;= 0) {</span>
+<span class="fc" id="L1546">            final var property = path.substring(dot + 1);</span>
+            try {
+<span class="fc" id="L1548">                requireIdentifier(property, true);</span>
+<span class="fc" id="L1549">            } catch (final IllegalArgumentException e) {</span>
+<span class="fc" id="L1550">                throw new IllegalArgumentException(BAD_PATH + path, e);</span>
+<span class="fc" id="L1551">            }</span>
+<span class="fc" id="L1552">            node = child(node, property, true);</span>
+        }
+<span class="fc" id="L1554">        return node;</span>
+    }
+
+    /**
+     * Adds the spec of an attribute to the innermost prim.
+     *
+     * @param type          USD type name.
+     * @param name          name of the attribute.
+     * @param uniform       true for a uniform attribute.
+     * @param value         representation of its value, or -1 for none.
+     * @param interpolation interpolation of a primvar, or {@code null} for none.
+     * @param connections   representation of its connections, or {@code null} for none.
+     * @throws IOException if the file cannot be written.
+     */
+    private void addAttribute(final String type, final String name, final boolean uniform, final long value,
+                              final String interpolation, final Long connections) throws IOException {
+<span class="fc" id="L1570">        final var node = propertyNode(name);</span>
+<span class="fc" id="L1571">        final var set = new IntList();</span>
+<span class="fc" id="L1572">        set.add(field(F_CUSTOM, FALSE_REP));</span>
+<span class="fc" id="L1573">        set.add(field(F_TYPE_NAME, tokenRep(type)));</span>
+<span class="fc bfc" id="L1574" title="All 2 branches covered.">        set.add(field(F_VARIABILITY, rep(T_VARIABILITY, INLINED_BIT, uniform ? 1L : 0L)));</span>
+<span class="fc bfc" id="L1575" title="All 2 branches covered.">        if (value != -1L) {</span>
+<span class="fc" id="L1576">            set.add(field(F_DEFAULT, value));</span>
+        }
+<span class="fc bfc" id="L1578" title="All 2 branches covered.">        if (interpolation != null) {</span>
+<span class="fc" id="L1579">            set.add(field(USDFormat.META_INTERPOLATION, tokenRep(interpolation)));</span>
+        }
+<span class="fc bfc" id="L1581" title="All 2 branches covered.">        if (connections != null) {</span>
+<span class="fc" id="L1582">            set.add(field(F_CONNECTION_PATHS, connections));</span>
+        }
+<span class="fc" id="L1584">        addSpec(node, SPEC_ATTRIBUTE, set);</span>
+<span class="fc" id="L1585">    }</span>
+
+    /**
+     * Writes an array of fixed size, aligned to 8 bytes and preceded by its count, without comparing it with the
+     * previous ones.
+     *
+     * @param type  code of the type of the elements.
+     * @param count number of elements.
+     * @param bytes number of bytes of the elements.
+     * @param data  writes the elements.
+     * @return representation.
+     * @throws IOException if the file cannot be written.
+     */
+    private long rawArray(final int type, final long count, final long bytes, final DataWriter data)
+            throws IOException {
+<span class="fc bfc" id="L1600" title="All 2 branches covered.">        if (count == 0) {</span>
+<span class="fc" id="L1601">            return rep(type, ARRAY_BIT, 0L);</span>
+        }
+<span class="fc" id="L1603">        final var start = align();</span>
+<span class="fc" id="L1604">        putLong(count);</span>
+<span class="fc" id="L1605">        final var before = position();</span>
+<span class="fc" id="L1606">        data.write();</span>
+<span class="pc bpc" id="L1607" title="1 of 2 branches missed.">        if (position() - before != bytes) {</span>
+<span class="nc" id="L1608">            throw new IllegalStateException(WRONG_SIZE);</span>
+        }
+<span class="fc" id="L1610">        return rep(type, ARRAY_BIT, start);</span>
+    }
+
+    /**
+     * Writes a compressed array of integers: its count, its compressed size and the compressed data.
+     *
+     * @param count number of elements.
+     * @param size  size in bytes of the compressed data.
+     * @param data  writes the compressed data.
+     * @return representation.
+     * @throws IOException if the file cannot be written.
+     */
+    private long compressedIntArray(final long count, final long size, final DataWriter data) throws IOException {
+<span class="fc" id="L1623">        final var start = position();</span>
+<span class="fc" id="L1624">        putLong(count);</span>
+<span class="fc" id="L1625">        putLong(size);</span>
+<span class="fc" id="L1626">        data.write();</span>
+<span class="pc bpc" id="L1627" title="1 of 2 branches missed.">        if (position() - start != 2L * LONG_BYTES + size) {</span>
+<span class="nc" id="L1628">            throw new IllegalStateException(WRONG_SIZE);</span>
+        }
+<span class="fc" id="L1630">        return rep(T_INT, ARRAY_BIT | COMPRESSED_BIT, start);</span>
+    }
+
+    /**
+     * Gets the description of a type.
+     *
+     * @param base USD type name without the {@code []} suffix.
+     * @return description.
+     * @throws IllegalArgumentException if the type is not supported.
+     */
+    private static TypeInfo typeOf(final String base) {
+<span class="fc" id="L1641">        final var info = TYPES.get(base);</span>
+<span class="fc bfc" id="L1642" title="All 2 branches covered.">        if (info == null) {</span>
+<span class="fc" id="L1643">            throw new IllegalArgumentException(UNSUPPORTED_TYPE + base);</span>
+        }
+<span class="fc" id="L1645">        return info;</span>
+    }
+
+    /**
+     * Makes the representation of a scalar, a tuple or a matrix.
+     *
+     * @param info  type.
+     * @param value value.
+     * @param type  USD type name, for messages.
+     * @return representation.
+     * @throws IOException           if the file cannot be written.
+     * @throws GeometryDataException if a number is not finite.
+     */
+    private long packScalar(final TypeInfo info, final Object value, final String type)
+            throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1660" title="All 13 branches covered.">        return switch (info.kind()) {</span>
+            case BOOL -&gt; {
+<span class="fc bfc" id="L1662" title="All 2 branches covered.">                if (!(value instanceof Boolean flag)) {</span>
+<span class="fc" id="L1663">                    throw new IllegalArgumentException(BAD_VALUE + type);</span>
+                }
+<span class="pc bpc" id="L1665" title="1 of 2 branches missed.">                yield rep(T_BOOL, INLINED_BIT, flag ? 1L : 0L);</span>
+            }
+            case UCHAR -&gt; {
+<span class="fc" id="L1668">                final var number = integerOf(value, type);</span>
+<span class="fc bfc" id="L1669" title="All 4 branches covered.">                if (number &lt; 0 || number &gt; MAX_UNSIGNED_BYTE) {</span>
+<span class="fc" id="L1670">                    throw new IllegalArgumentException(BAD_VALUE + type);</span>
+                }
+<span class="fc" id="L1672">                yield rep(T_UCHAR, INLINED_BIT, number);</span>
+            }
+            case INT -&gt; {
+<span class="fc" id="L1675">                final var number = integerOf(value, type);</span>
+<span class="pc bpc" id="L1676" title="1 of 4 branches missed.">                if (number &lt; Integer.MIN_VALUE || number &gt; Integer.MAX_VALUE) {</span>
+<span class="fc" id="L1677">                    throw new IllegalArgumentException(BAD_VALUE + type);</span>
+                }
+<span class="fc" id="L1679">                yield rep(T_INT, INLINED_BIT, number &amp; INT_MASK);</span>
+            }
+            case UINT -&gt; {
+<span class="fc" id="L1682">                final var number = integerOf(value, type);</span>
+<span class="fc bfc" id="L1683" title="All 4 branches covered.">                if (number &lt; 0 || number &gt; INT_MASK) {</span>
+<span class="fc" id="L1684">                    throw new IllegalArgumentException(BAD_VALUE + type);</span>
+                }
+<span class="fc" id="L1686">                yield rep(T_UINT, INLINED_BIT, number);</span>
+            }
+<span class="fc" id="L1688">            case INT64 -&gt; wideInteger(T_INT64, integerOf(value, type), Integer.MIN_VALUE, Integer.MAX_VALUE);</span>
+            case UINT64 -&gt; {
+<span class="fc" id="L1690">                final var number = integerOf(value, type);</span>
+<span class="fc bfc" id="L1691" title="All 2 branches covered.">                if (number &lt; 0) {</span>
+<span class="fc" id="L1692">                    throw new IllegalArgumentException(BAD_VALUE + type);</span>
+                }
+<span class="fc" id="L1694">                yield wideInteger(T_UINT64, number, 0L, INT_MASK);</span>
+            }
+            case FLOAT_SCALAR -&gt; {
+<span class="fc" id="L1697">                final var number = numberOf(value, type);</span>
+<span class="fc" id="L1698">                final var asFloat = (float) number;</span>
+<span class="fc" id="L1699">                checkFinite(asFloat);</span>
+<span class="fc" id="L1700">                yield rep(T_FLOAT, INLINED_BIT, Float.floatToRawIntBits(asFloat) &amp; INT_MASK);</span>
+            }
+            case DOUBLE_SCALAR -&gt; {
+<span class="fc" id="L1703">                final var number = numberOf(value, type);</span>
+<span class="fc" id="L1704">                checkFinite(number);</span>
+<span class="fc" id="L1705">                yield doubleRep(number);</span>
+            }
+<span class="fc" id="L1707">            case STRING -&gt; rep(T_STRING, INLINED_BIT, string(textOf(value, type)));</span>
+<span class="fc" id="L1708">            case TOKEN -&gt; tokenRep(textOf(value, type));</span>
+<span class="fc" id="L1709">            case ASSET -&gt; rep(T_ASSET, INLINED_BIT, token(textOf(value, type)));</span>
+<span class="fc" id="L1710">            case FLOAT, DOUBLE -&gt; packTuple(info, value, type);</span>
+<span class="fc" id="L1711">            case INT_TUPLE -&gt; throw new IllegalArgumentException(UNSUPPORTED_TYPE + type);</span>
+        };
+    }
+
+    /**
+     * Makes the representation of an integer that is inlined when it fits.
+     *
+     * @param type  code of the type.
+     * @param value value.
+     * @param min   smallest value that is inlined.
+     * @param max   largest value that is inlined.
+     * @return representation.
+     * @throws IOException if the file cannot be written.
+     */
+    private long wideInteger(final int type, final long value, final long min, final long max) throws IOException {
+<span class="pc bpc" id="L1726" title="1 of 4 branches missed.">        if (value &gt;= min &amp;&amp; value &lt;= max) {</span>
+<span class="fc" id="L1727">            return rep(type, INLINED_BIT, value &amp; INT_MASK);</span>
+        }
+<span class="fc" id="L1729">        scratch.clear();</span>
+<span class="fc" id="L1730">        scratch.putLong(value);</span>
+<span class="fc" id="L1731">        return outOfLine(type, false);</span>
+    }
+
+    /**
+     * Makes the representation of a tuple or a matrix: inlined when all its components are small integers (for a
+     * matrix, when it is diagonal), else written out of line.
+     *
+     * @param info  type.
+     * @param value components, in a {@code float[]}, a {@code double[]} or an {@code int[]}.
+     * @param type  USD type name, for messages.
+     * @return representation.
+     * @throws IOException           if the file cannot be written.
+     * @throws GeometryDataException if a component is not finite.
+     */
+    private long packTuple(final TypeInfo info, final Object value, final String type)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L1747">        final var size = info.tupleSize();</span>
+<span class="fc" id="L1748">        final var components = componentsOf(value, type);</span>
+<span class="fc bfc" id="L1749" title="All 2 branches covered.">        if (components.length != size) {</span>
+<span class="fc" id="L1750">            throw new IllegalArgumentException(BAD_VALUE + type);</span>
+        }
+<span class="fc" id="L1752">        final var inline = inlineTuple(info, components);</span>
+<span class="fc bfc" id="L1753" title="All 2 branches covered.">        if (inline &gt;= 0) {</span>
+<span class="fc" id="L1754">            return rep(info.type(), INLINED_BIT, inline);</span>
+        }
+<span class="fc" id="L1756">        scratch.clear();</span>
+<span class="fc bfc" id="L1757" title="All 2 branches covered.">        for (final var component : components) {</span>
+<span class="fc" id="L1758">            putComponent(info, component);</span>
+        }
+<span class="fc" id="L1760">        return outOfLine(info.type(), false);</span>
+    }
+
+    /**
+     * Packs the components of a tuple that has small integers into 4 bytes.
+     *
+     * @param info       type.
+     * @param components components.
+     * @return the payload, or -1 when the value cannot be inlined.
+     */
+    private static long inlineTuple(final TypeInfo info, final double[] components) {
+<span class="pc bpc" id="L1771" title="1 of 4 branches missed.">        final var matrix = info.type() &gt;= T_MATRIX2D &amp;&amp; info.type() &lt;= T_MATRIX4D;</span>
+<span class="fc bfc" id="L1772" title="All 2 branches covered.">        final var dimension = matrix ? (int) Math.round(Math.sqrt(components.length)) : components.length;</span>
+<span class="fc" id="L1773">        var payload = 0L;</span>
+<span class="fc bfc" id="L1774" title="All 2 branches covered.">        for (var i = 0; i &lt; dimension; i++) {</span>
+<span class="fc bfc" id="L1775" title="All 2 branches covered.">            final var component = components[matrix ? i * dimension + i : i];</span>
+<span class="fc bfc" id="L1776" title="All 2 branches covered.">            if (!isSmallInteger(component)) {</span>
+<span class="fc" id="L1777">                return -1L;</span>
+            }
+<span class="fc" id="L1779">            payload |= ((long) component &amp; BYTE_MASK) &lt;&lt; (i * BYTE_BITS);</span>
+        }
+<span class="fc bfc" id="L1781" title="All 2 branches covered.">        if (matrix) {</span>
+<span class="fc bfc" id="L1782" title="All 2 branches covered.">            for (var i = 0; i &lt; components.length; i++) {</span>
+<span class="fc bfc" id="L1783" title="All 4 branches covered.">                if (i / dimension != i % dimension &amp;&amp; components[i] != 0.0) {</span>
+<span class="fc" id="L1784">                    return -1L;</span>
+                }
+            }
+        }
+<span class="fc" id="L1788">        return payload;</span>
+    }
+
+    /**
+     * Indicates if a number is an integer that a signed byte holds.
+     *
+     * @param value number.
+     * @return true if it is.
+     */
+    private static boolean isSmallInteger(final double value) {
+<span class="pc bpc" id="L1798" title="1 of 6 branches missed.">        return value &gt;= MIN_BYTE &amp;&amp; value &lt;= MAX_BYTE &amp;&amp; value == Math.rint(value);</span>
+    }
+
+    /**
+     * Puts a component of a tuple in the scratch space with the width of its type.
+     *
+     * @param info      type.
+     * @param component value of the component.
+     */
+    private void putComponent(final TypeInfo info, final double component) {
+<span class="fc bfc" id="L1808" title="All 2 branches covered.">        if (info.kind() == Kind.DOUBLE) {</span>
+<span class="fc" id="L1809">            scratch.putDouble(component);</span>
+        } else {
+<span class="fc" id="L1811">            scratch.putFloat((float) component);</span>
+        }
+<span class="fc" id="L1813">    }</span>
+
+    /**
+     * Gets the components of a tuple as doubles.
+     *
+     * @param value {@code float[]} or {@code double[]}.
+     * @param type  USD type name, for messages.
+     * @return the components.
+     * @throws GeometryDataException if a component is not finite.
+     */
+    private static double[] componentsOf(final Object value, final String type) throws GeometryDataException {
+        final double[] result;
+<span class="fc bfc" id="L1825" title="All 3 branches covered.">        switch (value) {</span>
+<span class="fc" id="L1826">            case float[] floats -&gt; {</span>
+<span class="fc" id="L1827">                result = new double[floats.length];</span>
+<span class="fc bfc" id="L1828" title="All 2 branches covered.">                for (var i = 0; i &lt; floats.length; i++) {</span>
+<span class="fc" id="L1829">                    result[i] = floats[i];</span>
+                }
+<span class="fc" id="L1831">            }</span>
+<span class="fc" id="L1832">            case double[] doubles -&gt; result = doubles.clone();</span>
+<span class="fc" id="L1833">            case null, default -&gt; throw new IllegalArgumentException(BAD_VALUE + type);</span>
+        }
+<span class="fc bfc" id="L1835" title="All 2 branches covered.">        for (final var component : result) {</span>
+<span class="fc" id="L1836">            checkFinite(component);</span>
+        }
+<span class="fc" id="L1838">        return result;</span>
+    }
+
+    /**
+     * Gets an integer from a value.
+     *
+     * @param value {@link Integer} or {@link Long}.
+     * @param type  USD type name, for messages.
+     * @return the integer.
+     */
+    private static long integerOf(final Object value, final String type) {
+<span class="fc bfc" id="L1849" title="All 4 branches covered.">        if (value instanceof Integer || value instanceof Long) {</span>
+<span class="fc" id="L1850">            return ((Number) value).longValue();</span>
+        }
+<span class="fc" id="L1852">        throw new IllegalArgumentException(BAD_VALUE + type);</span>
+    }
+
+    /**
+     * Gets a number from a value.
+     *
+     * @param value {@link Number}.
+     * @param type  USD type name, for messages.
+     * @return the number.
+     */
+    private static double numberOf(final Object value, final String type) {
+<span class="fc bfc" id="L1863" title="All 2 branches covered.">        if (value instanceof Number number) {</span>
+<span class="fc" id="L1864">            return number.doubleValue();</span>
+        }
+<span class="fc" id="L1866">        throw new IllegalArgumentException(BAD_VALUE + type);</span>
+    }
+
+    /**
+     * Gets a text from a value.
+     *
+     * @param value {@link String}.
+     * @param type  USD type name, for messages.
+     * @return the text.
+     */
+    private static String textOf(final Object value, final String type) {
+<span class="fc bfc" id="L1877" title="All 2 branches covered.">        if (value instanceof String text) {</span>
+<span class="fc" id="L1878">            return text;</span>
+        }
+<span class="fc" id="L1880">        throw new IllegalArgumentException(BAD_VALUE + type);</span>
+    }
+
+    /**
+     * Makes the representation of a small array: it is compared with the previous ones when it is not large.
+     *
+     * @param info  type of the elements.
+     * @param value {@code int[]}, {@code float[]}, {@code double[]} or {@code String[]}.
+     * @param type  USD type name, for messages.
+     * @return representation.
+     * @throws IOException           if the file cannot be written.
+     * @throws GeometryDataException if a number is not finite.
+     */
+    private long packSmallArray(final TypeInfo info, final Object value, final String type)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L1895">        final var bytes = arrayBytes(info, value, type);</span>
+<span class="fc" id="L1896">        final var count = bytes.length / elementBytes(info);</span>
+<span class="fc bfc" id="L1897" title="All 2 branches covered.">        if (count == 0) {</span>
+<span class="fc" id="L1898">            return rep(info.type(), ARRAY_BIT, 0L);</span>
+        }
+<span class="fc bfc" id="L1900" title="All 2 branches covered.">        if (bytes.length &gt; DEDUP_LIMIT) {</span>
+<span class="fc" id="L1901">            return rawArray(info.type(), count, bytes.length, () -&gt; putBytes(bytes, 0, bytes.length));</span>
+        }
+<span class="fc" id="L1903">        scratch.clear();</span>
+<span class="fc" id="L1904">        scratch.putLong(count);</span>
+<span class="fc" id="L1905">        scratch.put(bytes);</span>
+<span class="fc" id="L1906">        return outOfLine(info.type(), true);</span>
+    }
+
+    /**
+     * Gets the number of bytes of an element of an array.
+     *
+     * @param info type of the elements.
+     * @return bytes.
+     */
+    private static int elementBytes(final TypeInfo info) {
+<span class="fc bfc" id="L1916" title="All 3 branches covered.">        return switch (info.kind()) {</span>
+<span class="fc" id="L1917">            case DOUBLE, DOUBLE_SCALAR -&gt; info.tupleSize() * Double.BYTES;</span>
+<span class="fc" id="L1918">            case FLOAT, FLOAT_SCALAR -&gt; info.tupleSize() * Float.BYTES;</span>
+<span class="fc" id="L1919">            default -&gt; info.tupleSize() * INT_BYTES;</span>
+        };
+    }
+
+    /**
+     * Encodes the elements of a small array.
+     *
+     * @param info  type of the elements.
+     * @param value {@code int[]}, {@code float[]}, {@code double[]} or {@code String[]}.
+     * @param type  USD type name, for messages.
+     * @return the little-endian bytes of the elements.
+     * @throws GeometryDataException if a number is not finite.
+     */
+    private byte[] arrayBytes(final TypeInfo info, final Object value, final String type) throws GeometryDataException {
+<span class="fc" id="L1933">        final var kind = info.kind();</span>
+        final ByteBuffer out;
+<span class="fc bfc" id="L1935" title="All 4 branches covered.">        switch (kind) {</span>
+            case INT, UINT, INT_TUPLE -&gt; {
+<span class="fc bfc" id="L1937" title="All 4 branches covered.">                if (!(value instanceof int[] ints) || ints.length % info.tupleSize() != 0) {</span>
+<span class="fc" id="L1938">                    throw new IllegalArgumentException(BAD_VALUE + type);</span>
+                }
+<span class="fc" id="L1940">                out = littleEndian(ints.length * INT_BYTES);</span>
+<span class="fc bfc" id="L1941" title="All 2 branches covered.">                for (final var i : ints) {</span>
+<span class="fc" id="L1942">                    out.putInt(i);</span>
+                }
+<span class="fc" id="L1944">            }</span>
+            case FLOAT_SCALAR, FLOAT, DOUBLE_SCALAR, DOUBLE -&gt; {
+<span class="fc" id="L1946">                final var components = componentsOf(value, type);</span>
+<span class="fc bfc" id="L1947" title="All 2 branches covered.">                if (components.length % info.tupleSize() != 0) {</span>
+<span class="fc" id="L1948">                    throw new IllegalArgumentException(BAD_VALUE + type);</span>
+                }
+<span class="fc bfc" id="L1950" title="All 4 branches covered.">                final var wide = kind == Kind.DOUBLE_SCALAR || kind == Kind.DOUBLE;</span>
+<span class="fc bfc" id="L1951" title="All 2 branches covered.">                out = littleEndian(components.length * (wide ? Double.BYTES : Float.BYTES));</span>
+<span class="fc bfc" id="L1952" title="All 2 branches covered.">                for (final var component : components) {</span>
+<span class="fc bfc" id="L1953" title="All 2 branches covered.">                    if (wide) {</span>
+<span class="fc" id="L1954">                        out.putDouble(component);</span>
+                    } else {
+<span class="fc" id="L1956">                        out.putFloat((float) component);</span>
+                    }
+                }
+<span class="fc" id="L1959">            }</span>
+            case STRING, TOKEN, ASSET -&gt; {
+<span class="fc bfc" id="L1961" title="All 2 branches covered.">                if (!(value instanceof String[] texts)) {</span>
+<span class="fc" id="L1962">                    throw new IllegalArgumentException(BAD_VALUE + type);</span>
+                }
+<span class="fc" id="L1964">                out = littleEndian(texts.length * INT_BYTES);</span>
+<span class="fc bfc" id="L1965" title="All 2 branches covered.">                for (final var text : texts) {</span>
+<span class="fc bfc" id="L1966" title="All 2 branches covered.">                    out.putInt(kind == Kind.TOKEN ? token(text) : string(text));</span>
+                }
+<span class="fc" id="L1968">            }</span>
+<span class="fc" id="L1969">            default -&gt; throw new IllegalArgumentException(&quot;Unsupported array type: &quot; + type);</span>
+        }
+<span class="fc" id="L1971">        return out.array();</span>
+    }
+
+    /**
+     * Makes a little-endian buffer.
+     *
+     * @param size number of bytes.
+     * @return the buffer.
+     */
+    private static ByteBuffer littleEndian(final int size) {
+<span class="fc" id="L1981">        return ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN);</span>
+    }
+
+    /**
+     * Writes a section and records its position and size.
+     *
+     * @param start position where the section started.
+     */
+    private void endSection(final long start) {
+<span class="fc" id="L1990">        sections.add(new long[]{start, position() - start});</span>
+<span class="fc" id="L1991">    }</span>
+
+    /**
+     * Writes the integers of a section: the compressed size and the compressed integers.
+     *
+     * @param ints  integers.
+     * @param count number of integers.
+     * @throws IOException if the file cannot be written.
+     */
+    private void putCompressedIntegers(final int[] ints, final int count) throws IOException {
+<span class="fc" id="L2001">        putLong(USDCCompression.compressedIntegersSize(ints, count));</span>
+<span class="fc" id="L2002">        USDCCompression.compressIntegers(ints, count, sink);</span>
+<span class="fc" id="L2003">    }</span>
+
+    /**
+     * Writes the section of tokens.
+     *
+     * @throws IOException if the file cannot be written.
+     */
+    private void writeTokens() throws IOException {
+<span class="fc" id="L2011">        final var start = position();</span>
+<span class="fc" id="L2012">        final var text = new ByteArrayOutputStream();</span>
+<span class="fc" id="L2013">        final var bytes = new byte[UTF8Encoder.MAX_BYTES];</span>
+<span class="fc bfc" id="L2014" title="All 2 branches covered.">        for (final var token : tokens) {</span>
+<span class="fc" id="L2015">            var i = 0;</span>
+<span class="fc bfc" id="L2016" title="All 2 branches covered.">            while (i &lt; token.length()) {</span>
+<span class="fc" id="L2017">                final var codePoint = token.codePointAt(i);</span>
+<span class="fc" id="L2018">                i += Character.charCount(codePoint);</span>
+<span class="fc bfc" id="L2019" title="All 4 branches covered.">                final var n = UTF8Encoder.encode(codePoint &lt; BMP_LIMIT &amp;&amp; Character.isSurrogate((char) codePoint)</span>
+<span class="fc" id="L2020">                        ? REPLACEMENT : codePoint,</span>
+                        bytes);
+<span class="fc" id="L2022">                text.write(bytes, 0, n);</span>
+<span class="fc" id="L2023">            }</span>
+<span class="fc" id="L2024">            text.write(0);</span>
+<span class="fc" id="L2025">        }</span>
+<span class="fc" id="L2026">        final var data = text.toByteArray();</span>
+<span class="fc" id="L2027">        putLong(tokens.size());</span>
+<span class="fc" id="L2028">        putLong(data.length);</span>
+<span class="fc" id="L2029">        putLong(USDCCompression.compressedSize(data.length));</span>
+<span class="fc" id="L2030">        USDCCompression.compress(data, 0, data.length, sink);</span>
+<span class="fc" id="L2031">        endSection(start);</span>
+<span class="fc" id="L2032">    }</span>
+
+    /**
+     * Writes the section of strings.
+     *
+     * @throws IOException if the file cannot be written.
+     */
+    private void writeStrings() throws IOException {
+<span class="fc" id="L2040">        final var start = position();</span>
+<span class="fc" id="L2041">        putLong(strings.size());</span>
+<span class="fc bfc" id="L2042" title="All 2 branches covered.">        for (var i = 0; i &lt; strings.size(); i++) {</span>
+<span class="fc" id="L2043">            putInt(strings.get(i));</span>
+        }
+<span class="fc" id="L2045">        endSection(start);</span>
+<span class="fc" id="L2046">    }</span>
+
+    /**
+     * Writes the section of fields.
+     *
+     * @throws IOException if the file cannot be written.
+     */
+    private void writeFields() throws IOException {
+<span class="fc" id="L2054">        final var start = position();</span>
+<span class="fc" id="L2055">        putLong(fieldTokens.size());</span>
+<span class="fc" id="L2056">        putCompressedIntegers(fieldTokens.toArray(), fieldTokens.size());</span>
+<span class="fc" id="L2057">        final var reps = littleEndian(fieldReps.size() * LONG_BYTES);</span>
+<span class="fc bfc" id="L2058" title="All 2 branches covered.">        for (final var rep : fieldReps) {</span>
+<span class="fc" id="L2059">            reps.putLong(rep);</span>
+<span class="fc" id="L2060">        }</span>
+<span class="fc" id="L2061">        putLong(USDCCompression.compressedSize(reps.capacity()));</span>
+<span class="fc" id="L2062">        USDCCompression.compress(reps.array(), 0, reps.capacity(), sink);</span>
+<span class="fc" id="L2063">        endSection(start);</span>
+<span class="fc" id="L2064">    }</span>
+
+    /**
+     * Writes the section of sets of fields.
+     *
+     * @throws IOException if the file cannot be written.
+     */
+    private void writeFieldSets() throws IOException {
+<span class="fc" id="L2072">        final var start = position();</span>
+<span class="fc" id="L2073">        putLong(fieldSets.size());</span>
+<span class="fc" id="L2074">        putCompressedIntegers(fieldSets.toArray(), fieldSets.size());</span>
+<span class="fc" id="L2075">        endSection(start);</span>
+<span class="fc" id="L2076">    }</span>
+
+    /**
+     * Writes the section of paths: the tree of paths as three arrays of integers (indices, elements and jumps).
+     *
+     * @throws IOException if the file cannot be written.
+     */
+    private void writePaths() throws IOException {
+<span class="fc" id="L2084">        final var start = position();</span>
+<span class="fc" id="L2085">        final var count = nodeParents.size();</span>
+<span class="fc" id="L2086">        final var indices = new int[count];</span>
+<span class="fc" id="L2087">        final var elements = new int[count];</span>
+<span class="fc" id="L2088">        final var jumps = new int[count];</span>
+<span class="fc" id="L2089">        final var written = emitNode(ROOT_NODE, 0, indices, elements, jumps);</span>
+<span class="pc bpc" id="L2090" title="1 of 2 branches missed.">        if (written != count) {</span>
+<span class="nc" id="L2091">            throw new IllegalStateException(&quot;The tree of paths is not connected&quot;);</span>
+        }
+<span class="fc" id="L2093">        putLong(count);</span>
+<span class="fc" id="L2094">        putLong(count);</span>
+<span class="fc" id="L2095">        putCompressedIntegers(indices, count);</span>
+<span class="fc" id="L2096">        putCompressedIntegers(elements, count);</span>
+<span class="fc" id="L2097">        putCompressedIntegers(jumps, count);</span>
+<span class="fc" id="L2098">        endSection(start);</span>
+<span class="fc" id="L2099">    }</span>
+
+    /**
+     * Adds a node and its descendants to the arrays of the compressed paths, as OpenUSD does.
+     *
+     * @param node     node.
+     * @param cursor   index of the next entry.
+     * @param indices  index of the path of each entry.
+     * @param elements element of each entry.
+     * @param jumps    jump of each entry: 0 for a sibling only, -1 for a child only, -2 for a leaf, and else the
+     *                 number of entries to the sibling.
+     * @return index of the next entry after the node and its descendants.
+     */
+    private int emitNode(final int node, final int cursor, final int[] indices, final int[] elements,
+                         final int[] jumps) {
+<span class="fc" id="L2114">        final var index = cursor;</span>
+<span class="fc" id="L2115">        var next = cursor + 1;</span>
+<span class="fc" id="L2116">        indices[index] = node;</span>
+<span class="fc" id="L2117">        elements[index] = nodeElements.get(node);</span>
+<span class="fc" id="L2118">        final var firstChild = nodeFirstChildren.get(node);</span>
+<span class="fc bfc" id="L2119" title="All 2 branches covered.">        for (var child = firstChild; child &gt;= 0; child = nodeSiblings.get(child)) {</span>
+<span class="fc" id="L2120">            next = emitNode(child, next, indices, elements, jumps);</span>
+        }
+<span class="fc bfc" id="L2122" title="All 2 branches covered.">        final var hasChild = firstChild &gt;= 0;</span>
+<span class="fc bfc" id="L2123" title="All 2 branches covered.">        final var hasSibling = nodeSiblings.get(node) &gt;= 0;</span>
+<span class="fc bfc" id="L2124" title="All 4 branches covered.">        if (hasSibling &amp;&amp; hasChild) {</span>
+<span class="fc" id="L2125">            jumps[index] = next - index;</span>
+<span class="fc bfc" id="L2126" title="All 2 branches covered.">        } else if (hasSibling) {</span>
+<span class="fc" id="L2127">            jumps[index] = 0;</span>
+<span class="fc bfc" id="L2128" title="All 2 branches covered.">        } else if (hasChild) {</span>
+<span class="fc" id="L2129">            jumps[index] = JUMP_ONLY_CHILD;</span>
+        } else {
+<span class="fc" id="L2131">            jumps[index] = JUMP_LEAF;</span>
+        }
+<span class="fc" id="L2133">        return next;</span>
+    }
+
+    /**
+     * Writes the section of specs.
+     *
+     * @throws IOException if the file cannot be written.
+     */
+    private void writeSpecs() throws IOException {
+<span class="fc" id="L2142">        final var start = position();</span>
+<span class="fc" id="L2143">        putLong(specPaths.size());</span>
+<span class="fc" id="L2144">        putCompressedIntegers(specPaths.toArray(), specPaths.size());</span>
+<span class="fc" id="L2145">        putCompressedIntegers(specFieldSets.toArray(), specFieldSets.size());</span>
+<span class="fc" id="L2146">        putCompressedIntegers(specTypes.toArray(), specTypes.size());</span>
+<span class="fc" id="L2147">        endSection(start);</span>
+<span class="fc" id="L2148">    }</span>
+
+    /**
+     * Writes the table of contents.
+     *
+     * @throws IOException if the file cannot be written.
+     */
+    private void writeTableOfContents() throws IOException {
+<span class="fc" id="L2156">        final var names = new String[]{S_TOKENS, S_STRINGS, S_FIELDS, S_FIELDSETS, S_PATHS, S_SPECS};</span>
+<span class="fc" id="L2157">        putLong(names.length);</span>
+<span class="fc bfc" id="L2158" title="All 2 branches covered.">        for (var i = 0; i &lt; names.length; i++) {</span>
+<span class="fc" id="L2159">            final var name = names[i].getBytes(StandardCharsets.US_ASCII);</span>
+<span class="fc" id="L2160">            putBytes(name, 0, name.length);</span>
+<span class="fc" id="L2161">            putZeros(SECTION_NAME_BYTES - name.length);</span>
+<span class="fc" id="L2162">            putLong(sections.get(i)[0]);</span>
+<span class="fc" id="L2163">            putLong(sections.get(i)[1]);</span>
+        }
+<span class="fc" id="L2165">    }</span>
+
+    /**
+     * Writes the header at the start of the file.
+     *
+     * @param tocOffset position of the table of contents.
+     * @throws IOException if the file cannot be written.
+     */
+    private void writeHeader(final long tocOffset) throws IOException {
+<span class="fc" id="L2174">        flushBuffer();</span>
+<span class="fc" id="L2175">        final var header = littleEndian(USDFormat.USDC_HEADER_SIZE);</span>
+<span class="fc" id="L2176">        header.put(USDFormat.USDC_MAGIC.getBytes(StandardCharsets.US_ASCII));</span>
+<span class="fc" id="L2177">        header.put((byte) USDFormat.USDC_VERSION_MAJOR);</span>
+<span class="fc" id="L2178">        header.put((byte) USDFormat.USDC_VERSION_MINOR);</span>
+<span class="fc" id="L2179">        header.put((byte) USDFormat.USDC_VERSION_PATCH);</span>
+<span class="fc" id="L2180">        header.position(header.position() + ALIGNMENT - VERSION_BYTES);</span>
+<span class="fc" id="L2181">        header.putLong(tocOffset);</span>
+<span class="fc" id="L2182">        header.position(header.position() + RESERVED_BYTES);</span>
+<span class="fc" id="L2183">        channel.write(header.flip(), 0L);</span>
+<span class="fc" id="L2184">    }</span>
+
+    /**
+     * Makes the types by name.
+     *
+     * @return the types.
+     */
+    private static Map&lt;String, TypeInfo&gt; types() {
+<span class="fc" id="L2192">        final var map = new HashMap&lt;String, TypeInfo&gt;();</span>
+<span class="fc" id="L2193">        map.put(&quot;bool&quot;, new TypeInfo(T_BOOL, 1, Kind.BOOL));</span>
+<span class="fc" id="L2194">        map.put(&quot;uchar&quot;, new TypeInfo(T_UCHAR, 1, Kind.UCHAR));</span>
+<span class="fc" id="L2195">        map.put(&quot;int&quot;, new TypeInfo(T_INT, 1, Kind.INT));</span>
+<span class="fc" id="L2196">        map.put(&quot;uint&quot;, new TypeInfo(T_UINT, 1, Kind.UINT));</span>
+<span class="fc" id="L2197">        map.put(&quot;int64&quot;, new TypeInfo(T_INT64, 1, Kind.INT64));</span>
+<span class="fc" id="L2198">        map.put(&quot;uint64&quot;, new TypeInfo(T_UINT64, 1, Kind.UINT64));</span>
+<span class="fc" id="L2199">        map.put(&quot;float&quot;, new TypeInfo(T_FLOAT, 1, Kind.FLOAT_SCALAR));</span>
+<span class="fc" id="L2200">        map.put(&quot;double&quot;, new TypeInfo(T_DOUBLE, 1, Kind.DOUBLE_SCALAR));</span>
+<span class="fc" id="L2201">        map.put(&quot;string&quot;, new TypeInfo(T_STRING, 1, Kind.STRING));</span>
+<span class="fc" id="L2202">        map.put(&quot;token&quot;, new TypeInfo(T_TOKEN, 1, Kind.TOKEN));</span>
+<span class="fc" id="L2203">        map.put(&quot;asset&quot;, new TypeInfo(T_ASSET, 1, Kind.ASSET));</span>
+<span class="fc" id="L2204">        map.put(&quot;matrix2d&quot;, new TypeInfo(T_MATRIX2D, TUPLE_4, Kind.DOUBLE));</span>
+<span class="fc" id="L2205">        map.put(&quot;matrix3d&quot;, new TypeInfo(T_MATRIX3D, MATRIX_3_SIZE, Kind.DOUBLE));</span>
+<span class="fc" id="L2206">        map.put(&quot;matrix4d&quot;, new TypeInfo(T_MATRIX4D, MATRIX_4_SIZE, Kind.DOUBLE));</span>
+<span class="fc bfc" id="L2207" title="All 2 branches covered.">        for (final var name : new String[]{&quot;float2&quot;, &quot;texCoord2f&quot;}) {</span>
+<span class="fc" id="L2208">            map.put(name, new TypeInfo(T_VEC2F, 2, Kind.FLOAT));</span>
+        }
+<span class="fc bfc" id="L2210" title="All 2 branches covered.">        for (final var name : new String[]{&quot;float3&quot;, &quot;color3f&quot;, &quot;point3f&quot;, &quot;normal3f&quot;, &quot;vector3f&quot;, &quot;texCoord3f&quot;}) {</span>
+<span class="fc" id="L2211">            map.put(name, new TypeInfo(T_VEC3F, TUPLE_3, Kind.FLOAT));</span>
+        }
+<span class="fc bfc" id="L2213" title="All 2 branches covered.">        for (final var name : new String[]{&quot;float4&quot;, &quot;color4f&quot;}) {</span>
+<span class="fc" id="L2214">            map.put(name, new TypeInfo(T_VEC4F, TUPLE_4, Kind.FLOAT));</span>
+        }
+<span class="fc bfc" id="L2216" title="All 2 branches covered.">        for (final var name : new String[]{&quot;double2&quot;, &quot;texCoord2d&quot;}) {</span>
+<span class="fc" id="L2217">            map.put(name, new TypeInfo(T_VEC2D, 2, Kind.DOUBLE));</span>
+        }
+<span class="fc bfc" id="L2219" title="All 2 branches covered.">        for (final var name : new String[]{&quot;double3&quot;, &quot;color3d&quot;, &quot;point3d&quot;, &quot;normal3d&quot;, &quot;vector3d&quot;, &quot;texCoord3d&quot;}) {</span>
+<span class="fc" id="L2220">            map.put(name, new TypeInfo(T_VEC3D, TUPLE_3, Kind.DOUBLE));</span>
+        }
+<span class="fc bfc" id="L2222" title="All 2 branches covered.">        for (final var name : new String[]{&quot;double4&quot;, &quot;color4d&quot;}) {</span>
+<span class="fc" id="L2223">            map.put(name, new TypeInfo(T_VEC4D, TUPLE_4, Kind.DOUBLE));</span>
+        }
+<span class="fc" id="L2225">        map.put(&quot;int2&quot;, new TypeInfo(T_VEC2I, 2, Kind.INT_TUPLE));</span>
+<span class="fc" id="L2226">        map.put(&quot;int3&quot;, new TypeInfo(T_VEC3I, TUPLE_3, Kind.INT_TUPLE));</span>
+<span class="fc" id="L2227">        map.put(&quot;int4&quot;, new TypeInfo(T_VEC4I, TUPLE_4, Kind.INT_TUPLE));</span>
+<span class="fc" id="L2228">        return map;</span>
+    }
+
+    /**
+     * Kinds of values, which decide how they are converted and written.
+     */
+<span class="fc" id="L2234">    private enum Kind {</span>
+        /**
+         * Boolean.
+         */
+<span class="fc" id="L2238">        BOOL,</span>
+        /**
+         * Unsigned byte.
+         */
+<span class="fc" id="L2242">        UCHAR,</span>
+        /**
+         * Signed 32-bit integer.
+         */
+<span class="fc" id="L2246">        INT,</span>
+        /**
+         * Unsigned 32-bit integer.
+         */
+<span class="fc" id="L2250">        UINT,</span>
+        /**
+         * Signed 64-bit integer.
+         */
+<span class="fc" id="L2254">        INT64,</span>
+        /**
+         * Unsigned 64-bit integer.
+         */
+<span class="fc" id="L2258">        UINT64,</span>
+        /**
+         * Single float.
+         */
+<span class="fc" id="L2262">        FLOAT_SCALAR,</span>
+        /**
+         * Single double.
+         */
+<span class="fc" id="L2266">        DOUBLE_SCALAR,</span>
+        /**
+         * String.
+         */
+<span class="fc" id="L2270">        STRING,</span>
+        /**
+         * Token.
+         */
+<span class="fc" id="L2274">        TOKEN,</span>
+        /**
+         * Path of an asset.
+         */
+<span class="fc" id="L2278">        ASSET,</span>
+        /**
+         * Tuple of floats.
+         */
+<span class="fc" id="L2282">        FLOAT,</span>
+        /**
+         * Tuple of doubles, or matrix.
+         */
+<span class="fc" id="L2286">        DOUBLE,</span>
+        /**
+         * Tuple of integers.
+         */
+<span class="fc" id="L2290">        INT_TUPLE</span>
+    }
+
+    /**
+     * Writes data to the file.
+     */
+    @FunctionalInterface
+    private interface DataWriter {
+
+        /**
+         * Writes the data.
+         *
+         * @throws IOException if the file cannot be written.
+         */
+        void write() throws IOException;
+    }
+
+    /**
+     * Description of a type.
+     *
+     * @param type      code of the type in the crate format.
+     * @param tupleSize number of components of a value.
+     * @param kind      kind of value.
+     */
+<span class="fc" id="L2314">    private record TypeInfo(int type, int tupleSize, Kind kind) {</span>
+    }
+
+    /**
+     * A prim that is open.
+     *
+     * @param node     node of its path.
+     * @param typeName name of its type.
+     * @param options  its metadata.
+     */
+<span class="fc" id="L2324">    private record OpenPrim(int node, String typeName, PrimOptions options) {</span>
+    }
+
+    /**
+     * Key of a field.
+     *
+     * @param token index of the token of its name.
+     * @param rep   representation of its value.
+     */
+<span class="fc" id="L2333">    private record FieldKey(int token, long rep) {</span>
+    }
+
+    /**
+     * Key of a value written out of line.
+     *
+     * @param type  code of the type.
+     * @param array true for an array.
+     * @param bytes bytes of the value.
+     */
+<span class="fc" id="L2343">    private record ValueKey(int type, boolean array, byte[] bytes) {</span>
+
+        @Override
+        public boolean equals(final Object other) {
+<span class="pc bpc" id="L2347" title="2 of 4 branches missed.">            return other instanceof ValueKey key &amp;&amp; type == key.type &amp;&amp; array == key.array</span>
+<span class="pc bpc" id="L2348" title="2 of 4 branches missed.">                    &amp;&amp; Arrays.equals(bytes, key.bytes);</span>
+        }
+
+        @Override
+        public int hashCode() {
+<span class="fc" id="L2353">            return HASH_MULTIPLIER * (HASH_MULTIPLIER * type + Boolean.hashCode(array)) + Arrays.hashCode(bytes);</span>
+        }
+    }
+
+    /**
+     * Key of a set of fields.
+     *
+     * @param values indices of the fields.
+     */
+<span class="fc" id="L2362">    private record IntsKey(int[] values) {</span>
+
+        @Override
+        public boolean equals(final Object other) {
+<span class="pc bpc" id="L2366" title="2 of 4 branches missed.">            return other instanceof IntsKey key &amp;&amp; Arrays.equals(values, key.values);</span>
+        }
+
+        @Override
+        public int hashCode() {
+<span class="fc" id="L2371">            return Arrays.hashCode(values);</span>
+        }
+    }
+
+    /**
+     * Growable list of integers.
+     */
+<span class="fc" id="L2378">    private static final class IntList {</span>
+
+        /**
+         * Initial capacity.
+         */
+        private static final int INITIAL_CAPACITY = 16;
+
+        /**
+         * Elements.
+         */
+<span class="fc" id="L2388">        private int[] items = new int[INITIAL_CAPACITY];</span>
+
+        /**
+         * Number of elements.
+         */
+        private int size;
+
+        /**
+         * Adds an element.
+         *
+         * @param value element.
+         */
+        void add(final int value) {
+<span class="fc bfc" id="L2401" title="All 2 branches covered.">            if (size == items.length) {</span>
+<span class="fc" id="L2402">                items = Arrays.copyOf(items, size * 2);</span>
+            }
+<span class="fc" id="L2404">            items[size++] = value;</span>
+<span class="fc" id="L2405">        }</span>
+
+        /**
+         * Gets an element.
+         *
+         * @param index position.
+         * @return the element.
+         */
+        int get(final int index) {
+<span class="fc" id="L2414">            return items[index];</span>
+        }
+
+        /**
+         * Replaces an element.
+         *
+         * @param index position.
+         * @param value new element.
+         */
+        void set(final int index, final int value) {
+<span class="fc" id="L2424">            items[index] = value;</span>
+<span class="fc" id="L2425">        }</span>
+
+        /**
+         * Gets the number of elements.
+         *
+         * @return number of elements.
+         */
+        int size() {
+<span class="fc" id="L2433">            return size;</span>
+        }
+
+        /**
+         * Copies the elements.
+         *
+         * @return array of exactly {@link #size()} elements.
+         */
+        int[] toArray() {
+<span class="fc" id="L2442">            return Arrays.copyOf(items, size);</span>
+        }
+    }
+
+    /**
+     * Stream that writes to the block of the writer.
+     */
+<span class="fc" id="L2449">    private final class SinkStream extends OutputStream {</span>
+
+        @Override
+        public void write(final int value) throws IOException {
+<span class="fc bfc" id="L2453" title="All 2 branches covered.">            if (!buffer.hasRemaining()) {</span>
+<span class="fc" id="L2454">                flushBuffer();</span>
+            }
+<span class="fc" id="L2456">            buffer.put((byte) value);</span>
+<span class="fc" id="L2457">        }</span>
+
+        @Override
+        public void write(final byte[] bytes, final int offset, final int length) throws IOException {
+<span class="fc" id="L2461">            putBytes(bytes, offset, length);</span>
+<span class="fc" id="L2462">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

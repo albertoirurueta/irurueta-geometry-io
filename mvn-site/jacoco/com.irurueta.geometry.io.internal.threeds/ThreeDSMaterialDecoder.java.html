@@ -1,0 +1,276 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ThreeDSMaterialDecoder.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.threeds</a> &gt; <span class="el_source">ThreeDSMaterialDecoder.java</span></div><h1>ThreeDSMaterialDecoder.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.threeds;
+
+import com.irurueta.geometry.io.AbstractFileAccess;
+import com.irurueta.geometry.io.EndianType;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.Texture;
+import com.irurueta.geometry.io.ThreeDSChunk;
+import com.irurueta.geometry.io.ThreeDSMaterial;
+import java.io.IOException;
+
+/**
+ * Reads the materials ({@code MAT_ENTRY} chunks) of a 3D Studio (3DS) file into {@link ThreeDSMaterial} instances.
+ * Colours and percentages are stored by 3DS in several forms (bytes or floats, integers or floats); all of them are
+ * converted to the ranges of {@link Material}. Unknown chunks are skipped.
+ */
+public final class ThreeDSMaterialDecoder {
+
+    /**
+     * Value returned by {@link #readPercentage} when the chunk has no usable child.
+     */
+    private static final float NO_PERCENTAGE = -1.0f;
+
+    /**
+     * Maximum value of a colour component.
+     */
+    private static final int MAX_COLOR = 255;
+
+    /**
+     * Maximum value of an integer percentage.
+     */
+    private static final int MAX_PERCENTAGE = 100;
+
+    /**
+     * Number of components of a colour.
+     */
+    private static final int COLOR_COMPONENTS = 3;
+
+    /**
+     * Exponent applied to the shininess (0 to 1) to obtain the specular coefficient.
+     */
+    private static final double SHININESS_EXPONENT = 10.0;
+
+    /**
+     * Constructor to prevent instantiation.
+     */
+    private ThreeDSMaterialDecoder() {
+    }
+
+    /**
+     * Reads the children of a material entry. The file access is left at the end of the entry.
+     *
+     * @param fileAccess file access to read from, positioned right after the header of the entry.
+     * @param entry      header of the {@code MAT_ENTRY} chunk.
+     * @param id         identifier of the material, also used as the identifier of its texture.
+     * @return the material.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a chunk is malformed or a float is not finite.
+     */
+    public static ThreeDSMaterial read(final AbstractFileAccess fileAccess, final ThreeDSChunk entry, final int id)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L77">        final var material = new ThreeDSMaterial();</span>
+<span class="fc" id="L78">        material.setId(id);</span>
+
+<span class="fc" id="L80">        final var end = entry.getEndStreamPosition();</span>
+<span class="fc bfc" id="L81" title="All 2 branches covered.">        while (fileAccess.getPosition() &lt; end) {</span>
+<span class="fc" id="L82">            final var child = ThreeDSChunkReader.readChild(fileAccess, end);</span>
+<span class="fc bfc" id="L83" title="All 9 branches covered.">            switch (child.getChunkId()) {</span>
+<span class="fc" id="L84">                case ThreeDSChunk.MAT_NAME -&gt; material.setMaterialName(</span>
+<span class="fc" id="L85">                        ThreeDSChunkReader.readName(fileAccess, child.getEndStreamPosition()));</span>
+                case ThreeDSChunk.MAT_AMBIENT -&gt; {
+<span class="fc" id="L87">                    final var color = readColor(fileAccess, child);</span>
+<span class="fc bfc" id="L88" title="All 2 branches covered.">                    if (color != null) {</span>
+<span class="fc" id="L89">                        material.setAmbientColor(color[0], color[1], color[2]);</span>
+                    }
+<span class="fc" id="L91">                }</span>
+                case ThreeDSChunk.MAT_DIFFUSE -&gt; {
+<span class="fc" id="L93">                    final var color = readColor(fileAccess, child);</span>
+<span class="fc bfc" id="L94" title="All 2 branches covered.">                    if (color != null) {</span>
+<span class="fc" id="L95">                        material.setDiffuseColor(color[0], color[1], color[2]);</span>
+                    }
+<span class="fc" id="L97">                }</span>
+                case ThreeDSChunk.MAT_SPECULAR -&gt; {
+<span class="fc" id="L99">                    final var color = readColor(fileAccess, child);</span>
+<span class="fc bfc" id="L100" title="All 2 branches covered.">                    if (color != null) {</span>
+<span class="fc" id="L101">                        material.setSpecularColor(color[0], color[1], color[2]);</span>
+                    }
+<span class="fc" id="L103">                }</span>
+                case ThreeDSChunk.MAT_SHININESS -&gt; {
+<span class="fc" id="L105">                    final var percentage = readPercentage(fileAccess, child);</span>
+<span class="fc bfc" id="L106" title="All 2 branches covered.">                    if (percentage != NO_PERCENTAGE) {</span>
+<span class="fc" id="L107">                        final var shininess = percentage / MAX_PERCENTAGE;</span>
+<span class="fc" id="L108">                        material.setSpecularCoefficient((float) Math.pow(2.0, SHININESS_EXPONENT * shininess));</span>
+                    }
+<span class="fc" id="L110">                }</span>
+                case ThreeDSChunk.MAT_TRANSPARENCY -&gt; {
+<span class="fc" id="L112">                    final var percentage = readPercentage(fileAccess, child);</span>
+<span class="fc bfc" id="L113" title="All 2 branches covered.">                    if (percentage != NO_PERCENTAGE) {</span>
+<span class="fc" id="L114">                        material.setTransparency((short) Math.round(percentage));</span>
+                    }
+<span class="fc" id="L116">                }</span>
+<span class="fc" id="L117">                case ThreeDSChunk.MAT_TWO_SIDE -&gt; material.setDoubleSided(true);</span>
+                case ThreeDSChunk.MAT_TEXMAP -&gt; {
+<span class="fc" id="L119">                    final var name = readMapName(fileAccess, child);</span>
+<span class="fc bfc" id="L120" title="All 2 branches covered.">                    if (name != null) {</span>
+<span class="fc" id="L121">                        material.setDiffuseTextureMap(new Texture(name, id));</span>
+                    }
+<span class="fc" id="L123">                }</span>
+                default -&gt; {
+                    // unknown chunks are skipped below
+                }
+            }
+<span class="fc" id="L128">            ThreeDSChunkReader.skip(fileAccess, child);</span>
+<span class="fc" id="L129">        }</span>
+<span class="fc" id="L130">        return material;</span>
+    }
+
+    /**
+     * Reads the colour chunks inside a property chunk. A plain colour is preferred over a linear one.
+     *
+     * @param fileAccess file access positioned right after the header of the property chunk.
+     * @param property   header of the property chunk.
+     * @return red, green and blue (0 to 255), or null if there is no colour.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a chunk is malformed or a float is not finite.
+     */
+    private static short[] readColor(final AbstractFileAccess fileAccess, final ThreeDSChunk property)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L144">        short[] plain = null;</span>
+<span class="fc" id="L145">        short[] linear = null;</span>
+<span class="fc" id="L146">        final var end = property.getEndStreamPosition();</span>
+<span class="fc bfc" id="L147" title="All 2 branches covered.">        while (fileAccess.getPosition() &lt; end) {</span>
+<span class="fc" id="L148">            final var child = ThreeDSChunkReader.readChild(fileAccess, end);</span>
+<span class="fc bfc" id="L149" title="All 5 branches covered.">            switch (child.getChunkId()) {</span>
+<span class="fc" id="L150">                case ThreeDSChunk.COLOR_24 -&gt; plain = readColor24(fileAccess, child);</span>
+<span class="fc" id="L151">                case ThreeDSChunk.COLOR_F -&gt; plain = readColorF(fileAccess, child);</span>
+<span class="fc" id="L152">                case ThreeDSChunk.LIN_COLOR_24 -&gt; linear = readColor24(fileAccess, child);</span>
+<span class="fc" id="L153">                case ThreeDSChunk.LIN_COLOR_F -&gt; linear = readColorF(fileAccess, child);</span>
+                default -&gt; {
+                    // unknown chunks are skipped below
+                }
+            }
+<span class="fc" id="L158">            ThreeDSChunkReader.skip(fileAccess, child);</span>
+<span class="fc" id="L159">        }</span>
+<span class="fc bfc" id="L160" title="All 2 branches covered.">        return plain != null ? plain : linear;</span>
+    }
+
+    /**
+     * Reads a colour stored as three bytes.
+     *
+     * @param fileAccess file access positioned right after the header of the chunk.
+     * @param chunk      header of the colour chunk.
+     * @return the colour.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is too short.
+     */
+    private static short[] readColor24(final AbstractFileAccess fileAccess, final ThreeDSChunk chunk)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L174">        ThreeDSChunkReader.require(fileAccess, chunk, COLOR_COMPONENTS);</span>
+<span class="fc" id="L175">        final var color = new short[COLOR_COMPONENTS];</span>
+<span class="fc bfc" id="L176" title="All 2 branches covered.">        for (var i = 0; i &lt; COLOR_COMPONENTS; i++) {</span>
+<span class="fc" id="L177">            color[i] = fileAccess.readUnsignedByte();</span>
+        }
+<span class="fc" id="L179">        return color;</span>
+    }
+
+    /**
+     * Reads a colour stored as three floats between 0 and 1.
+     *
+     * @param fileAccess file access positioned right after the header of the chunk.
+     * @param chunk      header of the colour chunk.
+     * @return the colour, with components from 0 to 255.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk is too short or a value is not finite.
+     */
+    private static short[] readColorF(final AbstractFileAccess fileAccess, final ThreeDSChunk chunk)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L193">        ThreeDSChunkReader.require(fileAccess, chunk, COLOR_COMPONENTS * Float.BYTES);</span>
+<span class="fc" id="L194">        final var color = new short[COLOR_COMPONENTS];</span>
+<span class="fc bfc" id="L195" title="All 2 branches covered.">        for (var i = 0; i &lt; COLOR_COMPONENTS; i++) {</span>
+<span class="fc" id="L196">            final var value = readFinite(fileAccess, chunk);</span>
+<span class="fc" id="L197">            color[i] = (short) Math.max(0, Math.min(MAX_COLOR, Math.round(value * MAX_COLOR)));</span>
+        }
+<span class="fc" id="L199">        return color;</span>
+    }
+
+    /**
+     * Reads the percentage chunks inside a property chunk. The last usable one wins.
+     *
+     * @param fileAccess file access positioned right after the header of the property chunk.
+     * @param property   header of the property chunk.
+     * @return percentage from 0 to 100, or {@link #NO_PERCENTAGE} if there is none.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a chunk is malformed or a float is not finite.
+     */
+    private static float readPercentage(final AbstractFileAccess fileAccess, final ThreeDSChunk property)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L213">        var result = NO_PERCENTAGE;</span>
+<span class="fc" id="L214">        final var end = property.getEndStreamPosition();</span>
+<span class="fc bfc" id="L215" title="All 2 branches covered.">        while (fileAccess.getPosition() &lt; end) {</span>
+<span class="fc" id="L216">            final var child = ThreeDSChunkReader.readChild(fileAccess, end);</span>
+<span class="fc bfc" id="L217" title="All 3 branches covered.">            switch (child.getChunkId()) {</span>
+                case ThreeDSChunk.INT_PERCENTAGE -&gt; {
+<span class="fc" id="L219">                    ThreeDSChunkReader.require(fileAccess, child, Short.BYTES);</span>
+<span class="fc" id="L220">                    result = Math.min(MAX_PERCENTAGE, fileAccess.readUnsignedShort(EndianType.LITTLE_ENDIAN_TYPE));</span>
+<span class="fc" id="L221">                }</span>
+                case ThreeDSChunk.FLOAT_PERCENTAGE -&gt; {
+<span class="fc" id="L223">                    ThreeDSChunkReader.require(fileAccess, child, Float.BYTES);</span>
+<span class="fc" id="L224">                    result = Math.max(0.0f, Math.min(1.0f, readFinite(fileAccess, child))) * MAX_PERCENTAGE;</span>
+<span class="fc" id="L225">                }</span>
+                default -&gt; {
+                    // unknown chunks are skipped below
+                }
+            }
+<span class="fc" id="L230">            ThreeDSChunkReader.skip(fileAccess, child);</span>
+<span class="fc" id="L231">        }</span>
+<span class="fc" id="L232">        return result;</span>
+    }
+
+    /**
+     * Reads the file name of the {@code MAT_MAPNAME} child of a texture map chunk.
+     *
+     * @param fileAccess file access positioned right after the header of the texture map chunk.
+     * @param map        header of the texture map chunk.
+     * @return the file name, or null if the chunk has no name.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a chunk is malformed.
+     */
+    private static String readMapName(final AbstractFileAccess fileAccess, final ThreeDSChunk map)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L246">        String name = null;</span>
+<span class="fc" id="L247">        final var end = map.getEndStreamPosition();</span>
+<span class="fc bfc" id="L248" title="All 2 branches covered.">        while (fileAccess.getPosition() &lt; end) {</span>
+<span class="fc" id="L249">            final var child = ThreeDSChunkReader.readChild(fileAccess, end);</span>
+<span class="fc bfc" id="L250" title="All 2 branches covered.">            if (child.getChunkId() == ThreeDSChunk.MAT_MAPNAME) {</span>
+<span class="fc" id="L251">                name = ThreeDSChunkReader.readName(fileAccess, child.getEndStreamPosition());</span>
+            }
+<span class="fc" id="L253">            ThreeDSChunkReader.skip(fileAccess, child);</span>
+<span class="fc" id="L254">        }</span>
+<span class="fc" id="L255">        return name;</span>
+    }
+
+    /**
+     * Reads a little endian float and checks that it is finite.
+     *
+     * @param fileAccess file access to read from.
+     * @param chunk      chunk being read, for the message.
+     * @return the value.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is NaN or infinite.
+     */
+    private static float readFinite(final AbstractFileAccess fileAccess, final ThreeDSChunk chunk)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L269">        final var value = fileAccess.readFloat(EndianType.LITTLE_ENDIAN_TYPE);</span>
+<span class="fc bfc" id="L270" title="All 2 branches covered.">        if (!Float.isFinite(value)) {</span>
+<span class="fc" id="L271">            throw new GeometryDataException(&quot;Non finite value in chunk at position &quot; + chunk.getStartStreamPosition());</span>
+        }
+<span class="fc" id="L273">        return value;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

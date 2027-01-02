@@ -1,0 +1,1042 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>COLMAPReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">COLMAPReader.java</span></div><h1>COLMAPReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.io.internal.sfm.COLMAPParser;
+import java.io.File;
+import java.io.FileNotFoundException;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Reads the sparse model of COLMAP: the files {@code cameras}, {@code images} and {@code points3D}, in text
+ * ({@code .txt}) or binary ({@code .bin}, little endian) form.
+ * &lt;p&gt;
+ * The file to read can be the directory of the model or any file inside it (for example {@code images.bin}); the
+ * other two files are always looked for in the same directory, with the same extension when the given file is one
+ * of the model, or with the extension of the {@link #getStorageMode() storage mode} otherwise. The storage mode is
+ * detected from the files (binary is preferred when both forms exist) unless it is set with
+ * {@link #setStorageMode(COLMAPStorageMode)}.
+ * &lt;p&gt;
+ * Sparse points are returned by {@link #read()} as points chunks with colours and the extra attributes
+ * {@link #ERROR_ATTRIBUTE} and {@link #TRACK_LENGTH_ATTRIBUTE}; their tracks are skipped. Cameras are returned by
+ * {@link #getCameras()}. Images with their keypoints are streamed by {@link #images()} and the tracks of the points
+ * (coordinates and observations, in {@code double} precision) by {@link #tracks()}, so memory does not depend on the
+ * size of the model. Rigs and frames of recent COLMAP versions are ignored.
+ * &lt;p&gt;
+ * Poses are converted to the convention of {@link SfMImage}: the quaternion of COLMAP is the world-to-camera
+ * rotation and the center is {@code -R^T t}. Like for other point clouds, a far origin is subtracted from the
+ * coordinates of the points (see {@link PointCloudReader}), and images and tracks keep the original coordinates of
+ * the file.
+ * &lt;p&gt;
+ * Camera models that {@code irurueta-geometry} cannot represent keep their raw parameters. In binary files an
+ * unknown model id cannot be skipped, because its number of parameters is not known: it is a
+ * {@link GeometryDataException}. In text files an unknown model named {@code UNKNOWN_n} is kept raw.
+ */
+public class COLMAPReader extends SfMReader {
+
+    /**
+     * Fraction of the file read between two notifications of progress.
+     */
+    public static final float PROGRESS_DELTA = 0.01f;
+
+    /**
+     * Base name of the cameras file.
+     */
+    private static final String CAMERAS = &quot;cameras&quot;;
+
+    /**
+     * Base name of the images file.
+     */
+    private static final String IMAGES = &quot;images&quot;;
+
+    /**
+     * Base name of the points file.
+     */
+    private static final String POINTS = &quot;points3D&quot;;
+
+    /**
+     * Number of coordinates and colour components of a point.
+     */
+    private static final int AXES = 3;
+
+    /**
+     * Initial number of points of the arrays of a chunk, which grow when needed.
+     */
+    private static final int INITIAL_CAPACITY = 4096;
+
+    /**
+     * Number of points read between two checks of the progress.
+     */
+    private static final int PROGRESS_CHECK_POINTS = 8192;
+
+    /**
+     * Storage mode set by the user, null to detect it.
+     */
+    private COLMAPStorageMode forcedMode;
+
+    /**
+     * Number of images, negative until counted.
+     */
+<span class="fc" id="L97">    private long imageCount = -1;</span>
+
+    /**
+     * Number of points, negative until counted.
+     */
+<span class="fc" id="L102">    private long pointCount = -1;</span>
+
+    /**
+     * Default constructor.
+     */
+    public COLMAPReader() {
+<span class="fc" id="L108">        super();</span>
+<span class="fc" id="L109">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param maxVerticesInChunk maximum number of points in each chunk.
+     * @throws IllegalArgumentException if the value is less than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
+     */
+    public COLMAPReader(final int maxVerticesInChunk) {
+<span class="fc" id="L118">        super();</span>
+<span class="fc" id="L119">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L120">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f directory of the model, or one of its files.
+     * @throws IOException raised if the file does not exist, a directory has no COLMAP file, or an I/O exception
+     *                     occurs.
+     */
+    public COLMAPReader(final File f) throws IOException {
+<span class="fc" id="L130">        super(f);</span>
+<span class="fc" id="L131">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                  directory of the model, or one of its files.
+     * @param maxVerticesInChunk maximum number of points in each chunk.
+     * @throws IOException              raised if the file does not exist, a directory has no COLMAP file, or an
+     *                                  I/O exception occurs.
+     * @throws IllegalArgumentException if the value is less than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
+     */
+    public COLMAPReader(final File f, final int maxVerticesInChunk) throws IOException {
+<span class="fc" id="L143">        super(f);</span>
+<span class="fc" id="L144">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L145">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener listener to notify start, end and progress events.
+     */
+    public COLMAPReader(final GeometryReaderListener listener) {
+<span class="fc" id="L153">        super(listener);</span>
+<span class="fc" id="L154">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener           listener to notify start, end and progress events.
+     * @param maxVerticesInChunk maximum number of points in each chunk.
+     * @throws IllegalArgumentException if the value is less than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
+     */
+    public COLMAPReader(final GeometryReaderListener listener, final int maxVerticesInChunk) {
+<span class="fc" id="L164">        super(listener);</span>
+<span class="fc" id="L165">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L166">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f        directory of the model, or one of its files.
+     * @param listener listener to notify start, end and progress events.
+     * @throws IOException raised if the file does not exist, a directory has no COLMAP file, or an I/O exception
+     *                     occurs.
+     */
+    public COLMAPReader(final File f, final GeometryReaderListener listener) throws IOException {
+<span class="fc" id="L177">        super(f, listener);</span>
+<span class="fc" id="L178">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                  directory of the model, or one of its files.
+     * @param listener           listener to notify start, end and progress events.
+     * @param maxVerticesInChunk maximum number of points in each chunk.
+     * @throws IOException              raised if the file does not exist, a directory has no COLMAP file, or an
+     *                                  I/O exception occurs.
+     * @throws IllegalArgumentException if the value is less than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
+     */
+    public COLMAPReader(final File f, final GeometryReaderListener listener, final int maxVerticesInChunk)
+            throws IOException {
+<span class="fc" id="L192">        super(f, listener);</span>
+<span class="fc" id="L193">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L194">    }</span>
+
+    /**
+     * Sets the directory of the model or one of its files, and discards what was read from the previous one.
+     *
+     * @param f directory of the model, or one of its files.
+     * @throws LockedException raised if this instance is locked.
+     * @throws IOException     raised if the file does not exist, a directory has no COLMAP file, or an I/O
+     *                         exception occurs.
+     */
+    @Override
+    public synchronized void setFile(final File f) throws LockedException, IOException {
+<span class="fc" id="L206">        super.setFile(f);</span>
+<span class="fc" id="L207">        imageCount = -1;</span>
+<span class="fc" id="L208">        pointCount = -1;</span>
+<span class="fc" id="L209">    }</span>
+
+    /**
+     * Gets the storage mode of the model: the one set with {@link #setStorageMode(COLMAPStorageMode)} or, when none
+     * was set, the one detected from the files. A file given with the extension {@code .bin} or {@code .txt}
+     * selects its mode. Otherwise the binary files are used when the three exist, then the text files when the
+     * three exist, and else the binary mode when any binary file exists.
+     *
+     * @return storage mode, or null if no file has been set.
+     */
+    public synchronized COLMAPStorageMode getStorageMode() {
+<span class="fc bfc" id="L220" title="All 2 branches covered.">        if (forcedMode != null) {</span>
+<span class="fc" id="L221">            return forcedMode;</span>
+        }
+<span class="fc bfc" id="L223" title="All 2 branches covered.">        return hasFile() ? detectMode() : null;</span>
+    }
+
+    /**
+     * Forces the storage mode, instead of detecting it from the files. The files of the other mode are then
+     * ignored.
+     *
+     * @param mode storage mode, or null to detect it again.
+     * @throws LockedException raised if this instance is locked.
+     * @throws IOException     if an I/O error occurs.
+     */
+    public synchronized void setStorageMode(final COLMAPStorageMode mode) throws LockedException, IOException {
+<span class="fc bfc" id="L235" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L236">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L238" title="All 2 branches covered.">        if (mode == forcedMode) {</span>
+<span class="fc" id="L239">            return;</span>
+        }
+<span class="fc" id="L241">        forcedMode = mode;</span>
+<span class="fc bfc" id="L242" title="All 2 branches covered.">        if (hasFile()) {</span>
+            // cameras and counts of the previous mode are discarded
+<span class="fc" id="L244">            setFile(file);</span>
+        }
+<span class="fc" id="L246">    }</span>
+
+    /**
+     * Gets the directory of the model.
+     *
+     * @return directory, or null if no file has been set.
+     */
+    public File getModelDirectory() {
+<span class="fc bfc" id="L254" title="All 2 branches covered.">        return file != null ? directoryOf(file) : null;</span>
+    }
+
+    /**
+     * Indicates whether this instance has a file to read.
+     *
+     * @return true if a file has been set.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc" id="L264">        return hasFile();</span>
+    }
+
+    /**
+     * Gets the format of the files read by this reader.
+     *
+     * @return {@link GeometryFormat#COLMAP}.
+     */
+    @Override
+    public GeometryFormat getGeometryFormat() {
+<span class="fc" id="L274">        return GeometryFormat.COLMAP;</span>
+    }
+
+    /**
+     * Checks that the three files of the model exist and that their first records can be parsed.
+     *
+     * @return true if the model is valid.
+     * @throws LockedException raised if this instance is locked.
+     * @throws IOException     raised if no file has been set or an I/O error occurs.
+     */
+    @Override
+    public boolean isValidFile() throws LockedException, IOException {
+<span class="fc" id="L286">        checkCanValidateFile();</span>
+<span class="fc" id="L287">        try (var cameras = open(CAMERAS); var images = open(IMAGES); var points = open(POINTS)) {</span>
+<span class="fc" id="L288">            cameras.readCameras();</span>
+<span class="fc" id="L289">            images.nextImage();</span>
+<span class="fc" id="L290">            points.nextPoint(false);</span>
+<span class="fc" id="L291">            return true;</span>
+<span class="fc" id="L292">        } catch (final IOException | GeometryDataException e) {</span>
+<span class="fc" id="L293">            return false;</span>
+        }
+    }
+
+    /**
+     * Gets the number of images. In text files it is counted once by reading the file.
+     *
+     * @return number of images.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    @Override
+    public synchronized long getImageCount()
+            throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc" id="L309">        checkIdle();</span>
+<span class="fc bfc" id="L310" title="All 2 branches covered.">        if (imageCount &lt; 0) {</span>
+<span class="fc" id="L311">            try (var images = open(IMAGES)) {</span>
+<span class="fc" id="L312">                imageCount = images.countImages();</span>
+            }
+        }
+<span class="fc" id="L315">        return imageCount;</span>
+    }
+
+    /**
+     * Gets the number of sparse points. In text files it is counted once by reading the file.
+     *
+     * @return number of points.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    @Override
+    public synchronized long getPointCount()
+            throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc" id="L330">        checkIdle();</span>
+<span class="fc bfc" id="L331" title="All 2 branches covered.">        if (pointCount &lt; 0) {</span>
+<span class="fc" id="L332">            try (var points = open(POINTS)) {</span>
+<span class="fc" id="L333">                pointCount = points.countPoints();</span>
+            }
+        }
+<span class="fc" id="L336">        return pointCount;</span>
+    }
+
+    /**
+     * Indicates that images have their observations.
+     *
+     * @return true.
+     */
+    @Override
+    public boolean hasImageObservations() {
+<span class="fc" id="L346">        return true;</span>
+    }
+
+    /**
+     * Indicates that points have tracks.
+     *
+     * @return true.
+     */
+    @Override
+    public boolean hasTracks() {
+<span class="fc" id="L356">        return true;</span>
+    }
+
+    /**
+     * Starts reading the sparse points.
+     *
+     * @return iterator over chunks of points, with colours and the attributes {@link #ERROR_ATTRIBUTE} and
+     * {@link #TRACK_LENGTH_ATTRIBUTE}.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    @Override
+    public DataChunkIterator read() throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc" id="L371">        prepareReading();</span>
+
+<span class="fc" id="L373">        final var iterator = readReleasingLockOnFailure(COLMAPReaderIterator::new);</span>
+<span class="fc" id="L374">        final var restarting = createRestartingIteratorListener();</span>
+<span class="fc" id="L375">        iterator.setListener(restarting);</span>
+<span class="fc bfc" id="L376" title="All 2 branches covered.">        if (!iterator.hasNext()) {</span>
+            // a model without points never calls next
+<span class="fc" id="L378">            iterator.release();</span>
+<span class="fc" id="L379">            restarting.onIteratorFinished(iterator);</span>
+        }
+<span class="fc" id="L381">        return iterator;</span>
+    }
+
+    /**
+     * Reads the cameras file.
+     *
+     * @return cameras.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    @Override
+    protected List&lt;SfMCamera&gt; readCameras() throws IOException, GeometryDataException {
+<span class="fc" id="L393">        try (var cameras = open(CAMERAS)) {</span>
+<span class="fc" id="L394">            return cameras.readCameras();</span>
+        }
+    }
+
+    /**
+     * Opens an iterator over the images.
+     *
+     * @return iterator.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    @Override
+    protected SfMImageIterator openImages() throws IOException, GeometryDataException {
+<span class="fc" id="L407">        return new ImageIterator(open(IMAGES));</span>
+    }
+
+    /**
+     * Opens an iterator over the tracks.
+     *
+     * @return iterator.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    @Override
+    protected SfMTrackIterator openTracks() throws IOException, GeometryDataException {
+<span class="fc" id="L419">        return new TrackIterator(open(POINTS));</span>
+    }
+
+    /**
+     * Gets the file of the model with the given base name for the current storage mode.
+     *
+     * @param baseName {@code cameras}, {@code images} or {@code points3D}.
+     * @return file, which can be missing.
+     */
+    File modelFile(final String baseName) {
+<span class="fc" id="L429">        return new File(getModelDirectory(), baseName + getStorageMode().getExtension());</span>
+    }
+
+    /**
+     * Indicates whether a file is one of the three files of the model read by this reader (for its current storage
+     * mode), which a writer must not write over.
+     *
+     * @param output file to be checked, which exists.
+     * @return true if the reader reads the file.
+     * @throws IOException if files cannot be compared.
+     */
+    @Override
+    boolean readsFile(final File output) throws IOException {
+<span class="fc bfc" id="L442" title="All 2 branches covered.">        if (!hasFile()) {</span>
+<span class="fc" id="L443">            return false;</span>
+        }
+<span class="fc bfc" id="L445" title="All 2 branches covered.">        for (final var name : new String[]{CAMERAS, IMAGES, POINTS}) {</span>
+<span class="fc" id="L446">            final var candidate = modelFile(name);</span>
+<span class="pc bpc" id="L447" title="1 of 4 branches missed.">            if (candidate.exists() &amp;&amp; Files.isSameFile(candidate.toPath(), output.toPath())) {</span>
+<span class="fc" id="L448">                return true;</span>
+            }
+        }
+<span class="fc" id="L451">        return false;</span>
+    }
+
+    /**
+     * Creates the file access kept by this reader, which is never used to read the model: it reads the file given or,
+     * for a directory, one of its files.
+     *
+     * @param f directory of the model, or one of its files.
+     * @return file access.
+     * @throws IOException if the file does not exist, or a directory has no COLMAP file.
+     */
+    @Override
+    AbstractFileAccess createFileAccess(final File f) throws IOException {
+<span class="fc bfc" id="L464" title="All 2 branches covered.">        if (f.isDirectory()) {</span>
+<span class="fc bfc" id="L465" title="All 2 branches covered.">            for (final var mode : new COLMAPStorageMode[]{COLMAPStorageMode.BINARY, COLMAPStorageMode.TEXT}) {</span>
+<span class="fc bfc" id="L466" title="All 2 branches covered.">                for (final var name : new String[]{POINTS, CAMERAS, IMAGES}) {</span>
+<span class="fc" id="L467">                    final var candidate = new File(f, name + mode.getExtension());</span>
+<span class="fc bfc" id="L468" title="All 2 branches covered.">                    if (candidate.isFile()) {</span>
+<span class="fc" id="L469">                        return super.createFileAccess(candidate);</span>
+                    }
+                }
+            }
+<span class="fc" id="L473">            throw new FileNotFoundException(&quot;No COLMAP file in &quot; + f);</span>
+        }
+<span class="fc" id="L475">        return super.createFileAccess(f);</span>
+    }
+
+    /**
+     * Gets the directory of a model.
+     *
+     * @param f directory or file of the model.
+     * @return directory.
+     */
+    private static File directoryOf(final File f) {
+<span class="fc bfc" id="L485" title="All 2 branches covered.">        return f.isDirectory() ? f : f.getAbsoluteFile().getParentFile();</span>
+    }
+
+    /**
+     * Detects the storage mode from the files.
+     *
+     * @return storage mode.
+     */
+    private COLMAPStorageMode detectMode() {
+<span class="fc" id="L494">        final var name = file.getName().toLowerCase(Locale.ROOT);</span>
+<span class="fc bfc" id="L495" title="All 2 branches covered.">        if (file.isFile()) {</span>
+<span class="fc bfc" id="L496" title="All 2 branches covered.">            for (final var mode : COLMAPStorageMode.values()) {</span>
+<span class="fc bfc" id="L497" title="All 2 branches covered.">                if (name.endsWith(mode.getExtension())) {</span>
+<span class="fc" id="L498">                    return mode;</span>
+                }
+            }
+        }
+<span class="fc" id="L502">        final var directory = directoryOf(file);</span>
+<span class="fc bfc" id="L503" title="All 2 branches covered.">        if (isComplete(directory, COLMAPStorageMode.BINARY)) {</span>
+<span class="fc" id="L504">            return COLMAPStorageMode.BINARY;</span>
+        }
+<span class="fc bfc" id="L506" title="All 2 branches covered.">        if (isComplete(directory, COLMAPStorageMode.TEXT)) {</span>
+<span class="fc" id="L507">            return COLMAPStorageMode.TEXT;</span>
+        }
+<span class="fc bfc" id="L509" title="All 2 branches covered.">        final var anyBinary = new File(directory, CAMERAS + COLMAPStorageMode.BINARY.getExtension()).isFile()</span>
+<span class="pc bpc" id="L510" title="1 of 2 branches missed.">                || new File(directory, IMAGES + COLMAPStorageMode.BINARY.getExtension()).isFile()</span>
+<span class="pc bpc" id="L511" title="1 of 2 branches missed.">                || new File(directory, POINTS + COLMAPStorageMode.BINARY.getExtension()).isFile();</span>
+<span class="fc bfc" id="L512" title="All 2 branches covered.">        return anyBinary ? COLMAPStorageMode.BINARY : COLMAPStorageMode.TEXT;</span>
+    }
+
+    /**
+     * Checks that the three files of a mode exist.
+     *
+     * @param directory directory of the model.
+     * @param mode      storage mode.
+     * @return true if the three files exist.
+     */
+    private static boolean isComplete(final File directory, final COLMAPStorageMode mode) {
+<span class="fc bfc" id="L523" title="All 2 branches covered.">        return new File(directory, CAMERAS + mode.getExtension()).isFile()</span>
+<span class="fc bfc" id="L524" title="All 2 branches covered.">                &amp;&amp; new File(directory, IMAGES + mode.getExtension()).isFile()</span>
+<span class="fc bfc" id="L525" title="All 2 branches covered.">                &amp;&amp; new File(directory, POINTS + mode.getExtension()).isFile();</span>
+    }
+
+    /**
+     * Opens a file of the model with its own parser.
+     *
+     * @param baseName {@code cameras}, {@code images} or {@code points3D}.
+     * @return parser of the file.
+     * @throws IOException if the file does not exist or an I/O error occurs.
+     */
+    private COLMAPParser open(final String baseName) throws IOException {
+<span class="fc" id="L536">        final var modelFile = modelFile(baseName);</span>
+<span class="fc bfc" id="L537" title="All 2 branches covered.">        if (!modelFile.isFile()) {</span>
+<span class="fc" id="L538">            throw new FileNotFoundException(modelFile.getPath());</span>
+        }
+<span class="fc bfc" id="L540" title="All 2 branches covered.">        return new COLMAPParser(super.createFileAccess(modelFile), getStorageMode() == COLMAPStorageMode.BINARY,</span>
+<span class="fc" id="L541">                modelFile.length());</span>
+    }
+
+    /**
+     * Checks that this instance has a file and is not locked.
+     *
+     * @throws LockedException   if this instance is locked.
+     * @throws NotReadyException if no file has been set.
+     */
+    private void checkIdle() throws LockedException, NotReadyException {
+<span class="fc bfc" id="L551" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L552">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L554" title="All 2 branches covered.">        if (!isReady()) {</span>
+<span class="fc" id="L555">            throw new NotReadyException();</span>
+        }
+<span class="fc" id="L557">    }</span>
+
+    /**
+     * Rethrows an error stored by an iterator.
+     *
+     * @param error IOException or GeometryDataException.
+     * @return the error as an IOException, when it is one.
+     * @throws GeometryDataException if the error is a GeometryDataException.
+     */
+    private static IOException rethrow(final Exception error) throws GeometryDataException {
+<span class="pc bpc" id="L567" title="1 of 2 branches missed.">        if (error instanceof GeometryDataException geometryDataException) {</span>
+<span class="fc" id="L568">            throw geometryDataException;</span>
+        }
+<span class="nc" id="L570">        return (IOException) error;</span>
+    }
+
+    /**
+     * Growing arrays of the points of a chunk.
+     */
+    private static final class PointBuffer {
+
+        /**
+         * Maximum number of points.
+         */
+        private final int maxPoints;
+
+        /**
+         * Coordinates, relative to the origin.
+         */
+        private float[] coordinates;
+
+        /**
+         * Colours.
+         */
+        private short[] colors;
+
+        /**
+         * Reprojection errors.
+         */
+        private float[] errors;
+
+        /**
+         * Number of observations of each point.
+         */
+        private float[] trackLengths;
+
+        /**
+         * Number of points.
+         */
+        private int size;
+
+        /**
+         * Constructor.
+         *
+         * @param maxPoints maximum number of points.
+         */
+<span class="fc" id="L613">        private PointBuffer(final int maxPoints) {</span>
+<span class="fc" id="L614">            this.maxPoints = maxPoints;</span>
+<span class="fc" id="L615">            final var capacity = Math.min(maxPoints, INITIAL_CAPACITY);</span>
+<span class="fc" id="L616">            coordinates = new float[AXES * capacity];</span>
+<span class="fc" id="L617">            colors = new short[AXES * capacity];</span>
+<span class="fc" id="L618">            errors = new float[capacity];</span>
+<span class="fc" id="L619">            trackLengths = new float[capacity];</span>
+<span class="fc" id="L620">        }</span>
+
+        /**
+         * Indicates whether no more points fit.
+         *
+         * @return true if the buffer has the maximum number of points.
+         */
+        private boolean isFull() {
+<span class="fc bfc" id="L628" title="All 2 branches covered.">            return size &gt;= maxPoints;</span>
+        }
+
+        /**
+         * Adds a point.
+         *
+         * @param point       point.
+         * @param trackLength number of observations.
+         * @param origin      origin subtracted from coordinates.
+         */
+        private void add(final SfMTrack point, final int trackLength, final double[] origin) {
+<span class="fc bfc" id="L639" title="All 2 branches covered.">            if (size == errors.length) {</span>
+<span class="fc" id="L640">                final var capacity = (int) Math.min(maxPoints, 2L * size);</span>
+<span class="fc" id="L641">                coordinates = Arrays.copyOf(coordinates, AXES * capacity);</span>
+<span class="fc" id="L642">                colors = Arrays.copyOf(colors, AXES * capacity);</span>
+<span class="fc" id="L643">                errors = Arrays.copyOf(errors, capacity);</span>
+<span class="fc" id="L644">                trackLengths = Arrays.copyOf(trackLengths, capacity);</span>
+            }
+<span class="fc" id="L646">            final var base = AXES * size;</span>
+<span class="fc" id="L647">            coordinates[base] = (float) (point.getX() - origin[0]);</span>
+<span class="fc" id="L648">            coordinates[base + 1] = (float) (point.getY() - origin[1]);</span>
+<span class="fc" id="L649">            coordinates[base + 2] = (float) (point.getZ() - origin[2]);</span>
+<span class="fc" id="L650">            colors[base] = (short) point.getRed();</span>
+<span class="fc" id="L651">            colors[base + 1] = (short) point.getGreen();</span>
+<span class="fc" id="L652">            colors[base + 2] = (short) point.getBlue();</span>
+<span class="fc" id="L653">            errors[size] = (float) point.getError();</span>
+<span class="fc" id="L654">            trackLengths[size] = trackLength;</span>
+<span class="fc" id="L655">            size++;</span>
+<span class="fc" id="L656">        }</span>
+
+        /**
+         * Builds the chunk with the points added.
+         *
+         * @return chunk.
+         */
+        private DataChunk toChunk() {
+<span class="fc" id="L664">            final var coords = Arrays.copyOf(coordinates, AXES * size);</span>
+<span class="fc" id="L665">            final var min = new float[AXES];</span>
+<span class="fc" id="L666">            final var max = new float[AXES];</span>
+<span class="fc" id="L667">            Arrays.fill(min, Float.MAX_VALUE);</span>
+<span class="fc" id="L668">            Arrays.fill(max, -Float.MAX_VALUE);</span>
+<span class="fc bfc" id="L669" title="All 2 branches covered.">            for (var i = 0; i &lt; size; i++) {</span>
+<span class="fc bfc" id="L670" title="All 2 branches covered.">                for (var axis = 0; axis &lt; AXES; axis++) {</span>
+<span class="fc" id="L671">                    final var value = coords[AXES * i + axis];</span>
+<span class="fc" id="L672">                    min[axis] = Math.min(min[axis], value);</span>
+<span class="fc" id="L673">                    max[axis] = Math.max(max[axis], value);</span>
+                }
+            }
+<span class="fc" id="L676">            final var chunk = new DataChunk();</span>
+<span class="fc" id="L677">            chunk.setPrimitiveType(PrimitiveType.POINTS);</span>
+<span class="fc" id="L678">            chunk.setVerticesCoordinatesData(coords);</span>
+<span class="fc" id="L679">            chunk.setMinX(min[0]);</span>
+<span class="fc" id="L680">            chunk.setMinY(min[1]);</span>
+<span class="fc" id="L681">            chunk.setMinZ(min[2]);</span>
+<span class="fc" id="L682">            chunk.setMaxX(max[0]);</span>
+<span class="fc" id="L683">            chunk.setMaxY(max[1]);</span>
+<span class="fc" id="L684">            chunk.setMaxZ(max[2]);</span>
+<span class="fc" id="L685">            chunk.setColorData(Arrays.copyOf(colors, AXES * size));</span>
+<span class="fc" id="L686">            chunk.setColorComponents(AXES);</span>
+<span class="fc" id="L687">            chunk.addVertexAttribute(new VertexAttribute(ERROR_ATTRIBUTE, 1, Arrays.copyOf(errors, size)));</span>
+<span class="fc" id="L688">            chunk.addVertexAttribute(new VertexAttribute(TRACK_LENGTH_ATTRIBUTE, 1,</span>
+<span class="fc" id="L689">                    Arrays.copyOf(trackLengths, size)));</span>
+<span class="fc" id="L690">            return chunk;</span>
+        }
+    }
+
+    /**
+     * Iterator over the chunks of points.
+     */
+    private final class COLMAPReaderIterator implements DataChunkIterator {
+
+        /**
+         * Parser of the points file, null once released.
+         */
+        private COLMAPParser points;
+
+        /**
+         * Length of the points file.
+         */
+        private final long fileLength;
+
+        /**
+         * Origin subtracted from coordinates.
+         */
+<span class="fc" id="L712">        private final double[] origin = new double[AXES];</span>
+
+        /**
+         * Next point, null when there are no more.
+         */
+        private SfMTrack pending;
+
+        /**
+         * Length of the track of the next point.
+         */
+        private int pendingTrackLength;
+
+        /**
+         * Last notified progress.
+         */
+        private float lastProgress;
+
+        /**
+         * Listener notified when the iterator finishes.
+         */
+        private DataChunkIteratorListener iteratorListener;
+
+        /**
+         * Constructor. It reads the first point to resolve the origin.
+         *
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is malformed.
+         */
+<span class="fc" id="L740">        private COLMAPReaderIterator() throws IOException, GeometryDataException {</span>
+<span class="fc" id="L741">            fileLength = modelFile(POINTS).length();</span>
+<span class="fc" id="L742">            points = open(POINTS);</span>
+            try {
+<span class="fc" id="L744">                advance();</span>
+<span class="fc bfc" id="L745" title="All 2 branches covered.">                if (pending != null) {</span>
+<span class="fc" id="L746">                    resolveOrigin(pending.getX(), pending.getY(), pending.getZ());</span>
+                } else {
+<span class="fc" id="L748">                    resolveOrigin(0.0, 0.0, 0.0);</span>
+                }
+<span class="fc" id="L750">                origin[0] = originX();</span>
+<span class="fc" id="L751">                origin[1] = originY();</span>
+<span class="fc" id="L752">                origin[2] = originZ();</span>
+<span class="fc" id="L753">            } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L754">                release();</span>
+<span class="fc" id="L755">                throw e;</span>
+<span class="fc" id="L756">            }</span>
+<span class="fc" id="L757">        }</span>
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public boolean hasNext() {
+<span class="fc bfc" id="L764" title="All 2 branches covered.">            return pending != null;</span>
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
+<span class="pc bpc" id="L772" title="1 of 4 branches missed.">            if (points == null &amp;&amp; pending == null) {</span>
+<span class="fc" id="L773">                throw new NotAvailableException();</span>
+            }
+<span class="fc" id="L775">            return readChunkReleasingLockOnFailure(this::readNextChunk);</span>
+        }
+
+        /**
+         * Sets the listener notified when the iterator finishes.
+         *
+         * @param newListener listener.
+         */
+        private void setListener(final DataChunkIteratorListener newListener) {
+<span class="fc" id="L784">            this.iteratorListener = newListener;</span>
+<span class="fc" id="L785">        }</span>
+
+        /**
+         * Closes the points file.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        private void release() throws IOException {
+<span class="pc bpc" id="L793" title="1 of 2 branches missed.">            if (points != null) {</span>
+<span class="fc" id="L794">                final var closing = points;</span>
+<span class="fc" id="L795">                points = null;</span>
+<span class="fc" id="L796">                closing.close();</span>
+            }
+<span class="fc" id="L798">        }</span>
+
+        /**
+         * Reads the next point into the lookahead.
+         *
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is malformed.
+         */
+        private void advance() throws IOException, GeometryDataException {
+<span class="fc" id="L807">            pending = points.nextPoint(false);</span>
+<span class="fc" id="L808">            pendingTrackLength = points.getLastTrackLength();</span>
+<span class="fc" id="L809">        }</span>
+
+        /**
+         * Reads a chunk.
+         *
+         * @return chunk.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is malformed.
+         */
+        private DataChunk readNextChunk() throws IOException, GeometryDataException {
+            try {
+<span class="fc" id="L820">                final var buffer = new PointBuffer(getEffectiveMaxVerticesInChunk());</span>
+<span class="fc" id="L821">                var sinceCheck = 0;</span>
+<span class="fc bfc" id="L822" title="All 4 branches covered.">                while (pending != null &amp;&amp; !buffer.isFull()) {</span>
+<span class="fc" id="L823">                    buffer.add(pending, pendingTrackLength, origin);</span>
+<span class="fc" id="L824">                    advance();</span>
+<span class="fc" id="L825">                    sinceCheck++;</span>
+<span class="fc bfc" id="L826" title="All 2 branches covered.">                    if (sinceCheck &gt;= PROGRESS_CHECK_POINTS) {</span>
+<span class="fc" id="L827">                        sinceCheck = 0;</span>
+<span class="fc" id="L828">                        notifyProgress();</span>
+                    }
+                }
+<span class="fc" id="L831">                notifyProgress();</span>
+<span class="fc" id="L832">                final var chunk = buffer.toChunk();</span>
+<span class="fc bfc" id="L833" title="All 2 branches covered.">                if (pending == null) {</span>
+<span class="fc" id="L834">                    release();</span>
+<span class="pc bpc" id="L835" title="1 of 2 branches missed.">                    if (iteratorListener != null) {</span>
+<span class="fc" id="L836">                        iteratorListener.onIteratorFinished(this);</span>
+                    }
+                }
+<span class="fc" id="L839">                return chunk;</span>
+<span class="fc" id="L840">            } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L841">                pending = null;</span>
+<span class="fc" id="L842">                release();</span>
+<span class="fc" id="L843">                throw e;</span>
+            }
+        }
+
+        /**
+         * Notifies the progress when it has advanced enough.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        private void notifyProgress() throws IOException {
+<span class="pc bpc" id="L853" title="2 of 6 branches missed.">            if (listener == null || fileLength &lt;= 0 || points == null) {</span>
+<span class="fc" id="L854">                return;</span>
+            }
+<span class="fc" id="L856">            final var progress = (float) points.getPosition() / fileLength;</span>
+<span class="pc bpc" id="L857" title="1 of 2 branches missed.">            if (progress - lastProgress &gt;= PROGRESS_DELTA) {</span>
+<span class="fc" id="L858">                lastProgress = progress;</span>
+<span class="fc" id="L859">                listener.onReadProgressChange(COLMAPReader.this, progress);</span>
+            }
+<span class="fc" id="L861">        }</span>
+    }
+
+    // CPD-OFF: the two iterators differ only in their element type.
+
+    /**
+     * Iterator over the images of the model.
+     */
+    private static final class ImageIterator implements SfMImageIterator {
+
+        /**
+         * Parser of the images file.
+         */
+        private final COLMAPParser images;
+
+        /**
+         * Next image, null when there are none or it has not been read.
+         */
+        private SfMImage pending;
+
+        /**
+         * True when the next image has been read.
+         */
+        private boolean fetched;
+
+        /**
+         * Error found while looking for the next image.
+         */
+        private Exception failure;
+
+        /**
+         * Constructor.
+         *
+         * @param images parser of the images file.
+         */
+<span class="fc" id="L896">        private ImageIterator(final COLMAPParser images) {</span>
+<span class="fc" id="L897">            this.images = images;</span>
+<span class="fc" id="L898">        }</span>
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public boolean hasNext() {
+<span class="fc" id="L905">            fetch();</span>
+<span class="fc bfc" id="L906" title="All 4 branches covered.">            return failure != null || pending != null;</span>
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public SfMImage next() throws GeometryDataException, IOException {
+<span class="fc" id="L914">            fetch();</span>
+<span class="fc bfc" id="L915" title="All 2 branches covered.">            if (failure != null) {</span>
+<span class="fc" id="L916">                final var error = failure;</span>
+<span class="fc" id="L917">                failure = null;</span>
+<span class="nc" id="L918">                throw rethrow(error);</span>
+            }
+<span class="fc bfc" id="L920" title="All 2 branches covered.">            if (pending == null) {</span>
+<span class="fc" id="L921">                throw new GeometryDataException(&quot;No more images&quot;);</span>
+            }
+<span class="fc" id="L923">            final var image = pending;</span>
+<span class="fc" id="L924">            pending = null;</span>
+<span class="fc" id="L925">            fetched = false;</span>
+<span class="fc" id="L926">            return image;</span>
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void close() throws IOException {
+<span class="fc" id="L934">            images.close();</span>
+<span class="fc" id="L935">        }</span>
+
+        /**
+         * Reads the next image unless it was already read.
+         */
+        private void fetch() {
+<span class="fc bfc" id="L941" title="All 2 branches covered.">            if (fetched) {</span>
+<span class="fc" id="L942">                return;</span>
+            }
+<span class="fc" id="L944">            fetched = true;</span>
+            try {
+<span class="fc" id="L946">                pending = images.nextImage();</span>
+<span class="fc" id="L947">            } catch (final IOException | GeometryDataException e) {</span>
+<span class="fc" id="L948">                failure = e;</span>
+<span class="fc" id="L949">            }</span>
+<span class="fc" id="L950">        }</span>
+    }
+
+    /**
+     * Iterator over the tracks of the model.
+     */
+    private static final class TrackIterator implements SfMTrackIterator {
+
+        /**
+         * Parser of the points file.
+         */
+        private final COLMAPParser points;
+
+        /**
+         * Next track, null when there are none or it has not been read.
+         */
+        private SfMTrack pending;
+
+        /**
+         * True when the next track has been read.
+         */
+        private boolean fetched;
+
+        /**
+         * Error found while looking for the next track.
+         */
+        private Exception failure;
+
+        /**
+         * Constructor.
+         *
+         * @param points parser of the points file.
+         */
+<span class="fc" id="L983">        private TrackIterator(final COLMAPParser points) {</span>
+<span class="fc" id="L984">            this.points = points;</span>
+<span class="fc" id="L985">        }</span>
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public boolean hasNext() {
+<span class="fc" id="L992">            fetch();</span>
+<span class="fc bfc" id="L993" title="All 4 branches covered.">            return failure != null || pending != null;</span>
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public SfMTrack next() throws GeometryDataException, IOException {
+<span class="fc" id="L1001">            fetch();</span>
+<span class="fc bfc" id="L1002" title="All 2 branches covered.">            if (failure != null) {</span>
+<span class="fc" id="L1003">                final var error = failure;</span>
+<span class="fc" id="L1004">                failure = null;</span>
+<span class="nc" id="L1005">                throw rethrow(error);</span>
+            }
+<span class="pc bpc" id="L1007" title="1 of 2 branches missed.">            if (pending == null) {</span>
+<span class="nc" id="L1008">                throw new GeometryDataException(&quot;No more tracks&quot;);</span>
+            }
+<span class="fc" id="L1010">            final var track = pending;</span>
+<span class="fc" id="L1011">            pending = null;</span>
+<span class="fc" id="L1012">            fetched = false;</span>
+<span class="fc" id="L1013">            return track;</span>
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void close() throws IOException {
+<span class="fc" id="L1021">            points.close();</span>
+<span class="fc" id="L1022">        }</span>
+
+        /**
+         * Reads the next track unless it was already read.
+         */
+        private void fetch() {
+<span class="fc bfc" id="L1028" title="All 2 branches covered.">            if (fetched) {</span>
+<span class="fc" id="L1029">                return;</span>
+            }
+<span class="fc" id="L1031">            fetched = true;</span>
+            try {
+<span class="fc" id="L1033">                pending = points.nextPoint(true);</span>
+<span class="fc" id="L1034">            } catch (final IOException | GeometryDataException e) {</span>
+<span class="fc" id="L1035">                failure = e;</span>
+<span class="fc" id="L1036">            }</span>
+<span class="fc" id="L1037">        }</span>
+    }
+
+    // CPD-ON
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

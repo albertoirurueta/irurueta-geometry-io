@@ -1,0 +1,1722 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>glTF Format :: Irurueta Geometry I/O</title>
+    <meta name="description" content="glTF 2.0 support of irurueta-geometry-io: how GLTFWriter writes .glb and .gltf files in three storage modes and animated scenes, how GLTFReader reads them and their animations, cameras, node visibility, skins and morph targets, sizes and limits, materials and extensions, colours, texture coordinates, transforms and what is not supported.">
+    <meta name="keywords" content="glTF, glTF 2.0, GLB, GLTFWriter, GLTFReader, GLTFStorageMode, GLTFWriterListener, GLTFReaderListener, KHR_texture_transform, KHR_materials_emissive_strength, KHR_materials_unlit, KHR_node_visibility, KHR_animation_pointer, camera, animation, CUBICSPLINE, skins, skinning, JOINTS_0, WEIGHTS_0, inverseBindMatrices, morph targets, targets, morph weights, targetNames, Draco, meshopt, KHR_meshopt_compression, EXT_mesh_gpu_instancing, supported animation features, Khronos sample models, PBR">
+    <meta name="generator" content="Antora 3.2.2">
+    <link rel="stylesheet" href="../../_/css/site.css">
+    <link rel="stylesheet" href="../../pagefind/pagefind-ui.css">
+    <link rel="stylesheet" href="../../_/css/pagefind-site.css">
+<link rel="icon" type="image/svg+xml" href="../../_/img/logo.svg">
+  </head>
+  <body class="article">
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'; mermaid.initialize({"startOnLoad":true}); </script><header class="header">
+  <nav class="navbar">
+    <div class="navbar-brand">
+      <a class="navbar-item" href="../.."><img src="../../_/img/logo.svg" alt="Irurueta Geometry I/O" class="navbar-brand-logo">Irurueta Geometry I/O</a>
+      <div class="navbar-item search hide-for-print">
+        <div id="search"></div>
+      </div>
+    </div>
+  </nav>
+</header>
+<div class="body">
+<div class="nav-container" data-component="irurueta-geometry-io" data-version="1.7.1">
+  <aside class="nav">
+    <div class="panels">
+<div class="nav-panel-menu is-active" data-panel="menu">
+  <nav class="nav-menu">
+    <button class="nav-menu-toggle" aria-label="Toggle expand/collapse all" style="display: none"></button>
+    <h3 class="title"><a href="index.html">Irurueta Geometry I/O</a></h3>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="0">
+<ul class="nav-list">
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="index.html">Overview</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="whats-new.html">What&#8217;s New</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="installation.html">Installation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Supported formats</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-obj.html">OBJ</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-stl.html">STL</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-ply.html">PLY</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-binary.html">Binary (v3 and v2)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-json.html">JSON</a>
+  </li>
+  <li class="nav-item is-current-page" data-depth="2">
+    <a class="nav-link" href="format-gltf.html">glTF (GLB and gltf)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3mf.html">3MF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3ds.html">3DS (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-usdz.html">USD (USDZ, USDA and USDC)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-xyz.html">XYZ (XYZ, PTS, ASC and TXT)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-pcd.html">PCD</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-las.html">LAS</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-e57.html">E57</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-off.html">OFF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-vtk.html">VTK (legacy and XML PolyData)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-collada.html">COLLADA (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-dxf.html">DXF (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-x3d.html">VRML and X3D (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-splats.html">Gaussian splats (PLY, SPLAT and SPZ)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-sfm.html">Structure from Motion (COLMAP, NVM, Bundler and Meshroom)</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="conversion.html">Format conversion</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="simplification.html">Mesh simplification</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="animations.html">Scene hierarchy and animation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="reference.html">Reference</a>
+  </li>
+</ul>
+  </li>
+</ul>
+  </nav>
+</div>
+<div class="nav-panel-explore" data-panel="explore">
+  <div class="context">
+    <span class="title">Irurueta Geometry I/O</span>
+    <span class="version">1.7.1</span>
+  </div>
+  <ul class="components">
+    <li class="component is-current">
+      <div class="title"><a href="index.html">Irurueta Geometry I/O</a></div>
+      <ul class="versions">
+        <li class="version is-current is-latest">
+          <a href="index.html">1.7.1</a>
+        </li>
+      </ul>
+    </li>
+  </ul>
+</div>
+    </div>
+  </aside>
+</div>
+<main class="article">
+<div class="toolbar" role="navigation">
+<button class="nav-toggle"></button>
+  <a href="index.html" class="home-link"></a>
+<nav class="breadcrumbs" aria-label="breadcrumbs">
+  <ul>
+    <li><a href="index.html">Irurueta Geometry I/O</a></li>
+    <li>Supported formats</li>
+    <li><a href="format-gltf.html">glTF (GLB and gltf)</a></li>
+  </ul>
+</nav>
+<div class="edit-this-page"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/edit/develop/docs/modules/ROOT/pages/format-gltf.adoc">Edit this Page</a></div>
+</div>
+  <div class="content">
+<aside class="toc sidebar" data-title="Contents" data-levels="2">
+  <div class="toc-menu"></div>
+</aside>
+<article class="doc" data-pagefind-body>
+<span data-pagefind-filter="component[data-component]" data-component="Irurueta Geometry I/O" hidden></span>
+<h1 class="page">glTF Format</h1>
+<div id="preamble">
+<div class="sectionbody">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+This documentation was generated with the assistance of AI. Please report any inaccuracies.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>glTF 2.0 is the Khronos format used by web viewers, game engines and Blender. <code>GLTFWriter</code> re-encodes a mesh as a <code>.glb</code>
+(one binary file) or a <code>.gltf</code> (JSON text with its <code>.bin</code> and image files, or all embedded), and <code>GLTFReader</code> reads both.
+No library was added for it: the JSON is read with the strict streaming parser of <a href="format-json.html" class="xref page">JsonReader</a> and
+written with plain strings.</p>
+</div>
+<div class="paragraph">
+<p>Both classes work in chunks, as the rest of the library, so memory does not depend on the size of the mesh (see
+<a href="#_sizes_and_limits">Sizes and limits</a>). Files written without a scene were checked with the Khronos <code>glTF-Validator</code> (no errors or
+warnings), three.js and Blender, and read back with the same vertices, triangles and bounding boxes. For files written with a
+scene see <a href="#_validation_of_written_scenes">Validation of written scenes</a>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_writing_a_gltf_file"><a class="anchor" href="#_writing_a_gltf_file"></a>Writing a glTF file</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>GLTFWriter</code> wraps <strong>any</strong> <code>GeometryReader</code> (already pointed at its own source file, in any supported format, glTF included)
+and drives it internally&#8201;&#8212;&#8201;you do not call <code>reader.read()</code> yourself. Without a scene, every <code>DataChunk</code> becomes one node
+with one mesh with one primitive. With a scene, the file also has its hierarchy and animations, see <a href="#_writing_a_scene">Writing a scene</a>.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">// .glb: a single binary file
+final var writer = new GLTFWriter(GeometryReader.create(new File("model.ply")), new File("model.glb"));
+writer.write();
+
+// .gltf: JSON with model.bin next to it, and the images
+final var separate = new GLTFWriter(new OBJReader(new File("model.obj")), new File("out/model.gltf"));
+separate.write();
+
+// .gltf with everything inside (the buffer is a base64 data URI)
+final var embedded = new GLTFWriter(new PLYReader(new File("model.ply")), new File("model-embedded.gltf"));
+embedded.setStorageMode(GLTFStorageMode.EMBEDDED);
+embedded.write();</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p><code>write()</code> throws <code>GeometryDataException</code>, <code>IOException</code>, <code>NotReadyException</code> and <code>LockedException</code>. The setters
+(<code>setStorageMode</code>, <code>setTemporaryFolder</code>, <code>setStrict</code>) throw <code>LockedException</code> while writing. A <code>File</code> is
+needed, or an <code>OutputStream</code> (see <a href="#_writing_to_a_stream">Writing to a stream</a>). The output is never written over the file read by the reader (nor
+over one of the external buffers of a glTF source): <code>write()</code> fails before opening the output.</p>
+</div>
+<div class="sect2">
+<h3 id="_storage_modes"><a class="anchor" href="#_storage_modes"></a>Storage modes</h3>
+<div class="paragraph">
+<p><code>GLTFStorageMode</code> chooses where the binary data (and the images) go:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 14.2857%;">
+<col style="width: 42.8571%;">
+<col style="width: 42.8572%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Mode</th>
+<th class="tableblock halign-left valign-top">Output</th>
+<th class="tableblock halign-left valign-top">Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GLB</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">One <code>.glb</code> file: header, JSON and the BIN chunk with the data and the images.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Default for any <code>File</code> that does not end in <code>.gltf</code>, and for streams. The JSON must go before the data, so the data is
+staged in a temporary file of about the size of the mesh (<code>setTemporaryFolder</code> chooses where; it is deleted at the end and
+after a failure). A <code>.glb</code> cannot exceed 4 GiB (32-bit lengths): the writing fails with <code>GeometryDataException</code> as soon as the
+data exceeds it, the partial file is deleted, and the message recommends <code>SEPARATE</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>SEPARATE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>&lt;name&gt;.gltf</code> plus <code>&lt;name&gt;.bin</code>, <code>&lt;name&gt;_1.bin</code>&#8230;&#8203; and the images next to it.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Default for a file that ends in <code>.gltf</code> (ignoring case). A new <code>.bin</code> is started before the current one would exceed 1 GiB,
+because viewers cannot load larger buffers, so any mesh can be written. The images are copied with
+unique names, never over existing files, and referenced by percent-encoded relative URIs. The <code>.gltf</code> is written last.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>EMBEDDED</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">One <code>.gltf</code> whose only buffer is a base64 data URI, and that also contains the images.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The JSON has to be written after the data, so the base64 text is staged in a temporary file. The file is about 1.33 times
+the size of the data.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The mode is read with <code>getStorageMode()</code>; <code>getFile()</code> is the output file, <code>isReady()</code> is <code>true</code> when there is a reader and
+an output, and <code>getTemporaryFolder()</code> is <code>null</code> for the default folder.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_writing_to_a_stream"><a class="anchor" href="#_writing_to_a_stream"></a>Writing to a stream</h3>
+<div class="paragraph">
+<p>With an <code>OutputStream</code> the writer cannot decide where the <code>.bin</code> files and the images go, so <code>GLB</code> and <code>EMBEDDED</code> write
+everything to the stream (an <code>EMBEDDED</code> file is a <code>.gltf</code> document), and <code>SEPARATE</code> needs a <code>GLTFWriterListener</code>, which gives
+the stream of each buffer and each image. Without it, <code>write()</code> throws <code>GeometryDataException</code> before writing anything. The writer
+closes the streams that the listener returns. A stream has no name, so the buffers are called
+<code>GLTFWriter.DEFAULT_STREAM_NAME</code> (<code>model</code>), <code>model_1</code>&#8230;&#8203;</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var listener = new GLTFWriterListener() {
+    @Override
+    public OutputStream onBufferRequested(final GLTFWriter writer, final String name) {
+        try {
+            return new FileOutputStream(new File("out", name));   // "model.bin", "model_1.bin"...
+        } catch (final IOException e) {
+            return null;                                           // makes the writing fail
+        }
+    }
+
+    @Override
+    public OutputStream onTextureRequested(final GLTFWriter writer, final Texture texture, final String name) {
+        return null;                                               // skip the image: the textures that use it are lost
+    }
+
+    // ... the methods of GeometryWriterListener (onWriteStart, onWriteEnd, onFeatureLost...)
+};
+try (final var out = new FileOutputStream("out/model.gltf")) {
+    final var writer = new GLTFWriter(GeometryReader.create(new File("model.ply")), out, listener);
+    writer.setStorageMode(GLTFStorageMode.SEPARATE);
+    writer.write();
+}</code></pre>
+</div>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_what_is_written"><a class="anchor" href="#_what_is_written"></a>What is written</h3>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 40%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Library</th>
+<th class="tableblock halign-left valign-top">glTF</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Chunk</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Without a scene, one node with one mesh with one primitive (with a scene see <a href="#_nodes_meshes_and_materials_of_the_scene">Nodes, meshes and materials of the scene</a>); the name is the <code>name</code> of the node and of the mesh. Chunks without vertices or
+without primitives are skipped.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>POINTS</code>, <code>LINES</code>, <code>TRIANGLES</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>mode</code> 0, 1 and 4.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Indices</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>UNSIGNED_SHORT</code> up to 65535 vertices and <code>UNSIGNED_INT</code> over it (65535 is the restart value of the short type and cannot be
+an index).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Coordinates, normals</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>POSITION</code> (<code>FLOAT</code>, with the exact <code>min</code> and <code>max</code>) and <code>NORMAL</code> (<code>FLOAT</code>, unit length; a zero normal is written as +Z).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Texture coordinates</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>TEXCOORD_0</code> and <code>TEXCOORD_1</code>, with V flipped (see <a href="#_texture_coordinates_and_v">Texture coordinates and V</a>). A chunk with only the second set writes
+<code>TEXCOORD_0</code> as an accessor without data (all zeros), because sets must be consecutive.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Colours</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>COLOR_0</code>. Colours from 0 to 255 (sRGB) are written as linear <code>UNSIGNED_SHORT</code> normalised, RGB or RGBA (alpha is kept
+linear); float colours are written as <code>FLOAT</code>. If a chunk has both, the float ones are written and <code>VERTEX_COLORS</code> is
+reported as lost (see <a href="#_colours">Colours</a>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Extra attributes</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>_NAME</code> with <code>FLOAT</code> and 1 to 4 components. Attributes with more components are lost (<code>EXTRA_ATTRIBUTES</code>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Transform</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The <code>matrix</code> of the node (column-major) when it is affine, finite and not degenerate and the columns of its 3x3 block are
+orthogonal, so that it can be decomposed into translation, rotation and scale (also with a reflection). It is omitted when
+it is the identity, and otherwise applied to a copy of the coordinates and normals (a perspective, shear or degenerate
+matrix). The elements are written with the precision of <code>double</code>, so a large translation (for instance, a georeferenced
+mesh) is kept.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Materials, textures, extensions</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">See <a href="#_materials">Materials</a>.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>glTF cannot hold non-finite values. A coordinate that is <code>NaN</code> or infinite is a <code>GeometryDataException</code>, because the geometry would
+change. In the other attributes the value is written as zero (+Z for a whole normal) and the attribute is reported as lost. Data is
+converted by blocks, without copying whole arrays, and <code>getLostFeatures()</code> reports what could not be stored; see <a href="conversion.html" class="xref page">Format conversion</a> for the conversion matrix.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_materials"><a class="anchor" href="#_materials"></a>Materials</h3>
+<div class="paragraph">
+<p>Materials are stored once by content, with their images, samplers and textures:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>The PBR fields go to <code>pbrMetallicRoughness</code> (base colour, metallic, roughness and their maps; metallic and roughness maps
+that share the image are one texture, roughness in green and metallic in blue), <code>emissiveFactor</code> and emissive map,
+<code>normalTexture</code>, <code>occlusionTexture</code>, <code>alphaMode</code>, <code>alphaCutoff</code> (only with <code>MASK</code>) and <code>doubleSided</code>. Factors are clamped to 0 to 1.</p>
+</li>
+<li>
+<p>A chunk without a material uses a white material with metallic 0 and roughness 1, shared by all of them. Without it, the
+default material of glTF would apply, which is fully metallic and is drawn almost black by viewers that have no environment map.</p>
+</li>
+<li>
+<p>An emissive colour with a component over 1 is written as <code>emissiveFactor</code> plus <code>KHR_materials_emissive_strength</code>.</p>
+</li>
+<li>
+<p>The scale and offset of a texture are written with <code>KHR_texture_transform</code> (<code>offset</code> and <code>scale</code>, with the V of the offset
+converted, see <a href="#_texture_coordinates_and_v">Texture coordinates and V</a>). The wrap modes go to the <code>sampler</code> (<code>REPEAT</code>, <code>CLAMP_TO_EDGE</code>,
+<code>MIRRORED_REPEAT</code>). <code>extensionsUsed</code> only lists the extensions that were written.</p>
+</li>
+<li>
+<p>A material with Phong data (colours, specular coefficient, transparency, illumination or a diffuse map) is written as PBR:
+the missing fields are computed by <code>MaterialConverter.fillPbr</code> on a temporary copy, so the material of the source is never
+modified, and <code>MATERIALS</code> is reported as lost. The <code>name</code> of an <code>OBJMaterial</code> or <code>ThreeDSMaterial</code> is the <code>name</code> of the glTF
+material.</p>
+</li>
+<li>
+<p>Images must be PNG or JPEG (found by their signature). Ambient, specular and bump maps, an alpha map that is not the
+image of the base colour, metallic and roughness maps with different images, an image that is missing or is neither PNG
+nor JPEG, and a map whose UV set the chunk does not have are reported as lost <code>TEXTURES</code>.</p>
+</li>
+<li>
+<p>In <code>GLB</code> and <code>EMBEDDED</code> the images are copied to the buffer as soon as they arrive, because a <code>GeometryWriterListener</code>
+can delete them afterwards. The images that binary and JSON sources embed are kept in temporary files that are deleted once
+copied. Without a listener the <code>.mtl</code> and the images of an OBJ source, and the external images of a glTF source, are found next to
+it, as <code>OBJWriter</code> does.</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_colours"><a class="anchor" href="#_colours"></a>Colours</h3>
+<div class="paragraph">
+<p>glTF holds colours as linear values and the library as sRGB from 0 to 255, so <code>GLTFWriter</code> converts them (a table of
+256 values; alpha is not converted) and <code>GLTFReader</code> converts them back, so the 256 levels of a colour are read back exactly.
+Float colours (<code>DataChunk.getFloatColorData()</code>) are kept as they are in both directions. Only one set (<code>COLOR_0</code>) exists in the file.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_texture_coordinates_and_v"><a class="anchor" href="#_texture_coordinates_and_v"></a>Texture coordinates and V</h3>
+<div class="paragraph">
+<p>The library keeps the origin of V at the <strong>bottom</strong> of the image, as OBJ does, and glTF at the <strong>top</strong>. The writer stores
+<code>1 - v</code> and the reader reads <code>1 - v</code>, also for the offset of <code>KHR_texture_transform</code> (<code>1 - scaleV - offsetV</code>), so a mesh goes
+through glTF and returns with the V of its source within the precision of a <code>float</code>.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_writing_a_scene"><a class="anchor" href="#_writing_a_scene"></a>Writing a scene</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Give the writer the scene of the source with <code>GeometryWriter.setScene(Scene)</code> and the file also gets its node hierarchy,
+skins, morph targets, cameras, animations, material colours and node visibility. The scene comes from a first reading, and
+the reader of the writer needs animated reading enabled so that its chunks are linked to the nodes (see
+<a href="animations.html#_storing_a_scene" class="xref page">storing a scene</a> for how chunks are matched to a scene):</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var file = new File("model.dae");
+final Scene scene;
+try (final var reader = new COLLADAReader(file)) {
+    reader.setAnimationEnabled(true);
+    reader.read();                       // the scene is available when read() returns
+    scene = reader.getScene();
+}
+try (final var reader = new COLLADAReader(file)) {
+    reader.setAnimationEnabled(true);    // without it, chunks are flattened and written as extra root nodes
+    final var writer = new GLTFWriter(reader, new File("model.glb"));
+    writer.setScene(scene);
+    writer.write();
+    System.out.println(writer.getLostFeatures());   // what glTF could not hold
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Any <code>AnimatableReader</code> can be the source, and the scene can be edited before it is set (for example with one more
+animation). Without <code>setScene</code> the writer produces the same file and the same report as for a static source, even if the
+reader has animated reading enabled.</p>
+</div>
+<div class="imageblock"><div class="mermaid content" style=" ">flowchart TD
+    A["Chunks of the reader"] --> B["Meshes, with joints, weights and morph targets"]
+    B --> C["Skins and their inverse bind matrices"]
+    C --> D["Scene materials that no chunk used"]
+    D --> E["Animations, with their keyframes in the buffers"]
+    E --> F["JSON document"]</div></div>
+<div class="sect2">
+<h3 id="_nodes_meshes_and_materials_of_the_scene"><a class="anchor" href="#_nodes_meshes_and_materials_of_the_scene"></a>Nodes, meshes and materials of the scene</h3>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Node, camera and skin indices are those of the scene</strong>: node <code>i</code> of the scene is node <code>i</code> of the file, with its name,
+children, camera and rest translation, rotation and scale. A matrix or a list of operations at rest is decomposed into
+them. A hidden node, or one whose visibility is animated, has <code>KHR_node_visibility</code>.</p>
+</li>
+<li>
+<p><strong>Extra nodes go after them.</strong> <code>GLTFReader</code> numbers nodes depth first, so indices can differ after reading back; names and
+hierarchy do not.</p>
+</li>
+<li>
+<p><strong>Meshes.</strong> The chunks of a node with the same skin and the same morph targets (number and names) are primitives of one
+mesh, in the coordinates of the mesh, so the transform of the chunk is not used. The first such group goes in the node, and
+each other group in an extra child node with the identity transform. A chunk without node is an extra root node, with its
+transform written as without a scene. A chunk name that differs from the one that a reader gives back (that of the node, or
+else of the mesh) is reported as <code>NAMES</code>.</p>
+</li>
+<li>
+<p><strong>Materials.</strong> The first materials of the file are those of the scene, in order and without merging equal ones, so each
+keeps its own animations; those that no chunk uses are written too. A scene material used by chunks with different sets of
+texture coordinates can get a variant after them, which is animated as well. Other materials are merged by content, as
+without a scene.</p>
+</li>
+<li>
+<p><strong>Skins</strong> have their <code>joints</code>, <code>inverseBindMatrices</code> (with an exact last row) and <code>skeleton</code>, which is written only when it is
+an ancestor of all the joints or one of them. If the joints of a skin have no common root, which glTF requires, their roots
+become children of an extra node. glTF forbids repeated joints in a skin, so each repetition of a node is written as an
+extra child of the joint with the identity transform.</p>
+</li>
+<li>
+<p><strong>Joints and weights</strong> are <code>JOINTS_n</code> (<code>UNSIGNED_SHORT</code>) and <code>WEIGHTS_n</code> (<code>FLOAT</code>), four per set, with palettes resolved to
+joints of the skin. The weights of a joint repeated in a vertex are added, a joint with weight 0 is written as joint 0, a
+vertex without weights gets joint 0 with weight 1, and weights are normalised only when their sum is out of the tolerance
+of the validator.</p>
+</li>
+<li>
+<p><strong>Morph targets</strong> are the <code>targets</code> of the primitives, with <code>POSITION</code> and <code>NORMAL</code> deltas, their names in
+<code>extras.targetNames</code> of the mesh, and the rest weights in the node (the default weights of the chunk when the node has
+none). A chunk whose number of targets differs from the number of weights of its node is a <code>GeometryDataException</code>.</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_conversion_of_the_animations"><a class="anchor" href="#_conversion_of_the_animations"></a>Conversion of the animations</h3>
+<div class="paragraph">
+<p>Each channel is written with the path <code>translation</code>, <code>rotation</code>, <code>scale</code> or <code>weights</code>, or with <code>KHR_animation_pointer</code> for
+visibility, colours and cameras. Equal times share one accessor.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 37.5%;">
+<col style="width: 37.5%;">
+<col style="width: 25%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Source</th>
+<th class="tableblock halign-left valign-top">glTF</th>
+<th class="tableblock halign-left valign-top">Error</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>STEP</code>, <code>LINEAR</code>, <code>CUBICSPLINE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The same interpolation</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">None, <code>float</code> precision</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>HERMITE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>CUBICSPLINE</code>, with each tangent divided by the length of its segment</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">None, <code>float</code> precision</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>BEZIER</code> with control times at 1/3 and 2/3 of each segment (relative tolerance 1e-9)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>CUBICSPLINE</code>, with tangent <code>3 * (control - value) / length</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">None, <code>float</code> precision</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Channels of some components of a property, with equal times and interpolation</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">One channel, the other components holding their rest value</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">None, <code>float</code> precision</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Any other <code>BEZIER</code>, partial channels with different times or interpolations, cubic rotations whose keyframes have
+different norms, a cubic channel cut inside a segment or with times that are equal as <code>float</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LINEAR</code> keyframes, resampled</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">At most 1e-4 of the range of the values, or 1e-4 rad for rotations</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Channels of operations of a node (<code>Property.OPERATION</code>)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Translation, rotation and scale keyframes with shared times, from the decomposition of the local matrix</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Translation at most 1e-4 of its range, the rest of the matrix at most 1e-4 of its norm</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Diffuse colour (sRGB) and opacity</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>baseColorFactor</code> (linear <code>VEC4</code>, clamped to 0 to 1), where the conversion of the material to PBR takes the base colour
+from them</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Resampled as above when a conversion is needed</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Emissive colour</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>emissiveFactor</code>, divided by the emissive strength, which is raised over 1 when an animated value needs it
+(<code>KHR_materials_emissive_strength</code>); clamped to 0 to 1</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Resampled only when clamping changes it</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Horizontal field of view of a camera with aspect ratio</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>yfov</code>, resampled together with an animated aspect ratio</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">As resampled channels</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Resampling is adaptive: each interval between keyframes is halved until linear (spherical for rotations) interpolation is
+within the tolerance at 1/4, 1/2 and 3/4, with 4 to 1024 parts, so the tolerance is not guaranteed for a segment that would
+need more. A <code>STEP</code> jump keeps two keyframes. For operations, the intervals are also divided so that rotations turn at most
+45 degrees between keyframes, so whole turns are not missed. These limits are not settings.</p>
+</div>
+<div class="paragraph">
+<p><strong>Only what plays is written.</strong> glTF has no negative times and no duration, so channels are cut to the times from 0 to
+<code>Animation.getDuration()</code>, and when all of them end earlier the first one gets a final keyframe that holds its value. The
+largest animated emissive value and whether an animated opacity goes below 1 (which makes a material without alpha mode
+<code>BLEND</code>) are measured at 16 points of each segment between keyframes, so a shorter peak of a cubic curve can be missed.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_measured_conversion_error"><a class="anchor" href="#_measured_conversion_error"></a>Measured conversion error</h3>
+<div class="paragraph">
+<p>COLLADA files with <code>BEZIER</code> channels and lists of operations, written as glTF and compared at 20 000 times of each
+animation: the largest distance between world positions, relative to the size of the scene. <code>FormatConversionTest</code> requires
+at most 2e-4.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 75%;">
+<col style="width: 25%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">File (test fixtures of the repository)</th>
+<th class="tableblock halign-left valign-top">Error</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>authored-animated-hierarchy.dae</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">9.9e-6</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>authored-animated-scene.dae</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">7.1e-8</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>authored-animation-targets.dae</code> (no geometry: points placed by each node)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">7.5e-5</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>authored-skeleton.dae</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">8.1e-8</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>authored-skinned-morphed.dae</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.0e-7</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>A node with a static shear cannot be written exactly: the node <code>skewed</code> of the first file is not part of the value above, is
+reported as <code>SCENE_HIERARCHY</code> and is off by 5.5e-2 of the size of the scene.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_what_a_scene_loses_in_gltf"><a class="anchor" href="#_what_a_scene_loses_in_gltf"></a>What a scene loses in glTF</h3>
+<div class="paragraph">
+<p>What glTF cannot hold is reported with <code>getLostFeatures()</code> and <code>onFeatureLost</code> (and makes a strict writer fail), never
+silently changed, except for the clamping of colour factors described above.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 44.4444%;">
+<col style="width: 33.3333%;">
+<col style="width: 22.2223%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Case</th>
+<th class="tableblock halign-left valign-top">Result</th>
+<th class="tableblock halign-left valign-top">Reported</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Static node with shear, or with a translation or scale that is not finite</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Closest translation, rotation and scale (0 for what is not finite)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>SCENE_HIERARCHY</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Animated node with shear</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Closest translation, rotation and scale at each sample</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ANIMATIONS</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Ambient or specular colour, or a diffuse colour or opacity that the static conversion does not use</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Left out</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ANIMATIONS</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Animated opacity that gives the alpha of a material whose alpha mode is explicitly <code>OPAQUE</code>, going below 1</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Written, but not seen, because the material keeps its mode</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ANIMATIONS</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Pointer to <code>zfar</code> or <code>aspectRatio</code> that the camera does not define</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Left out</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ANIMATIONS</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Horizontal field of view without aspect ratio</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Written with aspect ratio 1</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>SCENE_CAMERAS</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Negative near of an orthographic camera</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>SCENE_CAMERAS</code>, or <code>ANIMATIONS</code> if it is a keyframe</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Animation without any channel left</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Left out, because glTF needs one</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ANIMATIONS</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Morph weights of a node without a morphed mesh, or a mesh whose chunks have different weights</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Left out</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MORPH_TARGETS</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Morph targets of a chunk without node whose transform has to be applied to the coordinates, or deltas that are not finite</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Left out, or written as 0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MORPH_TARGETS</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A <code>skeleton</code> that is not a root of the joints, inverse bind matrices that are not affine or finite, a chunk with a skin
+and no joints (or the opposite), and weights that are negative, not finite or that do not add up to 1</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Corrected or left out</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>SKINNING</code></p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>A track value that does not fit in a <code>float</code> makes <code>write()</code> fail with <code>GeometryDataException</code>.</p>
+</div>
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+The animated alpha of a base colour is never reported for an <code>OPAQUE</code> material, which already ignores it in the
+source. So a glTF file that animates it, converted to glTF again, loses nothing.
+</td>
+</tr>
+</table>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_extensions_used_by_a_scene"><a class="anchor" href="#_extensions_used_by_a_scene"></a>Extensions used by a scene</h3>
+<div class="paragraph">
+<p><code>KHR_node_visibility</code> and <code>KHR_animation_pointer</code> are listed in <code>extensionsUsed</code> only when they are used, and never in
+<code>extensionsRequired</code>, so a viewer without them still shows the model: hidden nodes are visible and colours, visibility and
+cameras do not change.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_validation_of_written_scenes"><a class="anchor" href="#_validation_of_written_scenes"></a>Validation of written scenes</h3>
+<div class="paragraph">
+<p>Scenes written by the library were checked with the Khronos <code>glTF-Validator</code> (npm <code>gltf-validator</code> 2.0.0-dev.3.10): 84 files
+(28 scenes, each as <code>GLB</code>, separate and embedded) with 0 errors. The warnings are <code>NODE_SKINNED_MESH_LOCAL_TRANSFORMS</code> (12),
+<code>NODE_SKINNED_MESH_NON_ROOT</code> (9, which the Khronos samples <code>RiggedFigure</code> and <code>RiggedSimple</code> also give) and
+<code>KHR_MATERIALS_EMISSIVE_STRENGTH_ZERO_FACTOR</code> (3, an emissive colour that is zero at rest and animated over 1). The
+validator does not fully support the two extensions above, and says so, as it does for the Khronos samples that use them.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_memory_of_a_scene"><a class="anchor" href="#_memory_of_a_scene"></a>Memory of a scene</h3>
+<div class="paragraph">
+<p>Vertices are still held in the heap one chunk at a time, but the scene, the keyframes of the animation being written and the
+JSON of nodes and accessors are in the heap too. The data of skins and animations goes to the buffers after the chunks, so
+the 4 GiB limit of <code>GLB</code> and the 1 GiB of each <code>.bin</code> apply to it. A skinned and morphed scene (6 influences, 2 targets)
+written as <code>GLB</code> with <code>-Xmx200m</code> took 0.4, 1.2 and 2.1 s for 1.7, 6.9 and 13.8 million vertices, with 135 MB of heap pools
+in the three cases.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_reading_a_gltf_file"><a class="anchor" href="#_reading_a_gltf_file"></a>Reading a glTF file</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>GLTFReader</code> reads a <code>.gltf</code> or a <code>.glb</code> and returns the chunks one at a time:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">try (final var reader = new GLTFReader(new File("model.glb"))) {
+    final var iterator = reader.read();
+    while (iterator.hasNext()) {
+        final var chunk = iterator.next();
+        // chunk.getVerticesCoordinatesData(), chunk.getMaterial(), chunk.getName(), ...
+    }
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>It has the four constructors of <code>JsonReader</code> (with or without a <code>File</code> and a <code>GeometryReaderListener</code>), and
+<code>UNLIMITED_VERTICES</code> by default, so the chunks are returned as stored in the file unless you set a lower
+<code>setMaxVerticesInChunk</code>. <code>GeometryReader.create(File)</code> returns a <code>GLTFReader</code> for glTF files.</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Scene.</strong> The default scene (or the first one, or the root nodes when there is no scene) is read: each node that
+places a mesh gives one chunk for each primitive of the mesh, in depth-first order, so a mesh used by several nodes is
+returned once for each instance. The name of the chunk is that of the node, or of the mesh. Traversal is iterative, so the
+depth of the hierarchy is not limited by the stack. A node reached twice or a cycle is an error. A file without nodes returns
+every mesh once. By default the hierarchy is flattened. With <code>setAnimationEnabled(true)</code> it is kept instead:
+<code>getScene()</code> gives it, with one node for each node reached (or one for each mesh when the file has no nodes), and every
+chunk refers to its node, see <a href="animations.html" class="xref page">Scene Hierarchy and Animation</a>.</p>
+</li>
+<li>
+<p><strong>Cameras and visibility.</strong> Read only with animated reading, see <a href="#_cameras_and_node_visibility">Cameras and node visibility</a>. In a static reading
+(the default) they are ignored and not parsed: hidden nodes still give their chunks.</p>
+</li>
+<li>
+<p><strong>Skins.</strong> Read only with animated reading, see <a href="#_skins">Skins</a>.</p>
+</li>
+<li>
+<p><strong>Transforms.</strong> The matrix of each node (or its translation, rotation and scale, composed with <code>Transform4x4</code> of
+irurueta-geometry) is multiplied along the path to the root. The numbers of the nodes are read with the precision of
+<code>double</code>. By default that global matrix is applied to the data, so the chunks that are returned have no transform. With
+animated reading the data stays in the coordinates of the mesh and the matrix is the transform of the chunk
+(<code>null</code> for the identity); a renderer uses the matrices of a <code>ScenePose</code> instead.</p>
+</li>
+<li>
+<p><strong>Primitives.</strong> Points, lines and triangles are read as they are; line strips and loops, and triangle strips and fans, become
+lines and triangles. Primitives without indices use the vertices in order. Every index is checked against the vertices.
+<code>POSITION</code>, <code>NORMAL</code> (normalised; a zero or non-finite normal becomes +Z), <code>TEXCOORD_0</code>, <code>TEXCOORD_1</code>, <code>COLOR_0</code>
+and the attributes that start with <code>_</code> (which lose the underscore) are read, and <code>JOINTS_n</code> and <code>WEIGHTS_n</code> with animated
+reading (see <a href="#_skins">Skins</a>), as are morph targets (see <a href="#_morph_targets">Morph targets</a>). Other attributes (<code>TANGENT</code>, <code>TEXCOORD_2</code>&#8230;&#8203;) are ignored. Non-finite values are replaced by valid ones and reported by the writer as lost
+data.</p>
+</li>
+<li>
+<p><strong>Accessors.</strong> Every component type, normalised or not, <code>byteStride</code> (interleaved data), sparse accessors (indices strictly
+increasing) and accessors without <code>bufferView</code> (zeros) are read by blocks. All the counts and ranges are checked with <code>long</code>
+arithmetic before anything is allocated. <code>KHR_mesh_quantization</code> is therefore supported. The values of a sparse accessor
+must be in the same buffer file as the rest of the accessor.</p>
+</li>
+<li>
+<p><strong>Buffers.</strong> The BIN chunk of a <code>.glb</code> and the external <code>.bin</code> files are read in place with mapped file accesses (see
+<code>setFileSizeLimitToKeepInMemory</code>); a <code>data:</code> URI is decoded by blocks to a temporary file. An external URI is percent-decoded
+and must stay inside the folder of the glTF file. Remote URLs are never downloaded: for a buffer they are an error and a remote
+image is not delivered. File accesses and temporary files are released at the end, on failure, in <code>close()</code> and when the reading is
+abandoned, and <code>read()</code> can be called again.</p>
+</li>
+<li>
+<p><strong>Large primitives.</strong> A primitive with more vertices than <code>getMaxVerticesInChunk()</code> is copied by blocks to a temporary file
+and divided with the same algorithm as <code>BinaryReader</code>, whatever its mode, so the pieces are equal to those of the binary
+reader for the same mesh and limit.</p>
+</li>
+<li>
+<p><strong>Memory.</strong> With the default <code>UNLIMITED_VERTICES</code> a primitive is returned in one chunk, so all of it must fit in the heap. Set
+<code>setMaxVerticesInChunk</code> (e.g. to <code>MAX_VERTICES_16_BIT_INDICES</code>) to read large primitives with bounded memory: a file of 324 MB with
+one primitive of 18 million triangles fails with <code>OutOfMemoryError</code> at <code>-Xmx200m</code> without a limit, and needs about 8 MB with it.</p>
+</li>
+<li>
+<p><strong>Errors.</strong> <code>GeometryDataException</code> with a clear message: version 1 or a <code>minVersion</code> over 2.0, an entry of <code>extensionsRequired</code> that
+is not supported (by name), a truncated or corrupted file, and any out-of-range index.</p>
+</li>
+</ul>
+</div>
+<div class="sect2">
+<h3 id="_supported_animation_features"><a class="anchor" href="#_supported_animation_features"></a>Supported animation features</h3>
+<div class="paragraph">
+<p>What <code>GLTFReader</code> does with the features of a file that are about animation. <strong>Read</strong> means that the data is returned,
+"read with a change" means that what is returned differs from the values of the file, <strong>skipped</strong> means that the data is
+left out without an error and the rest of the file is read, and <strong>rejected</strong> means that <code>read()</code> or <code>next()</code> fails with
+<code>GeometryDataException</code>. Everything but the static reading row refers to animated reading
+(<code>setAnimationEnabled(true)</code>).</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 57.1428%;">
+<col style="width: 14.2857%;">
+<col style="width: 28.5715%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Feature</th>
+<th class="tableblock halign-left valign-top">Behaviour</th>
+<th class="tableblock halign-left valign-top">Details</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Node hierarchy</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_reading_a_gltf_file">Reading a glTF file</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Animations of the <code>translation</code>, <code>rotation</code> and <code>scale</code> of a node, and of the <code>weights</code> of a node with morph targets</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_animations">Animations</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LINEAR</code>, <code>STEP</code> and <code>CUBICSPLINE</code> interpolations</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_animations">Animations</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>KHR_animation_pointer</code> pointers to the transform and visibility of a node, the base and emissive colours of a material
+and the values of a camera</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_animation_pointers">Animation pointers</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Cameras and <code>KHR_node_visibility</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_cameras_and_node_visibility">Cameras and node visibility</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Skins, with all the pairs <code>JOINTS_n</code> and <code>WEIGHTS_n</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_skins">Skins</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Morph targets: <code>POSITION</code> and <code>NORMAL</code> deltas, rest weights and target names</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_morph_targets">Morph targets</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Sparse, quantised and normalised accessors, <code>byteStride</code> and accessors without <code>bufferView</code>. The values of a sparse
+accessor must be in the same buffer file as the rest of it</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_reading_a_gltf_file">Reading a glTF file</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">More influences in a vertex than <code>getInfluencesPerVertex()</code>: the largest weights are kept and divided by their sum</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">read with a change</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_skins">Skins</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Negative or non-finite joint weights count as 0, the kept weights are divided by their sum, and a vertex without
+positive weights follows joint 0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">read with a change</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_skins">Skins</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Quaternions that are not of unit length are normalised: the rotations that are returned are always unit</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">read with a change</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_animations">Animations</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Signs of consecutive rotations are aligned, so a <code>CUBICSPLINE</code> rotation whose consecutive keyframes have a negative dot
+product follows the shortest path, unlike a strict evaluation of the glTF formula</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">read with a change</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_animations">Animations</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Negative <code>xmag</code> or <code>ymag</code> of a camera, and the keyframes of a pointer to it: the sign is changed</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">read with a change</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_cameras_and_node_visibility">Cameras and node visibility</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Normal deltas of a morph target that are not finite become 0; those of a primitive without <code>NORMAL</code> are ignored</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">read with a change</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_morph_targets">Morph targets</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A channel with a node path (<code>translation</code>, <code>rotation</code>, <code>scale</code>, <code>weights</code> or any other) without a node, or whose node
+is not reached by the scene that is read</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">skipped</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_animations">Animations</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A <code>weights</code> channel of a node without morph targets</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">skipped</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_animations">Animations</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A channel with the path <code>pointer</code> without a pointer</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">skipped</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_animation_pointers">Animation pointers</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A pointer to any other property (one component of a colour, <code>metallicFactor</code>, a texture transform, the <code>weights</code> of a
+node or a mesh, <code>extras</code>), with an index that is not valid, to a property that the camera does not have, to a base
+colour replaced by <code>KHR_materials_pbrSpecularGlossiness</code>, or to a node that is not reached</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">skipped</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_animation_pointers">Animation pointers</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>TANGENT</code> and any other attribute of a morph target (a target without <code>POSITION</code> nor <code>NORMAL</code> is kept without deltas).
+<code>TANGENT</code>, <code>TEXCOORD_2</code> and above and other unknown attributes of a mesh</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">skipped</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_morph_targets">Morph targets</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Skins that no reached node with a mesh uses (their indices must still be in range)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">skipped</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_skins">Skins</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A <code>skeleton</code> that the scene does not reach (<code>SceneSkin.getSkeletonRoot()</code> is <code>NO_SKELETON_ROOT</code>)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">skipped</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_skins">Skins</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Lights (<code>KHR_lights_punctual</code>), when the extension is not required</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">skipped</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_what_is_not_supported">What is not supported</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Any other unknown extension that is used but not required. With <code>EXT_mesh_gpu_instancing</code>, for example, one instance
+of the mesh is returned for the node</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">skipped</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_what_is_not_supported">What is not supported</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Static reading (the default): animations, cameras, visibility, skins, <code>JOINTS_n</code>, <code>WEIGHTS_n</code>, morph targets and
+weights are not parsed, even if they are wrong. Required extensions are still checked</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">skipped</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_reading_a_gltf_file">Reading a glTF file</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A channel of a reached node with an unknown path, or any animation sampler with an unknown interpolation</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">rejected</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_animations">Animations</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Wrong keyframes: index, type, component type or count, times or values that are not finite, times that do not increase,
+a zero quaternion or a visibility that does not use <code>STEP</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">rejected</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_animations">Animations</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Two channels that animate the same property of a target</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">rejected</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_animations">Animations</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A node whose rest matrix cannot be decomposed, with channels for only some of its translation, rotation and scale</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">rejected</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_animations">Animations</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Wrong cameras, or a wrong camera index of a node</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">rejected</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_cameras_and_node_visibility">Cameras and node visibility</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Joints of a used skin that the scene does not reach, and wrong skins, joints or weights of a skinned primitive</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">rejected</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_skins">Skins</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Wrong morph data: different numbers of targets in the primitives of a mesh, wrong <code>weights</code> or wrong delta accessors</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">rejected</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_morph_targets">Morph targets</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">An entry of <code>extensionsRequired</code> that is not supported, <code>KHR_lights_punctual</code> and <code>EXT_mesh_gpu_instancing</code> included
+(also in a static reading)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">rejected</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_what_is_not_supported">What is not supported</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Required <code>KHR_draco_mesh_compression</code>, <code>EXT_meshopt_compression</code> or <code>KHR_meshopt_compression</code>, or compressed data
+without an uncompressed fallback (also in a static reading)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">rejected</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="#_what_is_not_supported">What is not supported</a></p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The reading of animated files is tested with these models of the
+<a href="https://github.com/KhronosGroup/glTF-Sample-Assets">Khronos glTF Sample Assets</a>: <code>AnimatedTriangle</code>, <code>BoxAnimated</code>,
+<code>InterpolationTest</code>, <code>SimpleSkin</code>, <code>RiggedSimple</code>, <code>RiggedFigure</code>, <code>SimpleMorph</code>, <code>AnimatedMorphCube</code>,
+<code>AnimatedColorsCube</code> and <code>CubeVisibility</code>, in <code>.gltf</code> and, when the sample has it, <code>.glb</code>. The tests compare the rest
+pose of the node matrices with the static reading, positions and normals at several times with the maths of a shader, and bounding boxes with
+values computed by an independent program. Their authors and licences are in
+<a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/test/resources/gltf/gltf-samples.md">gltf-samples.md</a>.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_animations"><a class="anchor" href="#_animations"></a>Animations</h3>
+<div class="paragraph">
+<p>With <code>setAnimationEnabled(true)</code> the scene also has the animations of the file (<code>Scene.getAnimations()</code>), one <code>Animation</code>
+for each glTF animation, in order and with its name, even if all its channels are skipped. They are played with an
+<code>AnimationSampler</code>, see <a href="animations.html" class="xref page">Scene Hierarchy and Animation</a>. When animated reading is disabled (the default) animations are not parsed,
+so a file with a wrong animation is still read as a static one.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 40%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">glTF</th>
+<th class="tableblock halign-left valign-top">What is read</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Paths</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>translation</code>, <code>rotation</code>, <code>scale</code> and <code>weights</code> (<a href="#_morph_targets">Morph targets</a>) of a node, and <code>pointer</code>
+(<code>KHR_animation_pointer</code>, see <a href="#_animation_pointers">Animation pointers</a>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Interpolations</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LINEAR</code> (the default, spherical for rotations), <code>STEP</code> and <code>CUBICSPLINE</code>, whose tangents are per second.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Input (times)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>SCALAR</code> of <code>FLOAT</code>, at least one element, in seconds, finite, not negative and strictly increasing.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Output (values)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>VEC3</code> of <code>FLOAT</code> for translation and scale. <code>VEC4</code> of <code>FLOAT</code>, or of normalised <code>BYTE</code>, <code>UNSIGNED_BYTE</code>, <code>SHORT</code> or
+<code>UNSIGNED_SHORT</code>, for rotation. As many elements as the input, or three times as many with <code>CUBICSPLINE</code> (in-tangent, value
+and out-tangent of each keyframe). <code>SCALAR</code> of <code>FLOAT</code>, or of normalised <code>BYTE</code>, <code>UNSIGNED_BYTE</code>, <code>SHORT</code> or
+<code>UNSIGNED_SHORT</code>, for <code>weights</code>, with one element for each keyframe and target (three times as many with <code>CUBICSPLINE</code>,
+where each keyframe has all the in-tangents, then all the values and then all the out-tangents).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Accessors</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">As for meshes: sparse accessors, <code>byteStride</code> and accessors without <code>bufferView</code>, in a <code>.glb</code>, a data URI or an external
+file.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Quaternions</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Stored as (x, y, z, w) and given as (a, b, c, d), scalar first, tangents included. Those that are not of unit length
+are normalised: <code>LINEAR</code> and <code>STEP</code> give the rotations of the normalised keyframes, and <code>CUBICSPLINE</code> normalises the
+result of the curve, as glTF says. The rotations of the nodes are normalised too.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p><strong>Skipped channels</strong> are left out without an error, and their data is not read. The cases are listed in
+<a href="#_supported_animation_features">Supported animation features</a>. The samplers of the animations are still checked, so an unknown interpolation is an
+error even when no channel that is read uses it.</p>
+</div>
+<div class="paragraph">
+<p><strong>Errors.</strong> Any other problem of an animation makes <code>read()</code> fail with <code>GeometryDataException</code>, which names the animation and
+the channel (or the sampler): an unknown path or interpolation, a wrong index, type, component type or count, wrong times or values that are
+not finite, a zero quaternion, two channels that animate the same property of a target (also when one uses a pointer and
+the other a path), a visibility that does not use <code>STEP</code>, or a node whose rest matrix cannot be decomposed and has channels
+for only some of its translation, rotation and scale. Wrong keyframes of a supported pointer are errors too.</p>
+</div>
+<div class="paragraph">
+<p><strong>Signs of cubic rotations.</strong> The signs of consecutive quaternions are aligned. <code>STEP</code> and <code>LINEAR</code> give the same rotations
+either way, but a <code>CUBICSPLINE</code> rotation whose consecutive keyframes have a negative dot product is evaluated through the
+shortest path, which differs from a strict evaluation of the glTF formula.</p>
+</div>
+<div class="paragraph">
+<p><strong>Memory.</strong> Keyframes are held in the heap, about twice their size in <code>double</code> values, whatever
+<code>getMaxVerticesInChunk()</code> is.</p>
+</div>
+<div class="paragraph">
+<p><code>GLTFWriter</code> writes them when it is given the scene, see <a href="#_writing_a_scene">Writing a scene</a>.</p>
+</div>
+<div class="sect3">
+<h4 id="_animation_pointers"><a class="anchor" href="#_animation_pointers"></a>Animation pointers</h4>
+<div class="paragraph">
+<p>With <code>KHR_animation_pointer</code> a channel with the path <code>pointer</code> animates the property that its JSON Pointer names (its
+<code>node</code> is ignored). These are the supported pointers:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 60%;">
+<col style="width: 40%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Pointer</th>
+<th class="tableblock halign-left valign-top"><code>AnimationChannel.Property</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/nodes/{i}/translation</code>, <code>/nodes/{i}/rotation</code>, <code>/nodes/{i}/scale</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>TRANSLATION</code>, <code>ROTATION</code>, <code>SCALE</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/nodes/{i}/extensions/KHR_node_visibility/visible</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>VISIBILITY</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/materials/{i}/pbrMetallicRoughness/baseColorFactor</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>BASE_COLOR</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/materials/{i}/emissiveFactor</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>EMISSIVE_COLOR</code>, multiplied by the <code>KHR_materials_emissive_strength</code> of the material</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/cameras/{i}/perspective/yfov</code>, <code>aspectRatio</code>, <code>znear</code>, <code>zfar</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>VERTICAL_FIELD_OF_VIEW</code>, <code>ASPECT_RATIO</code>, <code>NEAR</code>, <code>FAR</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>/cameras/{i}/orthographic/xmag</code>, <code>ymag</code>, <code>znear</code>, <code>zfar</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>HALF_WIDTH</code>, <code>HALF_HEIGHT</code>, <code>NEAR</code>, <code>FAR</code></p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The glTF specification leaves the others undefined, so they are <strong>skipped</strong> and the rest of the file is read:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 66.6667%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Skipped</th>
+<th class="tableblock halign-left valign-top">Example</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Any other property</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A single component (<code>&#8230;&#8203;/baseColorFactor/3</code>), <code>metallicFactor</code>, texture transforms, <code>weights</code> of a node or a mesh
+(node weights are animated with the path <code>weights</code>), <code>extras</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Index that is not valid</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Out of range, with leading zeros, negative or too large.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Camera property that the camera does not have</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A perspective property of an orthographic camera and vice versa, or an <code>aspectRatio</code> or <code>zfar</code> that the camera does not
+define.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Base colour replaced by an extension</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A material with <code>KHR_materials_pbrSpecularGlossiness</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Node that is not reached</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A node outside the scene that is read.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The values of pointers to <code>float</code> properties can be <code>FLOAT</code> or integers, normalised or not. The visibility needs
+<code>UNSIGNED_BYTE</code> with <code>STEP</code>, and any value but 0 is visible. Outputs are <code>SCALAR</code>, <code>VEC3</code> or <code>VEC4</code> according to the
+property. Base and emissive colours are linear; the values are not clamped.</p>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_cameras_and_node_visibility"><a class="anchor" href="#_cameras_and_node_visibility"></a>Cameras and node visibility</h4>
+<div class="paragraph">
+<p>With animated reading enabled, <code>Scene.getCameras()</code> has the cameras of the file in order, <code>SceneNode.getCameraIndex()</code> the
+camera of each node and <code>SceneNode.isVisible()</code> its own <code>KHR_node_visibility</code> (visible by default). <code>Scene.getMaterials()</code>
+has the materials of the file, which are the instances that the chunks share. See <a href="animations.html#_cameras" class="xref page">cameras</a>
+and <a href="animations.html#_visibility" class="xref page">visibility</a>.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 40%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">glTF camera</th>
+<th class="tableblock halign-left valign-top"><code>SceneCamera</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>perspective</code>: <code>yfov</code>, <code>aspectRatio</code>, <code>znear</code>, <code>zfar</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PERSPECTIVE</code>. Without <code>zfar</code> the far plane is infinite, and without <code>aspectRatio</code> there is no aspect ratio.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>orthographic</code>: <code>xmag</code>, <code>ymag</code>, <code>znear</code>, <code>zfar</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ORTHOGRAPHIC</code>, with <code>xmag</code> and <code>ymag</code> as half width and half height; negative values, which glTF discourages, become
+their absolute value, and so do the keyframes of a pointer to them (their sign is changed).</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>A missing or unknown <code>type</code>, a missing object of that type, a value that is missing or not valid and a camera index of a
+node out of range make <code>read()</code> fail with <code>GeometryDataException</code> (for example <code>cameras[0]: &#8230;&#8203;</code>). A static reading does
+not parse them, so a file with wrong cameras is still read.</p>
+</div>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_skins"><a class="anchor" href="#_skins"></a>Skins</h3>
+<div class="paragraph">
+<p>With <code>setAnimationEnabled(true)</code> the scene also has the skins (<code>Scene.getSkins()</code>), and the chunks of skinned meshes have
+joint indices and weights. How to use them is in <a href="animations.html#_skinned_meshes" class="xref page">skinned meshes</a>. A static reading
+does not parse skins nor read <code>JOINTS_n</code> and <code>WEIGHTS_n</code>.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 40%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">glTF</th>
+<th class="tableblock halign-left valign-top">What is read</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>skins</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Only those used by a mesh that the scene that is read reaches, in the order of the file (so their positions in
+<code>Scene.getSkins()</code> can differ from those in the file). Their <code>name</code>, <code>joints</code>, <code>skeleton</code> and <code>inverseBindMatrices</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>joints</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The nodes of the scene that are the joints. All of them must be reached by the scene.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>skeleton</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>SceneSkin.getSkeletonRoot()</code>; <code>NO_SKELETON_ROOT</code> when it is absent or not reached.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>inverseBindMatrices</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MAT4</code> of <code>FLOAT</code> with at least one element for each joint (the rest are ignored) and finite values. Identities when
+absent.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>JOINTS_n</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>VEC4</code> of <code>UNSIGNED_BYTE</code> or <code>UNSIGNED_SHORT</code>, not normalised. Positions in the joints of the skin.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>WEIGHTS_n</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>VEC4</code> of <code>FLOAT</code>, or of normalised <code>UNSIGNED_BYTE</code> or <code>UNSIGNED_SHORT</code>.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>All the pairs <code>JOINTS_0</code> and <code>WEIGHTS_0</code>, <code>JOINTS_1</code> and <code>WEIGHTS_1</code>&#8230;&#8203; are read, up to the first number that has neither.
+Each vertex keeps <code>getInfluencesPerVertex()</code> influences (4 by default, <code>setInfluencesPerVertex</code> changes it): those with the
+largest weights of all the pairs, divided by their sum. Free places have joint 0 and weight 0. Negative and non-finite
+weights count as 0, and a vertex without positive weights gets weight 1 for joint 0.</p>
+</div>
+<div class="paragraph">
+<p>With a limit of joints (<code>setMaxJointsInChunk</code>, none by default), each skinned chunk also has a joint palette and its
+joint indices are positions in it, and a primitive that uses more joints than the limit is divided into several chunks,
+read through a temporary file, see <a href="animations.html#_joint_palettes" class="xref page">joint palettes</a>.</p>
+</div>
+<div class="paragraph">
+<p><strong>Rigid cases</strong>, which are not errors: a primitive without <code>JOINTS_0</code> and <code>WEIGHTS_0</code> placed by a node with a skin gives a
+rigid chunk, and so does a primitive that has them placed by a node without skin.</p>
+</div>
+<div class="paragraph">
+<p><strong>Errors</strong> (<code>GeometryDataException</code>):</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>from <code>read()</code>: a skin of the file without joints, or with a joint, <code>skeleton</code> or accessor index that is out of range; a
+<code>skin</code> of a node out of range; a used skin with more than 65536 joints or a joint that the scene does not reach; and an
+accessor of inverse bind matrices of another type, with fewer elements than joints or with values that are not finite;</p>
+</li>
+<li>
+<p>from <code>next()</code>, for a primitive placed with a skin: a <code>JOINTS_n</code> without its <code>WEIGHTS_n</code> (or the opposite), an accessor of
+them of another type, or a joint with a weight over 0 that is not in the skin (with weight 0 it is ignored).</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>The transform of the node of a skinned chunk is kept in <code>getTransform()</code>, as for other chunks, but glTF says that it must be
+ignored: the joint matrices replace it. A static reading applies it to the bind shape, as for any mesh.</p>
+</div>
+<div class="paragraph">
+<p><code>GLTFWriter</code> writes skins, <code>JOINTS_n</code> and <code>WEIGHTS_n</code> only when it is given the scene (<a href="#_writing_a_scene">Writing a scene</a>). Without it
+they are not written and not reported as lost.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_morph_targets"><a class="anchor" href="#_morph_targets"></a>Morph targets</h3>
+<div class="paragraph">
+<p>With <code>setAnimationEnabled(true)</code> the chunks also have their morph targets (<code>DataChunk.getMorphTargets()</code>) and each node of
+the scene its rest weights. How to use them is in <a href="animations.html#_morph_targets" class="xref page">morph targets</a>. A static reading
+does not parse <code>targets</code>, <code>weights</code> nor <code>extras</code>, so it returns the base shape, also when the weights of the file are not
+zero, and a file where they are wrong is still read.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 40%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">glTF</th>
+<th class="tableblock halign-left valign-top">What is read</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>targets</code> of a primitive</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>POSITION</code> and <code>NORMAL</code> deltas, as <code>VEC3</code> accessors with an element for each vertex, kept as they are (not normalised),
+also quantised or sparse. Normal deltas are ignored in a primitive without <code>NORMAL</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>weights</code> of a node and of a mesh</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The rest weights of the node: those of the node, else those of its mesh, else zeros. They are also the default weights
+of the targets of its chunks.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>extras.targetNames</code> of a mesh</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The names of the targets, only when it is an array with one string for each target. Otherwise the targets have no name.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Channels with the path <code>weights</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Animations of all the weights of a node, see <a href="#_animations">Animations</a>.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>A target without <code>POSITION</code> nor <code>NORMAL</code> is kept without deltas, so that the weights keep their positions. What else is
+skipped is listed in <a href="#_supported_animation_features">Supported animation features</a>.</p>
+</div>
+<div class="paragraph">
+<p><strong>Errors</strong> (<code>GeometryDataException</code>):</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>from <code>read()</code>: primitives of a mesh with different numbers of targets, or a mesh or a node whose weights are not one finite
+value for each target (only for the meshes that the scene reaches); and an attribute of a target that refers to an
+accessor that does not exist;</p>
+</li>
+<li>
+<p>from <code>next()</code>: an accessor of deltas that is not valid, for instance one that is not a <code>VEC3</code> with an element for each
+vertex, or a position delta that is not finite. A normal delta that is not finite becomes 0, and normals are reported as
+repaired.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p><code>GLTFWriter</code> writes morph targets only when it is given the scene (<a href="#_writing_a_scene">Writing a scene</a>). Without it a morphed chunk is
+written in its base shape, and the targets are not reported as lost.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_detection"><a class="anchor" href="#_detection"></a>Detection</h3>
+<div class="paragraph">
+<p><code>GeometryReader.create(File)</code> recognises glTF (<code>GeometryFormat.GLTF</code>, the last constant of the
+enum) by content: the <code>glTF</code> magic (<code>0x46546C67</code>) of a <code>.glb</code>, or a JSON object whose <code>asset</code> has a <code>version</code>, within the first
+64 KB. A JSON mesh of this library is recognised first, and the extensions <code>.gltf</code> and <code>.glb</code> (ignoring case) are the last
+resort.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_textures"><a class="anchor" href="#_textures"></a>Textures</h3>
+<div class="paragraph">
+<p>Every image used by a material is delivered once, wherever it is stored (a buffer view, a <code>data:</code> URI or an external file),
+to a <code>GLTFReaderListener</code>, which gives the file where the image is copied. The size is read from the header of the PNG or JPEG
+with <code>javax.imageio</code>, without decoding the image, and is <code>-1</code> when it is not known. The id of the texture is the index of the
+image in the glTF file.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var reader = new GLTFReader(new File("model.gltf"), new GLTFReaderListener() {
+    @Override
+    public File onTextureReceived(final GLTFReader reader, final int textureId, final int width, final int height) {
+        return new File("textures", textureId + ".img");   // the image is copied here; null skips it
+    }
+
+    @Override
+    public boolean onTextureDataAvailable(final GLTFReader reader, final File textureFile, final int textureId,
+                                          final int width, final int height) {
+        return true;                                       // false fails the read with GeometryDataException
+    }
+
+    @Override
+    public void onReadStart(final GeometryReader reader) { }
+
+    @Override
+    public void onReadEnd(final GeometryReader reader) { }
+
+    @Override
+    public void onReadProgressChange(final GeometryReader reader, final float progress) { }
+});</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Without a <code>GLTFReaderListener</code>, images are not copied. An image that is not in the file (a remote URL, or a file that does not
+exist or is outside the folder) is not delivered, and the texture keeps its name. Each map of a material has its own <code>Texture</code>
+(its sampling can differ), and the metallic and roughness maps are two textures with the same id.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_materials_and_extensions"><a class="anchor" href="#_materials_and_extensions"></a>Materials and extensions</h3>
+<div class="paragraph">
+<p>Each glTF material is converted once into a <code>Material</code> shared by its chunks, with the defaults of glTF set explicitly (base
+colour 1, 1, 1, 1, metallic and roughness 1, no emission, <code>OPAQUE</code>, cutoff 0.5, single sided).</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 40%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Extension</th>
+<th class="tableblock halign-left valign-top">Behaviour</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>KHR_texture_transform</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Scale and offset are read (V converted). <strong>The rotation cannot be held by <code>Texture</code> and is ignored.</strong> The <code>texCoord</code> of the
+extension overrides the one of the texture reference.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>KHR_materials_emissive_strength</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The emissive factor is multiplied by the strength.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>KHR_materials_unlit</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The illumination is <code>Illumination.COLOR_AND_AMBIENT_OFF</code> (constant colour).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>KHR_materials_pbrSpecularGlossiness</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Replaces the base colour (diffuse factor and texture), sets metallic to 0 and roughness to <code>1 - glossiness</code>, and fills the
+Phong fields: diffuse colour and map, specular colour and map, and the specular coefficient (as <code>MaterialConverter</code> does).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>KHR_mesh_quantization</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Supported, because every component type is read.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>KHR_node_visibility</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The visibility of the nodes, with animated reading. A static reading ignores it.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>KHR_animation_pointer</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Animations of node, material and camera properties, with animated reading, see <a href="#_animation_pointers">Animation pointers</a>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>KHR_materials_specular</code>, <code>_ior</code>, <code>_transmission</code>, <code>_volume</code>, <code>_clearcoat</code>, <code>_sheen</code>, <code>_iridescence</code>, <code>_anisotropy</code>,
+<code>_dispersion</code>, <code>_diffuse_transmission</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Accepted and ignored, because <code>Material</code> cannot hold them.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The scale of the normal map and the strength of the occlusion map are ignored too. A map that uses a set of texture
+coordinates other than 0 or 1, or whose texture has no image, is ignored.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_what_is_not_supported"><a class="anchor" href="#_what_is_not_supported"></a>What is not supported</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Compression.</strong> Files that require <code>KHR_draco_mesh_compression</code>, <code>EXT_meshopt_compression</code> or
+<code>KHR_meshopt_compression</code> are <strong>rejected</strong> with a clear <code>GeometryDataException</code> that names the extension (for example
+<code>The file requires Draco compressed data: KHR_draco_mesh_compression compression is not supported</code>). Decompressors would
+need a library, which is not added. A file that uses one of them without requiring it is read from its uncompressed
+data, and is rejected if that data is missing: an accessor of a Draco primitive without a <code>bufferView</code> (nor sparse
+values), or an accessor in a meshopt fallback buffer without data (no URI and no BIN chunk).</p>
+</li>
+<li>
+<p><strong>Extensions.</strong> Any other extension in <code>extensionsRequired</code> is rejected by name. An unknown extension that is only used
+is ignored, as glTF says: with <code>EXT_mesh_gpu_instancing</code>, for example, only one instance of the mesh is returned.
+<code>KHR_node_visibility</code> and <code>KHR_animation_pointer</code> are accepted also when animated reading is disabled.</p>
+</li>
+<li>
+<p><strong>Not read and not written:</strong> lights, <code>TANGENT</code> (of meshes and of morph targets), <code>TEXCOORD_2</code> and above, and <code>extras</code>
+other than the <code>targetNames</code> of a mesh. What is skipped of an animation is listed in <a href="#_supported_animation_features">Supported animation features</a>.</p>
+</li>
+<li>
+<p><strong>Without a scene</strong> <code>GLTFWriter</code> writes one node for each chunk, without parents, and no animations, cameras, visibility,
+skins or morph targets. Give it the scene to write them, see <a href="#_writing_a_scene">Writing a scene</a>.</p>
+</li>
+<li>
+<p><strong>glTF 1.0</strong> (and a <code>minVersion</code> over 2.0) is rejected.</p>
+</li>
+<li>
+<p>Remote buffers and images are never downloaded.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_sizes_and_limits"><a class="anchor" href="#_sizes_and_limits"></a>Sizes and limits</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p>Memory is bounded: the writer converts by blocks and the reader reads by blocks from mapped files, so neither depends on the
+number of vertices. A mesh of 64 million vertices and 128 million triangles (2.43 GB PLY) is written and read with <code>-Xmx200m</code>,
+and also with <code>-Xmx64m</code>. See <a href="reference.html#_gltf_memory_and_speed" class="xref page">glTF: memory and speed</a>.</p>
+</li>
+<li>
+<p>A <code>.glb</code> cannot exceed 4 GiB (2^32 - 1 bytes, because its lengths are 32-bit): use <code>SEPARATE</code> or <code>EMBEDDED</code> for larger
+meshes. A <code>.glb</code> over 2 GB works. The <code>.gltf</code> is not limited by it.</p>
+</li>
+<li>
+<p>Each <code>.bin</code> of the <code>SEPARATE</code> mode has at most 1 GiB, and the writer starts another one, listing all of them in the <code>.gltf</code>.
+A chunk larger than that goes alone in its own buffer.</p>
+</li>
+<li>
+<p>A chunk of more than 65535 vertices uses 32-bit indices.</p>
+</li>
+<li>
+<p>Positions, lengths and counts are <code>long</code> throughout. A single primitive over about 715 million vertices fails when it has to be
+divided (the division keeps its lengths in <code>int</code>, as <code>JsonReader</code> does).</p>
+</li>
+<li>
+<p>The reader of a sparse accessor takes one buffer: sparse data that lies in another buffer file than the base data is rejected.</p>
+</li>
+<li>
+<p>Text is UTF-8 (the JSON of glTF always is), and malformed UTF-8 is an error, as in <code>JsonReader</code>.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_conversion_with_the_other_formats"><a class="anchor" href="#_conversion_with_the_other_formats"></a>Conversion with the other formats</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>glTF is a source and a target of every writer, and its row and column of the conversion matrix are in <a href="conversion.html" class="xref page">Format conversion</a>:
+glTF to glTF in any of the three modes keeps all the data, and binary v3 to glTF and back gives the same data except what this
+page lists (a transform that cannot be stored is applied, only one set of colours, and V within the precision of a <code>float</code>).</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_related_classes"><a class="anchor" href="#_related_classes"></a>Related classes</h2>
+<div class="sectionbody">
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 33.3333%;">
+<col style="width: 33.3334%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Class</th>
+<th class="tableblock halign-left valign-top">Source</th>
+<th class="tableblock halign-left valign-top">Javadoc</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GLTFWriter</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GLTFWriter.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GLTFWriter.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GLTFWriterListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GLTFWriterListener.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GLTFWriterListener.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GLTFStorageMode</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GLTFStorageMode.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GLTFStorageMode.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GLTFReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GLTFReader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GLTFReader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GLTFReaderListener</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GLTFReaderListener.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GLTFReaderListener.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>AnimatableReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/AnimatableReader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/AnimatableReader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Scene</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/Scene.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/Scene.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>SceneCamera</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/SceneCamera.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/SceneCamera.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Animation</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/Animation.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/Animation.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>SceneSkin</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/SceneSkin.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/SceneSkin.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>AnimationSampler</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/AnimationSampler.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/AnimationSampler.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>GeometryReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/GeometryReader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/GeometryReader.html">Javadoc</a></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</article>
+  </div>
+</main>
+</div>
+<footer class="footer">
+  <p>Made with ♥ from <strong>BCN</strong></p>
+</footer>
+<script id="site-script" src="../../_/js/site.js" data-ui-root-path="../../_"></script>
+<script async src="../../_/js/vendor/highlight.js"></script>
+<script defer src="../../pagefind/pagefind-ui.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var el = document.getElementById('search')
+    if (!el || typeof PagefindUI === 'undefined') return
+    new PagefindUI({ element: '#search', showSubResults: true })
+    el.classList.add('is-ready')
+  })
+</script>
+  </body>
+</html>

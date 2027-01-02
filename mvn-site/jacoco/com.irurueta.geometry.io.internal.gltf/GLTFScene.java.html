@@ -1,0 +1,632 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GLTFScene.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.gltf</a> &gt; <span class="el_source">GLTFScene.java</span></div><h1>GLTFScene.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.gltf;
+
+import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.WrongSizeException;
+import com.irurueta.geometry.ProjectiveTransformation3D;
+import com.irurueta.geometry.Transform4x4;
+import com.irurueta.geometry.io.Animation;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.NodeTransform;
+import com.irurueta.geometry.io.Scene;
+import com.irurueta.geometry.io.SceneCamera;
+import com.irurueta.geometry.io.SceneSkin;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFScene;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * Flattens the node hierarchy of a glTF 2.0 asset into a list of mesh primitive instances, each one with its
+ * global (world) matrix, or gives that hierarchy as a {@link Scene}.
+ * &lt;p&gt;
+ * This class is independent of the JSON document: it works on the small input description of its nested records
+ * ({@link Node}, {@link Mesh}), which {@code GLTFDocument} adapts from the parsed JSON. Only the fields needed to
+ * describe the hierarchy are present. The cameras, materials, node attributes, skins and morph weights that
+ * {@link Hierarchy} adds to its scene are read separately.
+ * &lt;p&gt;
+ * The traversal is iterative (an explicit stack), so the depth of the hierarchy is not limited by the call stack.
+ * Instances and scene nodes are returned in depth-first pre-order, following the order of the root nodes and of the
+ * children of each node, and, for the instances of a node, the order of the primitives of its mesh.
+ * &lt;p&gt;
+ * Matrices are 16 values in column-major order, as in glTF. {@link Transform4x4} of irurueta-geometry composes the
+ * translation, rotation and scale of a node (the rotation is normalised, because glTF requires unit quaternions but
+ * files in the wild may not have them) and multiplies the 4x4 matrices. {@link Matrix} of irurueta-algebra is only
+ * needed to create a transformation.
+ */
+public final class GLTFScene {
+
+    /**
+     * Value of a node without mesh, or of an absent default scene.
+     */
+    static final int NONE = -1;
+
+    /**
+     * Start of the messages about a node.
+     */
+    private static final String NODE = &quot;Node &quot;;
+
+    /**
+     * End of the messages about a missing element.
+     */
+    private static final String DOES_NOT_EXIST = &quot; does not exist&quot;;
+
+    /**
+     * Number of values of a 4x4 matrix.
+     */
+    private static final int MATRIX_LENGTH = 16;
+
+    /**
+     * Size of a side of a 4x4 matrix.
+     */
+    private static final int MATRIX_SIZE = 4;
+
+    /**
+     * Number of values of a translation or a scale.
+     */
+    private static final int VECTOR_LENGTH = 3;
+
+    /**
+     * Number of values of a quaternion.
+     */
+    private static final int QUATERNION_LENGTH = 4;
+
+    /**
+     * Position of the {@code w} component in a glTF quaternion, which is stored as x, y, z, w.
+     */
+    private static final int W = 3;
+
+    /**
+     * Not instantiable.
+     */
+    private GLTFScene() {
+    }
+
+    /**
+     * Flattens the default scene.
+     * &lt;p&gt;
+     * The scene used is {@code defaultScene} when it is not {@link #NONE}, otherwise the first one. If there are no
+     * scenes, the nodes that are not a child of any other node are the roots. If there are no nodes, every
+     * primitive of every mesh is returned once with the identity matrix.
+     *
+     * @param nodes        nodes of the asset.
+     * @param meshes       meshes of the asset.
+     * @param scenes       root nodes of each scene.
+     * @param defaultScene index of the default scene or {@link #NONE}.
+     * @return instances in depth-first order.
+     * @throws GeometryDataException if an index is out of range, a node is reached more than once (which includes any
+     *                         cycle) or there are nodes but no root.
+     */
+    public static List&lt;Instance&gt; flatten(
+            final List&lt;Node&gt; nodes, final List&lt;Mesh&gt; meshes, final List&lt;int[]&gt; scenes, final int defaultScene)
+            throws GeometryDataException {
+<span class="fc" id="L120">        final var result = new ArrayList&lt;Instance&gt;();</span>
+<span class="fc bfc" id="L121" title="All 2 branches covered.">        if (nodes.isEmpty()) {</span>
+<span class="fc bfc" id="L122" title="All 2 branches covered.">            for (var m = 0; m &lt; meshes.size(); m++) {</span>
+<span class="fc" id="L123">                addInstances(result, meshes, m, null, identity(), m);</span>
+            }
+<span class="fc" id="L125">            return result;</span>
+        }
+
+<span class="fc" id="L128">        final var identity = identity();</span>
+<span class="fc" id="L129">        final var visits = traverse(nodes, meshes, scenes, defaultScene);</span>
+        // global matrix of each visit; a parent is always visited before its children
+<span class="fc" id="L131">        final var globals = new ArrayList&lt;double[]&gt;(visits.size());</span>
+<span class="fc bfc" id="L132" title="All 2 branches covered.">        for (final var visit : visits) {</span>
+<span class="fc" id="L133">            final var node = nodes.get(visit.node());</span>
+<span class="fc bfc" id="L134" title="All 2 branches covered.">            final var parent = visit.parent() == NONE ? identity : globals.get(visit.parent());</span>
+<span class="fc" id="L135">            final var global = multiply(parent, localMatrix(node));</span>
+<span class="fc" id="L136">            globals.add(global);</span>
+<span class="fc bfc" id="L137" title="All 2 branches covered.">            if (node.mesh() != NONE) {</span>
+<span class="fc" id="L138">                addInstances(result, meshes, node.mesh(), node.name(), global, visit.node());</span>
+            }
+<span class="fc" id="L140">        }</span>
+<span class="fc" id="L141">        return result;</span>
+    }
+
+    /**
+     * Gives the hierarchy of the default scene, selected as in
+     * {@link #flatten(List, List, List, int)}, without flattening it.
+     * &lt;p&gt;
+     * The scene has one node for each node reached from the roots, in depth-first pre-order, with the name of the glTF
+     * node (which can be null). A node with a matrix has a {@link NodeTransform.Type#MATRIX} transform, and the others
+     * a {@link NodeTransform.Type#TRANSLATION_ROTATION_SCALE} one. If there are no nodes, the scene has one root node
+     * for each mesh, with the name of the mesh and the identity transform.
+     *
+     * @param nodes        nodes of the asset.
+     * @param meshes       meshes of the asset.
+     * @param scenes       root nodes of each scene.
+     * @param defaultScene index of the default scene or {@link #NONE}.
+     * @return the scene and the position of each node in it.
+     * @throws GeometryDataException if an index is out of range, a node is reached more than once (which includes any
+     *                         cycle) or there are nodes but no root.
+     */
+    public static Hierarchy hierarchy(
+            final List&lt;Node&gt; nodes, final List&lt;Mesh&gt; meshes, final List&lt;int[]&gt; scenes, final int defaultScene)
+            throws GeometryDataException {
+<span class="fc" id="L164">        final var builder = new Scene.Builder();</span>
+<span class="fc bfc" id="L165" title="All 2 branches covered.">        if (nodes.isEmpty()) {</span>
+<span class="fc" id="L166">            final var sceneNodes = new int[meshes.size()];</span>
+<span class="fc bfc" id="L167" title="All 2 branches covered.">            for (var m = 0; m &lt; sceneNodes.length; m++) {</span>
+<span class="fc" id="L168">                sceneNodes[m] = builder.addNode(meshes.get(m).name(), Scene.NO_PARENT, NodeTransform.IDENTITY);</span>
+            }
+<span class="fc" id="L170">            return new Hierarchy(builder.build(), sceneNodes);</span>
+        }
+
+<span class="fc" id="L173">        final var sceneNodes = new int[nodes.size()];</span>
+<span class="fc" id="L174">        Arrays.fill(sceneNodes, NONE);</span>
+        // the position of a visit is the index of its node in the scene
+<span class="fc bfc" id="L176" title="All 2 branches covered.">        for (final var visit : traverse(nodes, meshes, scenes, defaultScene)) {</span>
+<span class="fc" id="L177">            final var node = nodes.get(visit.node());</span>
+<span class="fc bfc" id="L178" title="All 2 branches covered.">            final var parent = visit.parent() == NONE ? Scene.NO_PARENT : visit.parent();</span>
+<span class="fc" id="L179">            sceneNodes[visit.node()] = builder.addNode(node.name(), parent, localTransform(node));</span>
+<span class="fc" id="L180">        }</span>
+<span class="fc" id="L181">        return new Hierarchy(builder.build(), sceneNodes);</span>
+    }
+
+    /**
+     * Multiplies two 4x4 column-major matrices. It is shared with {@link ThreeMFScene}.
+     *
+     * @param a left matrix, 16 values in column-major order.
+     * @param b right matrix, 16 values in column-major order.
+     * @return {@code a * b} in column-major order.
+     */
+    public static double[] multiply(final double[] a, final double[] b) {
+<span class="fc" id="L192">        final var result = new double[MATRIX_LENGTH];</span>
+<span class="fc" id="L193">        Transform4x4.multiply(a, 0, b, 0, result, 0);</span>
+<span class="fc bfc" id="L194" title="All 2 branches covered.">        for (var i = 0; i &lt; MATRIX_LENGTH; i++) {</span>
+            // turns -0.0 into 0.0, as a sum that starts at zero does, and changes no other value
+<span class="fc" id="L196">            result[i] += 0.0;</span>
+        }
+<span class="fc" id="L198">        return result;</span>
+    }
+
+    /**
+     * Creates the transformation of a global matrix. Used by the readers of formats with node hierarchies.
+     *
+     * @param matrix 16 values in column-major order.
+     * @return transformation, or null if the matrix is the identity.
+     * @throws GeometryDataException if the matrix cannot be a transformation.
+     */
+    public static ProjectiveTransformation3D transformOf(final double[] matrix) throws GeometryDataException {
+<span class="fc" id="L209">        var identity = true;</span>
+<span class="fc bfc" id="L210" title="All 4 branches covered.">        for (var i = 0; i &lt; MATRIX_LENGTH &amp;&amp; identity; i++) {</span>
+<span class="fc bfc" id="L211" title="All 4 branches covered.">            identity = matrix[i] == (i % (MATRIX_SIZE + 1) == 0 ? 1.0 : 0.0);</span>
+        }
+<span class="fc bfc" id="L213" title="All 2 branches covered.">        if (identity) {</span>
+<span class="fc" id="L214">            return null;</span>
+        }
+        try {
+<span class="fc" id="L217">            final var result = new Matrix(MATRIX_SIZE, MATRIX_SIZE);</span>
+<span class="fc" id="L218">            result.fromArray(matrix, true);</span>
+<span class="fc" id="L219">            return new ProjectiveTransformation3D(result);</span>
+<span class="nc" id="L220">        } catch (final WrongSizeException | IllegalArgumentException e) {</span>
+<span class="nc" id="L221">            throw new GeometryDataException(&quot;The matrix is not a transformation&quot;, e);</span>
+        }
+    }
+
+    /**
+     * Computes the local matrix of a node, either from its {@code matrix} or from its translation, rotation and
+     * scale (applied in that order: {@code T * R * S}).
+     *
+     * @param node node to be converted.
+     * @return local matrix in column-major order.
+     */
+    static double[] localMatrix(final Node node) {
+<span class="fc bfc" id="L233" title="All 2 branches covered.">        if (node.matrix() != null) {</span>
+<span class="fc" id="L234">            return node.matrix().clone();</span>
+        }
+<span class="fc bfc" id="L236" title="All 2 branches covered.">        final var translation = node.translation() != null ? node.translation() : new double[VECTOR_LENGTH];</span>
+<span class="fc bfc" id="L237" title="All 2 branches covered.">        final var scale = node.scale() != null ? node.scale() : new double[]{1.0, 1.0, 1.0};</span>
+<span class="fc" id="L238">        final var rotation = rotationOf(node);</span>
+<span class="fc" id="L239">        final var result = new double[MATRIX_LENGTH];</span>
+<span class="fc bfc" id="L240" title="All 2 branches covered.">        Transform4x4.compose(translation, 0, rotation != null ? rotation : new double[]{1.0, 0.0, 0.0, 0.0}, 0,</span>
+                scale, 0, result, 0);
+<span class="fc" id="L242">        return result;</span>
+    }
+
+    /**
+     * Walks the nodes reached from the roots of the default scene, in depth-first pre-order, checking the hierarchy.
+     *
+     * @param nodes        nodes of the asset (not empty).
+     * @param meshes       meshes of the asset.
+     * @param scenes       root nodes of each scene.
+     * @param defaultScene index of the default scene or {@link #NONE}.
+     * @return visited nodes.
+     * @throws GeometryDataException if an index is out of range, a node is reached more than once or there is no root.
+     */
+    private static List&lt;Visit&gt; traverse(
+            final List&lt;Node&gt; nodes, final List&lt;Mesh&gt; meshes, final List&lt;int[]&gt; scenes, final int defaultScene)
+            throws GeometryDataException {
+<span class="fc" id="L258">        final var roots = rootsOf(nodes, scenes, defaultScene);</span>
+<span class="fc" id="L259">        final var visited = new boolean[nodes.size()];</span>
+<span class="fc" id="L260">        final var pending = new ArrayDeque&lt;Visit&gt;();</span>
+<span class="fc bfc" id="L261" title="All 2 branches covered.">        for (var i = roots.length - 1; i &gt;= 0; i--) {</span>
+<span class="fc" id="L262">            reach(roots[i], nodes.size(), visited);</span>
+<span class="fc" id="L263">            pending.push(new Visit(roots[i], NONE));</span>
+        }
+
+<span class="fc" id="L266">        final var result = new ArrayList&lt;Visit&gt;();</span>
+<span class="fc bfc" id="L267" title="All 2 branches covered.">        while (!pending.isEmpty()) {</span>
+<span class="fc" id="L268">            final var visit = pending.pop();</span>
+<span class="fc" id="L269">            final var index = visit.node();</span>
+<span class="fc" id="L270">            final var node = nodes.get(index);</span>
+<span class="pc bpc" id="L271" title="1 of 6 branches missed.">            if (node.mesh() != NONE &amp;&amp; (node.mesh() &lt; 0 || node.mesh() &gt;= meshes.size())) {</span>
+<span class="fc" id="L272">                throw new GeometryDataException(NODE + index + &quot; refers to a missing mesh &quot; + node.mesh());</span>
+            }
+<span class="fc" id="L274">            final var position = result.size();</span>
+<span class="fc" id="L275">            result.add(visit);</span>
+<span class="fc" id="L276">            final var children = node.children();</span>
+<span class="fc bfc" id="L277" title="All 2 branches covered.">            for (var i = children.length - 1; i &gt;= 0; i--) {</span>
+<span class="fc" id="L278">                reach(children[i], nodes.size(), visited);</span>
+<span class="fc" id="L279">                pending.push(new Visit(children[i], position));</span>
+            }
+<span class="fc" id="L281">        }</span>
+<span class="fc" id="L282">        return result;</span>
+    }
+
+    /**
+     * Gets the local transform of a node for a scene.
+     *
+     * @param node node to be converted.
+     * @return its matrix, or else its translation, rotation and scale.
+     */
+    private static NodeTransform localTransform(final Node node) {
+<span class="fc bfc" id="L292" title="All 2 branches covered.">        if (node.matrix() != null) {</span>
+<span class="fc" id="L293">            return NodeTransform.ofMatrix(node.matrix());</span>
+        }
+<span class="fc" id="L295">        return NodeTransform.ofTranslationRotationScale(node.translation(), rotationOf(node), node.scale());</span>
+    }
+
+    /**
+     * Gets the rotation of a node with the scalar part first and not normalised.
+     *
+     * @param node node to be converted.
+     * @return quaternion as w, x, y, z, or null for no rotation, which is also the case when the norm of the
+     * quaternion is zero or not finite.
+     */
+    private static double[] rotationOf(final Node node) {
+<span class="fc" id="L306">        final var q = node.rotation();</span>
+<span class="fc bfc" id="L307" title="All 2 branches covered.">        if (q == null) {</span>
+<span class="fc" id="L308">            return null;</span>
+        }
+<span class="fc" id="L310">        final var norm = Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[W] * q[W]);</span>
+<span class="fc bfc" id="L311" title="All 4 branches covered.">        if (norm == 0.0 || !Double.isFinite(norm)) {</span>
+<span class="fc" id="L312">            return null;</span>
+        }
+<span class="fc" id="L314">        return new double[]{q[W], q[0], q[1], q[2]};</span>
+    }
+
+    /**
+     * Gets the root nodes to be flattened.
+     *
+     * @param nodes        nodes of the asset (not empty).
+     * @param scenes       root nodes of each scene.
+     * @param defaultScene index of the default scene or {@link #NONE}.
+     * @return root nodes.
+     * @throws GeometryDataException if the scene is out of range, or there are no roots.
+     */
+    private static int[] rootsOf(final List&lt;Node&gt; nodes, final List&lt;int[]&gt; scenes, final int defaultScene)
+            throws GeometryDataException {
+<span class="fc bfc" id="L328" title="All 2 branches covered.">        if (!scenes.isEmpty()) {</span>
+<span class="fc bfc" id="L329" title="All 2 branches covered.">            final var index = defaultScene == NONE ? 0 : defaultScene;</span>
+<span class="pc bpc" id="L330" title="1 of 4 branches missed.">            if (index &lt; 0 || index &gt;= scenes.size()) {</span>
+<span class="fc" id="L331">                throw new GeometryDataException(&quot;Scene &quot; + defaultScene + DOES_NOT_EXIST);</span>
+            }
+<span class="fc" id="L333">            return scenes.get(index);</span>
+        }
+
+<span class="fc" id="L336">        final var isChild = new boolean[nodes.size()];</span>
+<span class="fc bfc" id="L337" title="All 2 branches covered.">        for (final var node : nodes) {</span>
+<span class="fc bfc" id="L338" title="All 2 branches covered.">            for (final var child : node.children()) {</span>
+<span class="pc bpc" id="L339" title="2 of 4 branches missed.">                if (child &gt;= 0 &amp;&amp; child &lt; isChild.length) {</span>
+<span class="fc" id="L340">                    isChild[child] = true;</span>
+                }
+            }
+<span class="fc" id="L343">        }</span>
+<span class="fc" id="L344">        final var roots = new ArrayList&lt;Integer&gt;();</span>
+<span class="fc bfc" id="L345" title="All 2 branches covered.">        for (var i = 0; i &lt; isChild.length; i++) {</span>
+<span class="fc bfc" id="L346" title="All 2 branches covered.">            if (!isChild[i]) {</span>
+<span class="fc" id="L347">                roots.add(i);</span>
+            }
+        }
+<span class="fc bfc" id="L350" title="All 2 branches covered.">        if (roots.isEmpty()) {</span>
+<span class="fc" id="L351">            throw new GeometryDataException(&quot;The nodes have no root: they contain a cycle&quot;);</span>
+        }
+<span class="fc" id="L353">        return roots.stream().mapToInt(Integer::intValue).toArray();</span>
+    }
+
+    /**
+     * Marks a node as reached.
+     *
+     * @param index   node index.
+     * @param count   number of nodes.
+     * @param visited reached nodes.
+     * @throws GeometryDataException if the index is out of range or the node was already reached.
+     */
+    private static void reach(final int index, final int count, final boolean[] visited) throws GeometryDataException {
+<span class="pc bpc" id="L365" title="1 of 4 branches missed.">        if (index &lt; 0 || index &gt;= count) {</span>
+<span class="fc" id="L366">            throw new GeometryDataException(NODE + index + DOES_NOT_EXIST);</span>
+        }
+<span class="fc bfc" id="L368" title="All 2 branches covered.">        if (visited[index]) {</span>
+<span class="fc" id="L369">            throw new GeometryDataException(NODE + index + &quot; is reached more than once (or is part of a cycle)&quot;);</span>
+        }
+<span class="fc" id="L371">        visited[index] = true;</span>
+<span class="fc" id="L372">    }</span>
+
+    /**
+     * Adds an instance for each primitive of a mesh.
+     *
+     * @param result   list where instances are added.
+     * @param meshes   meshes of the asset.
+     * @param mesh     mesh index.
+     * @param nodeName name of the node, or null.
+     * @param global   global matrix.
+     * @param node     node index, or mesh index when there are no nodes.
+     */
+    private static void addInstances(
+            final List&lt;Instance&gt; result, final List&lt;Mesh&gt; meshes, final int mesh, final String nodeName,
+            final double[] global, final int node) {
+<span class="fc" id="L387">        final var m = meshes.get(mesh);</span>
+<span class="fc bfc" id="L388" title="All 4 branches covered.">        final var name = nodeName != null &amp;&amp; !nodeName.isEmpty() ? nodeName : m.name();</span>
+<span class="fc bfc" id="L389" title="All 2 branches covered.">        for (var p = 0; p &lt; m.primitiveCount(); p++) {</span>
+<span class="fc" id="L390">            result.add(new Instance(mesh, p, name, global, node));</span>
+        }
+<span class="fc" id="L392">    }</span>
+
+    /**
+     * Gets a 4x4 identity matrix.
+     *
+     * @return identity in column-major order.
+     */
+    private static double[] identity() {
+<span class="fc" id="L400">        final var result = new double[MATRIX_LENGTH];</span>
+<span class="fc bfc" id="L401" title="All 2 branches covered.">        for (var i = 0; i &lt; MATRIX_SIZE; i++) {</span>
+<span class="fc" id="L402">            result[i * MATRIX_SIZE + i] = 1.0;</span>
+        }
+<span class="fc" id="L404">        return result;</span>
+    }
+
+    /**
+     * Node of a glTF asset, with the fields needed to describe the hierarchy.
+     * &lt;p&gt;
+     * At most one of {@code matrix} and the translation, rotation and scale is meaningful: when {@code matrix} is
+     * not null the others are ignored. Arrays are copied.
+     *
+     * @param name        name of the node, or null.
+     * @param mesh        index of the mesh, or {@link #NONE}.
+     * @param children    indices of the children (never null).
+     * @param matrix      16 values in column-major order, or null.
+     * @param translation 3 values, or null for no translation.
+     * @param rotation    unit quaternion x, y, z, w (4 values), or null for no rotation.
+     * @param scale       3 values, or null for scale 1.
+     */
+    public record Node(String name, int mesh, int[] children, double[] matrix, double[] translation, double[] rotation,
+                double[] scale) {
+
+        /**
+         * Validates and copies the arrays.
+         *
+         * @throws IllegalArgumentException if an array has a wrong length.
+         */
+<span class="fc" id="L429">        public Node {</span>
+<span class="fc" id="L430">            children = children.clone();</span>
+<span class="fc" id="L431">            matrix = copy(matrix, MATRIX_LENGTH, &quot;matrix&quot;);</span>
+<span class="fc" id="L432">            translation = copy(translation, VECTOR_LENGTH, &quot;translation&quot;);</span>
+<span class="fc" id="L433">            rotation = copy(rotation, QUATERNION_LENGTH, &quot;rotation&quot;);</span>
+<span class="fc" id="L434">            scale = copy(scale, VECTOR_LENGTH, &quot;scale&quot;);</span>
+<span class="fc" id="L435">        }</span>
+
+        /**
+         * Copies an optional array checking its length.
+         *
+         * @param values array or null.
+         * @param length expected length.
+         * @param label  name of the array for the message.
+         * @return copy or null.
+         * @throws IllegalArgumentException if the length is wrong.
+         */
+        private static double[] copy(final double[] values, final int length, final String label) {
+<span class="fc bfc" id="L447" title="All 2 branches covered.">            if (values == null) {</span>
+<span class="fc" id="L448">                return null;</span>
+            }
+<span class="fc bfc" id="L450" title="All 2 branches covered.">            if (values.length != length) {</span>
+<span class="fc" id="L451">                throw new IllegalArgumentException(label + &quot; must have &quot; + length + &quot; values&quot;);</span>
+            }
+<span class="fc" id="L453">            return values.clone();</span>
+        }
+    }
+
+    /**
+     * Mesh of a glTF asset.
+     *
+     * @param name           name of the mesh, or null.
+     * @param primitiveCount number of primitives.
+     */
+<span class="fc" id="L463">    public record Mesh(String name, int primitiveCount) {</span>
+    }
+
+    /**
+     * One primitive of a mesh placed in the scene.
+     *
+     * @param mesh      mesh index.
+     * @param primitive primitive index within the mesh.
+     * @param name      name of the node or, when it has none, of the mesh (may be null).
+     * @param matrix    global matrix, 16 values in column-major order.
+     * @param node      index of the node that holds the mesh (the mesh index when the asset has no nodes).
+     */
+    public record Instance(int mesh, int primitive, String name, double[] matrix, int node) {
+
+        /**
+         * Copies the matrix.
+         */
+<span class="fc" id="L480">        public Instance {</span>
+<span class="fc" id="L481">            matrix = matrix.clone();</span>
+<span class="fc" id="L482">        }</span>
+    }
+
+    /**
+     * Hierarchy of the default scene of a glTF asset.
+     *
+     * @param scene      the scene.
+     * @param sceneNodes for each node of the asset, the index of its node in the scene, or -1 if it is not reached.
+     *                   When the asset has no nodes, it is indexed by mesh, as {@link Instance#node()}.
+     */
+    public record Hierarchy(Scene scene, int[] sceneNodes) {
+
+        /**
+         * Copies the indices.
+         */
+<span class="fc" id="L497">        public Hierarchy {</span>
+<span class="fc" id="L498">            sceneNodes = sceneNodes.clone();</span>
+<span class="fc" id="L499">        }</span>
+
+        /**
+         * Gets this hierarchy with cameras, materials, and the camera and visibility of its nodes in its scene. A scene
+         * is immutable, so it is built again with the same nodes, morph weights, skins and animations. The scene of
+         * this hierarchy must not have cameras nor materials, so that their indices in the new scene are those of the
+         * document.
+         *
+         * @param cameras    cameras of the asset, in the order of the document.
+         * @param attributes attributes of the nodes of the asset, in the order of the document; empty when the asset
+         *                   has no nodes. Those of nodes that are not reached are ignored.
+         * @param materials  materials of the asset, in the order of the document.
+         * @return hierarchy with the new scene and the same positions of the nodes.
+         * @throws IllegalArgumentException if a camera or a material is null, a material is repeated or a reached node
+         *                                  uses a camera that does not exist.
+         */
+        public Hierarchy withContents(
+                final List&lt;SceneCamera&gt; cameras, final List&lt;GLTFDocument.NodeAttributes&gt; attributes,
+                final List&lt;Material&gt; materials) {
+<span class="fc" id="L518">            final var builder = copyScene();</span>
+<span class="fc" id="L519">            cameras.forEach(builder::addCamera);</span>
+<span class="fc" id="L520">            materials.forEach(builder::addMaterial);</span>
+<span class="fc bfc" id="L521" title="All 2 branches covered.">            for (var i = 0; i &lt; attributes.size(); i++) {</span>
+<span class="fc" id="L522">                final var index = sceneNodes[i];</span>
+<span class="fc bfc" id="L523" title="All 2 branches covered.">                if (index != NONE) {</span>
+<span class="fc" id="L524">                    final var nodeAttributes = attributes.get(i);</span>
+                    // an absent camera is -1 in both
+<span class="fc" id="L526">                    builder.setNodeCamera(index, nodeAttributes.camera());</span>
+<span class="fc" id="L527">                    builder.setNodeVisible(index, nodeAttributes.visible());</span>
+                }
+            }
+<span class="fc" id="L530">            scene.getAnimations().forEach(builder::addAnimation);</span>
+<span class="fc" id="L531">            return new Hierarchy(builder.build(), sceneNodes);</span>
+        }
+
+        /**
+         * Gets this hierarchy with animations in its scene, which replace the ones it had. A scene is immutable, so it
+         * is built again with the same nodes, morph weights, cameras, materials and skins.
+         *
+         * @param animations animations, whose channels use indices of nodes, materials or cameras of the scene.
+         * @return hierarchy with the new scene and the same positions of the nodes.
+         * @throws IllegalArgumentException if an animation is null or uses a target that the scene does not have.
+         */
+        public Hierarchy withAnimations(final List&lt;Animation&gt; animations) {
+<span class="fc" id="L543">            final var builder = copyScene();</span>
+<span class="fc" id="L544">            animations.forEach(builder::addAnimation);</span>
+<span class="fc" id="L545">            return new Hierarchy(builder.build(), sceneNodes);</span>
+        }
+
+        /**
+         * Gets this hierarchy with skins in its scene, which replace the ones it had. A scene is immutable, so it is
+         * built again with the same nodes, morph weights, cameras, materials and animations.
+         *
+         * @param skins skins, whose joints and roots are indices of nodes of the scene. Null elements are ignored, so
+         *              that the list can have one element for each skin of the document, as
+         *              {@link GLTFSkinReader#read(List)} gives it.
+         * @return hierarchy with the new scene and the same positions of the nodes.
+         * @throws IllegalArgumentException if a skin uses a node that the scene does not have.
+         */
+        public Hierarchy withSkins(final List&lt;SceneSkin&gt; skins) {
+<span class="fc" id="L559">            final var builder = copyWithoutSkins();</span>
+<span class="fc" id="L560">            skins.stream().filter(Objects::nonNull).forEach(builder::addSkin);</span>
+<span class="fc" id="L561">            scene.getAnimations().forEach(builder::addAnimation);</span>
+<span class="fc" id="L562">            return new Hierarchy(builder.build(), sceneNodes);</span>
+        }
+
+        /**
+         * Gets this hierarchy with the morph weights of its nodes in its scene, which replace the ones they had. A
+         * scene is immutable, so it is built again with the same nodes, cameras, materials, skins and animations.
+         *
+         * @param weights for each element of {@link #sceneNodes()}, the weights of its node in the rest pose, or null
+         *                if it has no morph targets. Those of nodes that are not reached are ignored.
+         * @return hierarchy with the new scene and the same positions of the nodes.
+         * @throws IllegalArgumentException if a weight of a reached node is not finite, or an animation of the scene
+         *                                  animates a different number of weights of a node.
+         */
+        public Hierarchy withMorphWeights(final List&lt;double[]&gt; weights) {
+<span class="fc" id="L576">            final var builder = copyScene();</span>
+<span class="fc bfc" id="L577" title="All 2 branches covered.">            for (var i = 0; i &lt; weights.size(); i++) {</span>
+<span class="fc" id="L578">                final var index = sceneNodes[i];</span>
+<span class="fc bfc" id="L579" title="All 2 branches covered.">                if (index != NONE) {</span>
+<span class="fc" id="L580">                    builder.setNodeMorphWeights(index, weights.get(i));</span>
+                }
+            }
+            // animations go last, so that they are checked against the new number of weights
+<span class="fc" id="L584">            scene.getAnimations().forEach(builder::addAnimation);</span>
+<span class="fc" id="L585">            return new Hierarchy(builder.build(), sceneNodes);</span>
+        }
+
+        /**
+         * Creates a builder with a copy of the nodes, cameras, materials and skins of the scene, keeping their
+         * indices. Animations are not copied.
+         *
+         * @return builder.
+         */
+        private Scene.Builder copyScene() {
+<span class="fc" id="L595">            final var builder = copyWithoutSkins();</span>
+<span class="fc" id="L596">            scene.getSkins().forEach(builder::addSkin);</span>
+<span class="fc" id="L597">            return builder;</span>
+        }
+
+        /**
+         * Creates a builder with a copy of the nodes (with their morph weights), cameras and materials of the scene,
+         * keeping their indices. Skins and animations are not copied.
+         *
+         * @return builder.
+         */
+        private Scene.Builder copyWithoutSkins() {
+<span class="fc" id="L607">            final var builder = new Scene.Builder();</span>
+<span class="fc" id="L608">            scene.getCameras().forEach(builder::addCamera);</span>
+<span class="fc" id="L609">            scene.getMaterials().forEach(builder::addMaterial);</span>
+            // a parent always comes before its children
+<span class="fc bfc" id="L611" title="All 2 branches covered.">            for (final var node : scene.getNodes()) {</span>
+<span class="fc" id="L612">                final var parent = node.getParent();</span>
+<span class="fc" id="L613">                final var index = builder.addNode(node.getName(),</span>
+<span class="fc bfc" id="L614" title="All 2 branches covered.">                        parent == null ? Scene.NO_PARENT : parent.getIndex(), node.getLocalTransform());</span>
+<span class="fc" id="L615">                builder.setNodeCamera(index, node.getCameraIndex());</span>
+<span class="fc" id="L616">                builder.setNodeVisible(index, node.isVisible());</span>
+<span class="fc" id="L617">                builder.setNodeMorphWeights(index, node.getMorphWeights());</span>
+<span class="fc" id="L618">            }</span>
+<span class="fc" id="L619">            return builder;</span>
+        }
+    }
+
+    /**
+     * A node reached while walking the hierarchy.
+     *
+     * @param node   index of the node in the asset.
+     * @param parent position of the visit of its parent, or {@link #NONE} for a root.
+     */
+<span class="fc" id="L629">    private record Visit(int node, int parent) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

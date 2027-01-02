@@ -1,0 +1,786 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>JsonV2SceneParser.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.json</a> &gt; <span class="el_source">JsonV2SceneParser.java</span></div><h1>JsonV2SceneParser.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.json;
+
+import com.irurueta.geometry.io.Animation;
+import com.irurueta.geometry.io.AnimationChannel;
+import com.irurueta.geometry.io.AnimationTarget;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.NodeTransform;
+import com.irurueta.geometry.io.Scene;
+import com.irurueta.geometry.io.SceneCamera;
+import com.irurueta.geometry.io.SceneSkin;
+import com.irurueta.geometry.io.TransformOperation;
+import com.irurueta.geometry.io.internal.core.ChunkArrays;
+import com.irurueta.geometry.io.internal.core.SceneParts;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+
+/**
+ * Parses the value of the {@code scene} member of a JSON v2 document, written by {@link JsonV2SceneWriter}.
+ * &lt;p&gt;
+ * Members can be in any order, unknown ones are skipped and repeated known ones are an error. All the elements are
+ * parsed first and the scene is built at the end, so that they can be added in the order that the scene model needs.
+ * Arrays grow as their values are read, so memory is never allocated for values that are not in the document. Every
+ * violation, including those reported by the scene model, is a {@link GeometryDataException}.
+ */
+final class JsonV2SceneParser {
+
+    /**
+     * Initial capacity of the arrays of numbers.
+     */
+    private static final int INITIAL_CAPACITY = 16;
+
+    /**
+     * Parser of the document.
+     */
+    private final JsonParser parser;
+
+    /**
+     * Materials of the document.
+     */
+    private final Material[] materials;
+
+    /**
+     * Cameras read.
+     */
+<span class="fc" id="L67">    private List&lt;SceneCamera&gt; cameras = List.of();</span>
+
+    /**
+     * Nodes read.
+     */
+<span class="fc" id="L72">    private List&lt;NodeData&gt; nodes = List.of();</span>
+
+    /**
+     * Skins read.
+     */
+<span class="fc" id="L77">    private List&lt;SceneSkin&gt; skins = List.of();</span>
+
+    /**
+     * Animations read.
+     */
+<span class="fc" id="L82">    private List&lt;Animation&gt; animations = List.of();</span>
+
+    /**
+     * Number of materials of the scene.
+     */
+    private int materialCount;
+
+    /**
+     * Constructor.
+     *
+     * @param parser    parser placed before the value of the scene.
+     * @param materials materials of the document.
+     */
+<span class="fc" id="L95">    JsonV2SceneParser(final JsonParser parser, final Material[] materials) {</span>
+<span class="fc" id="L96">        this.parser = parser;</span>
+<span class="fc" id="L97">        this.materials = materials;</span>
+<span class="fc" id="L98">    }</span>
+
+    /**
+     * Parses the scene. It must be called once.
+     *
+     * @return the scene.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the scene is not valid.
+     */
+    Scene parse() throws IOException, GeometryDataException {
+        try {
+<span class="fc" id="L109">            readObject(this::readSceneMember);</span>
+<span class="fc" id="L110">            return build();</span>
+<span class="fc" id="L111">        } catch (final IllegalArgumentException e) {</span>
+<span class="fc" id="L112">            throw new GeometryDataException(&quot;Wrong scene: &quot; + e.getMessage(), e);</span>
+        }
+    }
+
+    /**
+     * Builds the scene with the elements read.
+     *
+     * @return the scene.
+     * @throws GeometryDataException if there are not enough materials.
+     */
+    private Scene build() throws GeometryDataException {
+<span class="fc bfc" id="L123" title="All 4 branches covered.">        if (materialCount &lt; 0 || materialCount &gt; materials.length) {</span>
+<span class="fc" id="L124">            throw new GeometryDataException(&quot;Wrong number of materials of the scene: &quot; + materialCount);</span>
+        }
+<span class="fc" id="L126">        final var builder = new Scene.Builder();</span>
+<span class="fc" id="L127">        cameras.forEach(builder::addCamera);</span>
+<span class="fc bfc" id="L128" title="All 2 branches covered.">        for (final var node : nodes) {</span>
+<span class="fc" id="L129">            final var index = builder.addNode(node.name, node.parent, node.transform);</span>
+<span class="fc" id="L130">            builder.setNodeCamera(index, node.camera);</span>
+<span class="fc" id="L131">            builder.setNodeVisible(index, node.visible);</span>
+<span class="fc" id="L132">            builder.setNodeMorphWeights(index, node.morphWeights);</span>
+<span class="fc" id="L133">        }</span>
+<span class="fc bfc" id="L134" title="All 2 branches covered.">        for (var i = 0; i &lt; materialCount; i++) {</span>
+<span class="fc" id="L135">            builder.addMaterial(materials[i]);</span>
+        }
+<span class="fc" id="L137">        skins.forEach(builder::addSkin);</span>
+<span class="fc" id="L138">        animations.forEach(builder::addAnimation);</span>
+<span class="fc" id="L139">        return builder.build();</span>
+    }
+
+    /**
+     * Reads a member of the scene.
+     *
+     * @param name name of the member.
+     * @return true if it is known and has been read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not valid.
+     */
+    private boolean readSceneMember(final String name) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L151" title="All 6 branches covered.">        switch (name) {</span>
+<span class="fc" id="L152">            case JsonV2Format.KEY_MATERIAL_COUNT -&gt; materialCount = parser.nextInt();</span>
+<span class="fc" id="L153">            case JsonV2Format.KEY_CAMERAS -&gt; cameras = readList(this::readCamera);</span>
+<span class="fc" id="L154">            case JsonV2Format.KEY_NODES -&gt; nodes = readList(this::readNode);</span>
+<span class="fc" id="L155">            case JsonV2Format.KEY_SKINS -&gt; skins = readList(this::readSkin);</span>
+<span class="fc" id="L156">            case JsonV2Format.KEY_ANIMATIONS -&gt; animations = readList(this::readAnimation);</span>
+            default -&gt; {
+<span class="fc" id="L158">                return false;</span>
+            }
+        }
+<span class="fc" id="L161">        return true;</span>
+    }
+
+    /**
+     * Reads an object, skipping unknown members.
+     *
+     * @param members reads the known members.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the object is not valid or a known member is repeated.
+     */
+    private void readObject(final MemberReader members) throws IOException, GeometryDataException {
+<span class="fc" id="L172">        final var seen = new HashSet&lt;String&gt;();</span>
+<span class="fc" id="L173">        parser.beginObject();</span>
+<span class="fc bfc" id="L174" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc" id="L175">            final var name = parser.nextName();</span>
+<span class="fc bfc" id="L176" title="All 2 branches covered.">            if (!members.read(name)) {</span>
+<span class="fc" id="L177">                parser.skipValue();</span>
+<span class="fc bfc" id="L178" title="All 2 branches covered.">            } else if (!seen.add(name)) {</span>
+<span class="fc" id="L179">                throw new GeometryDataException(&quot;Repeated key &quot; + name);</span>
+            }
+<span class="fc" id="L181">        }</span>
+<span class="fc" id="L182">        parser.endObject();</span>
+<span class="fc" id="L183">    }</span>
+
+    /**
+     * Reads an array.
+     *
+     * @param elements reads each element.
+     * @param &lt;T&gt;      type of the elements.
+     * @return the elements.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the array is not valid.
+     */
+    private &lt;T&gt; List&lt;T&gt; readList(final ElementReader&lt;T&gt; elements) throws IOException, GeometryDataException {
+<span class="fc" id="L195">        final var result = new ArrayList&lt;T&gt;();</span>
+<span class="fc" id="L196">        parser.beginArray();</span>
+<span class="fc bfc" id="L197" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc" id="L198">            result.add(elements.read());</span>
+        }
+<span class="fc" id="L200">        parser.endArray();</span>
+<span class="fc" id="L201">        return result;</span>
+    }
+
+    /**
+     * Reads an array of numbers.
+     *
+     * @return the values.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the array is not valid.
+     */
+    private double[] readDoubles() throws IOException, GeometryDataException {
+<span class="fc" id="L212">        var values = new double[INITIAL_CAPACITY];</span>
+<span class="fc" id="L213">        var count = 0;</span>
+<span class="fc" id="L214">        parser.beginArray();</span>
+<span class="fc bfc" id="L215" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc bfc" id="L216" title="All 2 branches covered.">            if (count == values.length) {</span>
+<span class="fc" id="L217">                values = Arrays.copyOf(values,</span>
+<span class="fc" id="L218">                        ChunkArrays.grow(count, (long) count + 1, ChunkArrays.MAX_ARRAY_LENGTH));</span>
+            }
+<span class="fc" id="L220">            values[count++] = parser.nextDouble();</span>
+        }
+<span class="fc" id="L222">        parser.endArray();</span>
+<span class="fc" id="L223">        return Arrays.copyOf(values, count);</span>
+    }
+
+    /**
+     * Reads a camera.
+     *
+     * @return the camera.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the camera is not valid.
+     */
+    private SceneCamera readCamera() throws IOException, GeometryDataException {
+<span class="fc" id="L234">        final var data = new CameraData();</span>
+<span class="fc" id="L235">        readObject(data::read);</span>
+<span class="fc" id="L236">        return data.build();</span>
+    }
+
+    /**
+     * Reads a node.
+     *
+     * @return data of the node.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the node is not valid.
+     */
+    private NodeData readNode() throws IOException, GeometryDataException {
+<span class="fc" id="L247">        final var data = new NodeData();</span>
+<span class="fc" id="L248">        readObject(data::read);</span>
+<span class="fc" id="L249">        data.completeTransform();</span>
+<span class="fc" id="L250">        return data;</span>
+    }
+
+    /**
+     * Reads an operation of a transform.
+     *
+     * @return the operation.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the operation is not valid.
+     */
+    private TransformOperation readOperation() throws IOException, GeometryDataException {
+<span class="fc" id="L261">        final var data = new OperationData();</span>
+<span class="fc" id="L262">        readObject(data::read);</span>
+<span class="fc" id="L263">        return SceneParts.operation(data.type, data.name, data.values);</span>
+    }
+
+    /**
+     * Reads a skin.
+     *
+     * @return the skin.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the skin is not valid.
+     */
+    private SceneSkin readSkin() throws IOException, GeometryDataException {
+<span class="fc" id="L274">        final var data = new SkinData();</span>
+<span class="fc" id="L275">        readObject(data::read);</span>
+<span class="fc" id="L276">        return new SceneSkin(data.name, data.joints, data.inverseBindMatrices, data.skeletonRoot);</span>
+    }
+
+    /**
+     * Reads an animation.
+     *
+     * @return the animation.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the animation is not valid.
+     */
+    private Animation readAnimation() throws IOException, GeometryDataException {
+<span class="fc" id="L287">        final var data = new AnimationData();</span>
+<span class="fc" id="L288">        readObject(data::read);</span>
+<span class="fc bfc" id="L289" title="All 2 branches covered.">        return data.duration == null ? new Animation(data.name, data.channels)</span>
+<span class="fc" id="L290">                : new Animation(data.name, data.channels, data.duration);</span>
+    }
+
+    /**
+     * Reads a channel of an animation.
+     *
+     * @return the channel.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the channel is not valid.
+     */
+    private AnimationChannel readChannel() throws IOException, GeometryDataException {
+<span class="fc" id="L301">        final var data = new ChannelData();</span>
+<span class="fc" id="L302">        readObject(data::read);</span>
+<span class="fc" id="L303">        return data.build();</span>
+    }
+
+    /**
+     * Reads the value of an enumeration from its text.
+     *
+     * @param values values of the enumeration.
+     * @param text   gives the text of each value.
+     * @param &lt;E&gt;    type of the enumeration.
+     * @return the value.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if there is no value with the text read.
+     */
+    private &lt;E extends Enum&lt;E&gt;&gt; E readEnum(final E[] values, final Function&lt;E, String&gt; text)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L318">        final var read = parser.nextString();</span>
+<span class="fc bfc" id="L319" title="All 2 branches covered.">        for (final var value : values) {</span>
+<span class="fc bfc" id="L320" title="All 2 branches covered.">            if (text.apply(value).equals(read)) {</span>
+<span class="fc" id="L321">                return value;</span>
+            }
+        }
+<span class="fc" id="L324">        throw new GeometryDataException(&quot;Unknown value &quot; + read);</span>
+    }
+
+    /**
+     * Checks that a required member has been found.
+     *
+     * @param value value of the member, or null.
+     * @param name  name of the member.
+     * @param &lt;T&gt;   type of the value.
+     * @return the value.
+     * @throws GeometryDataException if it is missing.
+     */
+    private static &lt;T&gt; T required(final T value, final String name) throws GeometryDataException {
+<span class="fc bfc" id="L337" title="All 2 branches covered.">        if (value == null) {</span>
+<span class="fc" id="L338">            throw new GeometryDataException(&quot;Missing member of the scene: &quot; + name);</span>
+        }
+<span class="fc" id="L340">        return value;</span>
+    }
+
+    /**
+     * Reads one member of an object.
+     */
+    @FunctionalInterface
+    private interface MemberReader {
+
+        /**
+         * Reads the value of a member if it is known.
+         *
+         * @param name name of the member, already consumed.
+         * @return true if the value has been read, false if the member is unknown.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the value is not valid.
+         */
+        boolean read(String name) throws IOException, GeometryDataException;
+    }
+
+    /**
+     * Reads one element of an array.
+     *
+     * @param &lt;T&gt; type of the element.
+     */
+    @FunctionalInterface
+    private interface ElementReader&lt;T&gt; {
+
+        /**
+         * Reads an element.
+         *
+         * @return the element.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the element is not valid.
+         */
+        T read() throws IOException, GeometryDataException;
+    }
+
+    /**
+     * Members of a camera.
+     */
+<span class="fc" id="L381">    private final class CameraData {</span>
+
+        /**
+         * Type, or null.
+         */
+        private SceneCamera.Type type;
+
+        /**
+         * Name, or null.
+         */
+        private String name;
+
+        /**
+         * Numbers found, by key.
+         */
+<span class="fc" id="L396">        private final Map&lt;String, Double&gt; numbers = new HashMap&lt;&gt;();</span>
+
+        /**
+         * Reads a member.
+         *
+         * @param key name of the member.
+         * @return true if it is known.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the value is not valid.
+         */
+        private boolean read(final String key) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L407" title="All 4 branches covered.">            switch (key) {</span>
+<span class="fc" id="L408">                case JsonV2Format.KEY_TYPE -&gt; type = readEnum(SceneCamera.Type.values(), JsonV2Format::text);</span>
+<span class="fc" id="L409">                case JsonV2Format.KEY_NAME -&gt; name = parser.nextString();</span>
+                case JsonV2Format.KEY_VERTICAL_FIELD_OF_VIEW, JsonV2Format.KEY_HORIZONTAL_FIELD_OF_VIEW,
+                     JsonV2Format.KEY_ASPECT_RATIO, JsonV2Format.KEY_HALF_WIDTH, JsonV2Format.KEY_HALF_HEIGHT,
+<span class="fc" id="L412">                     JsonV2Format.KEY_NEAR, JsonV2Format.KEY_FAR -&gt; numbers.put(key, parser.nextDouble());</span>
+                default -&gt; {
+<span class="fc" id="L414">                    return false;</span>
+                }
+            }
+<span class="fc" id="L417">            return true;</span>
+        }
+
+        /**
+         * Builds the camera.
+         *
+         * @return the camera.
+         * @throws GeometryDataException if a required member is missing.
+         */
+        private SceneCamera build() throws GeometryDataException {
+<span class="fc" id="L427">            required(type, JsonV2Format.KEY_TYPE);</span>
+<span class="fc" id="L428">            final var near = number(JsonV2Format.KEY_NEAR);</span>
+<span class="fc bfc" id="L429" title="All 2 branches covered.">            if (type == SceneCamera.Type.ORTHOGRAPHIC) {</span>
+<span class="fc" id="L430">                return SceneCamera.orthographic(name, number(JsonV2Format.KEY_HALF_WIDTH),</span>
+<span class="fc" id="L431">                        number(JsonV2Format.KEY_HALF_HEIGHT), near, number(JsonV2Format.KEY_FAR));</span>
+            }
+<span class="fc" id="L433">            final var far = numbers.getOrDefault(JsonV2Format.KEY_FAR, Double.POSITIVE_INFINITY);</span>
+<span class="fc" id="L434">            final var aspectRatio = numbers.get(JsonV2Format.KEY_ASPECT_RATIO);</span>
+<span class="fc bfc" id="L435" title="All 2 branches covered.">            if (numbers.containsKey(JsonV2Format.KEY_HORIZONTAL_FIELD_OF_VIEW)) {</span>
+<span class="fc bfc" id="L436" title="All 2 branches covered.">                if (numbers.containsKey(JsonV2Format.KEY_VERTICAL_FIELD_OF_VIEW)) {</span>
+<span class="fc" id="L437">                    throw new GeometryDataException(&quot;A camera of the scene has two fields of view&quot;);</span>
+                }
+<span class="fc" id="L439">                final var horizontal = number(JsonV2Format.KEY_HORIZONTAL_FIELD_OF_VIEW);</span>
+<span class="fc bfc" id="L440" title="All 2 branches covered.">                return aspectRatio == null ? SceneCamera.perspectiveHorizontal(name, horizontal, near, far)</span>
+<span class="fc" id="L441">                        : SceneCamera.perspectiveHorizontal(name, horizontal, aspectRatio, near, far);</span>
+            }
+<span class="fc" id="L443">            final var vertical = number(JsonV2Format.KEY_VERTICAL_FIELD_OF_VIEW);</span>
+<span class="fc bfc" id="L444" title="All 2 branches covered.">            return aspectRatio == null ? SceneCamera.perspective(name, vertical, near, far)</span>
+<span class="fc" id="L445">                    : SceneCamera.perspective(name, vertical, aspectRatio, near, far);</span>
+        }
+
+        /**
+         * Gets a required number.
+         *
+         * @param key name of the member.
+         * @return the value.
+         * @throws GeometryDataException if it is missing.
+         */
+        private double number(final String key) throws GeometryDataException {
+<span class="fc" id="L456">            return required(numbers.get(key), key);</span>
+        }
+    }
+
+    /**
+     * Members of a node.
+     */
+<span class="fc" id="L463">    private final class NodeData {</span>
+
+        /**
+         * Name, or null.
+         */
+        private String name;
+
+        /**
+         * Index of the parent.
+         */
+<span class="fc" id="L473">        private int parent = Scene.NO_PARENT;</span>
+
+        /**
+         * Index of the camera.
+         */
+<span class="fc" id="L478">        private int camera = Scene.NO_CAMERA;</span>
+
+        /**
+         * Visibility.
+         */
+<span class="fc" id="L483">        private boolean visible = true;</span>
+
+        /**
+         * Morph weights, or null.
+         */
+        private double[] morphWeights;
+
+        /**
+         * Translation, or null.
+         */
+        private double[] translation;
+
+        /**
+         * Rotation, or null.
+         */
+        private double[] rotation;
+
+        /**
+         * Scale, or null.
+         */
+        private double[] scale;
+
+        /**
+         * Matrix, or null.
+         */
+        private double[] matrix;
+
+        /**
+         * Operations, or null.
+         */
+        private List&lt;TransformOperation&gt; operations;
+
+        /**
+         * Transform of the node, set by {@link #completeTransform()}.
+         */
+        private NodeTransform transform;
+
+        /**
+         * Reads a member.
+         *
+         * @param key name of the member.
+         * @return true if it is known.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the value is not valid.
+         */
+        private boolean read(final String key) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L529" title="All 11 branches covered.">            switch (key) {</span>
+<span class="fc" id="L530">                case JsonV2Format.KEY_NAME -&gt; name = parser.nextString();</span>
+<span class="fc" id="L531">                case JsonV2Format.KEY_PARENT -&gt; parent = parser.nextInt();</span>
+<span class="fc" id="L532">                case JsonV2Format.KEY_CAMERA -&gt; camera = parser.nextInt();</span>
+<span class="fc" id="L533">                case JsonV2Format.KEY_VISIBLE -&gt; visible = parser.nextBoolean();</span>
+<span class="fc" id="L534">                case JsonV2Format.KEY_MORPH_WEIGHTS -&gt; morphWeights = readDoubles();</span>
+<span class="fc" id="L535">                case JsonV2Format.KEY_TRANSLATION -&gt; translation = readDoubles();</span>
+<span class="fc" id="L536">                case JsonV2Format.KEY_ROTATION -&gt; rotation = readDoubles();</span>
+<span class="fc" id="L537">                case JsonV2Format.KEY_SCALE -&gt; scale = readDoubles();</span>
+<span class="fc" id="L538">                case JsonV2Format.KEY_MATRIX -&gt; matrix = readDoubles();</span>
+<span class="fc" id="L539">                case JsonV2Format.KEY_OPERATIONS -&gt; operations = readList(JsonV2SceneParser.this::readOperation);</span>
+                default -&gt; {
+<span class="fc" id="L541">                    return false;</span>
+                }
+            }
+<span class="fc" id="L544">            return true;</span>
+        }
+
+        /**
+         * Builds the transform of the node from its members. Without any, it is the identity.
+         *
+         * @throws GeometryDataException if the node has several kinds of transform.
+         */
+        private void completeTransform() throws GeometryDataException {
+<span class="pc bpc" id="L553" title="1 of 6 branches missed.">            final var trs = translation != null || rotation != null || scale != null;</span>
+<span class="fc bfc" id="L554" title="All 8 branches covered.">            if ((trs ? 1 : 0) + (matrix != null ? 1 : 0) + (operations != null ? 1 : 0) &gt; 1) {</span>
+<span class="fc" id="L555">                throw new GeometryDataException(&quot;A node of the scene has several transforms&quot;);</span>
+            }
+<span class="fc bfc" id="L557" title="All 2 branches covered.">            if (matrix != null) {</span>
+<span class="fc" id="L558">                transform = NodeTransform.ofMatrix(matrix);</span>
+<span class="fc bfc" id="L559" title="All 2 branches covered.">            } else if (operations != null) {</span>
+<span class="fc" id="L560">                transform = NodeTransform.ofOperations(operations);</span>
+            } else {
+<span class="fc" id="L562">                transform = NodeTransform.ofTranslationRotationScale(translation, rotation, scale);</span>
+            }
+<span class="fc" id="L564">        }</span>
+    }
+
+    /**
+     * Members of an operation of a transform.
+     */
+<span class="fc" id="L570">    private final class OperationData {</span>
+
+        /**
+         * Type, or null.
+         */
+        private TransformOperation.Type type;
+
+        /**
+         * Name, or null.
+         */
+        private String name;
+
+        /**
+         * Values, or null.
+         */
+        private double[] values;
+
+        /**
+         * Reads a member.
+         *
+         * @param key name of the member.
+         * @return true if it is known.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the value is not valid.
+         */
+        private boolean read(final String key) throws IOException, GeometryDataException {
+<span class="pc bpc" id="L596" title="1 of 4 branches missed.">            switch (key) {</span>
+<span class="fc" id="L597">                case JsonV2Format.KEY_TYPE -&gt; type = readEnum(TransformOperation.Type.values(), JsonV2Format::text);</span>
+<span class="fc" id="L598">                case JsonV2Format.KEY_NAME -&gt; name = parser.nextString();</span>
+<span class="fc" id="L599">                case JsonV2Format.KEY_VALUES -&gt; values = readDoubles();</span>
+                default -&gt; {
+<span class="nc" id="L601">                    return false;</span>
+                }
+            }
+<span class="fc" id="L604">            return true;</span>
+        }
+    }
+
+    /**
+     * Members of a skin.
+     */
+<span class="fc" id="L611">    private final class SkinData {</span>
+
+        /**
+         * Name, or null.
+         */
+        private String name;
+
+        /**
+         * Joints, or null.
+         */
+        private int[] joints;
+
+        /**
+         * Inverse bind matrices, or null.
+         */
+        private double[] inverseBindMatrices;
+
+        /**
+         * Skeleton root.
+         */
+<span class="fc" id="L631">        private int skeletonRoot = SceneSkin.NO_SKELETON_ROOT;</span>
+
+        /**
+         * Reads a member.
+         *
+         * @param key name of the member.
+         * @return true if it is known.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the value is not valid.
+         */
+        private boolean read(final String key) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L642" title="All 5 branches covered.">            switch (key) {</span>
+<span class="fc" id="L643">                case JsonV2Format.KEY_NAME -&gt; name = parser.nextString();</span>
+<span class="fc" id="L644">                case JsonV2Format.KEY_JOINTS -&gt; joints = parser.nextInts(-1);</span>
+<span class="fc" id="L645">                case JsonV2Format.KEY_INVERSE_BIND_MATRICES -&gt; inverseBindMatrices = readDoubles();</span>
+<span class="fc" id="L646">                case JsonV2Format.KEY_SKELETON_ROOT -&gt; skeletonRoot = parser.nextInt();</span>
+                default -&gt; {
+<span class="fc" id="L648">                    return false;</span>
+                }
+            }
+<span class="fc" id="L651">            return true;</span>
+        }
+    }
+
+    /**
+     * Members of an animation.
+     */
+<span class="fc" id="L658">    private final class AnimationData {</span>
+
+        /**
+         * Name, or null.
+         */
+        private String name;
+
+        /**
+         * Duration, or null to take the time of the last keyframe.
+         */
+        private Double duration;
+
+        /**
+         * Channels.
+         */
+<span class="fc" id="L673">        private List&lt;AnimationChannel&gt; channels = List.of();</span>
+
+        /**
+         * Reads a member.
+         *
+         * @param key name of the member.
+         * @return true if it is known.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the value is not valid.
+         */
+        private boolean read(final String key) throws IOException, GeometryDataException {
+<span class="pc bpc" id="L684" title="1 of 4 branches missed.">            switch (key) {</span>
+<span class="fc" id="L685">                case JsonV2Format.KEY_NAME -&gt; name = parser.nextString();</span>
+<span class="fc" id="L686">                case JsonV2Format.KEY_DURATION -&gt; duration = parser.nextDouble();</span>
+<span class="fc" id="L687">                case JsonV2Format.KEY_CHANNELS -&gt; channels = readList(JsonV2SceneParser.this::readChannel);</span>
+                default -&gt; {
+<span class="nc" id="L689">                    return false;</span>
+                }
+            }
+<span class="fc" id="L692">            return true;</span>
+        }
+    }
+
+    /**
+     * Members of a channel of an animation.
+     */
+<span class="fc" id="L699">    private final class ChannelData {</span>
+
+        /**
+         * Property, or null.
+         */
+        private AnimationChannel.Property property;
+
+        /**
+         * Interpolation, or null.
+         */
+        private AnimationChannel.Interpolation interpolation;
+
+        /**
+         * Index of the target, or null.
+         */
+        private Integer index;
+
+        /**
+         * Index of the operation.
+         */
+<span class="fc" id="L719">        private int operation = AnimationTarget.NO_OPERATION;</span>
+
+        /**
+         * First component.
+         */
+        private int firstComponent;
+
+        /**
+         * Number of components, or null if it is that of the property.
+         */
+        private Integer componentCount;
+
+        /**
+         * Arrays of the keyframes found, by key.
+         */
+<span class="fc" id="L734">        private final Map&lt;String, double[]&gt; arrays = new HashMap&lt;&gt;();</span>
+
+        /**
+         * Reads a member.
+         *
+         * @param key name of the member.
+         * @return true if it is known.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the value is not valid.
+         */
+        private boolean read(final String key) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L745" title="All 8 branches covered.">            switch (key) {</span>
+                case JsonV2Format.KEY_PROPERTY -&gt;
+<span class="fc" id="L747">                        property = readEnum(AnimationChannel.Property.values(), JsonV2Format::text);</span>
+                case JsonV2Format.KEY_INTERPOLATION -&gt;
+<span class="fc" id="L749">                        interpolation = readEnum(AnimationChannel.Interpolation.values(), JsonV2Format::text);</span>
+<span class="fc" id="L750">                case JsonV2Format.KEY_INDEX -&gt; index = parser.nextInt();</span>
+<span class="fc" id="L751">                case JsonV2Format.KEY_OPERATION -&gt; operation = parser.nextInt();</span>
+<span class="fc" id="L752">                case JsonV2Format.KEY_FIRST_COMPONENT -&gt; firstComponent = parser.nextInt();</span>
+<span class="fc" id="L753">                case JsonV2Format.KEY_COMPONENT_COUNT -&gt; componentCount = parser.nextInt();</span>
+                case JsonV2Format.KEY_TIMES, JsonV2Format.KEY_VALUES, JsonV2Format.KEY_IN_TANGENTS,
+                     JsonV2Format.KEY_OUT_TANGENTS, JsonV2Format.KEY_START_CONTROL_TIMES,
+                     JsonV2Format.KEY_START_CONTROL_VALUES, JsonV2Format.KEY_END_CONTROL_TIMES,
+<span class="fc" id="L757">                     JsonV2Format.KEY_END_CONTROL_VALUES -&gt; arrays.put(key, readDoubles());</span>
+                default -&gt; {
+<span class="fc" id="L759">                    return false;</span>
+                }
+            }
+<span class="fc" id="L762">            return true;</span>
+        }
+
+        /**
+         * Builds the channel.
+         *
+         * @return the channel.
+         * @throws GeometryDataException if a required member is missing or the values are not valid.
+         */
+        private AnimationChannel build() throws GeometryDataException {
+<span class="fc" id="L772">            required(property, JsonV2Format.KEY_PROPERTY);</span>
+<span class="fc" id="L773">            required(interpolation, JsonV2Format.KEY_INTERPOLATION);</span>
+<span class="fc" id="L774">            required(index, JsonV2Format.KEY_INDEX);</span>
+<span class="fc" id="L775">            final var target = SceneParts.target(property, index, operation, firstComponent,</span>
+<span class="fc bfc" id="L776" title="All 2 branches covered.">                    componentCount != null ? componentCount : property.getComponentCount());</span>
+<span class="fc" id="L777">            final var keys = JsonV2Format.arrayKeys(interpolation);</span>
+<span class="fc" id="L778">            final var values = new double[keys.length][];</span>
+<span class="fc bfc" id="L779" title="All 2 branches covered.">            for (var i = 0; i &lt; keys.length; i++) {</span>
+<span class="fc" id="L780">                values[i] = required(arrays.get(keys[i]), keys[i]);</span>
+            }
+<span class="fc" id="L782">            return SceneParts.channel(target, interpolation, values);</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

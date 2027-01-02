@@ -1,0 +1,539 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>TextureOutput.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">TextureOutput.java</span></div><h1>TextureOutput.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import com.irurueta.geometry.io.GeometryReader;
+import com.irurueta.geometry.io.Texture;
+import com.irurueta.geometry.io.ThreeDSReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Decides the output name of each texture of a mesh and copies its image either to a folder (file mode) or to streams
+ * supplied by the caller (stream mode).
+ * &lt;p&gt;
+ * The name is the last part of the file name of the texture, so nothing is ever written out of the target folder.
+ * Textures with the same original file name share one output, different ones with the same last part get a suffix.
+ * Files that already exist are never overwritten nor deleted: they are reused if they have the same contents as the
+ * image, and otherwise the image gets a suffix. Names that only differ in case also get a suffix, because some file
+ * systems ignore it.
+ * Streams supplied by the caller are flushed but not closed.
+ */
+public final class TextureOutput {
+
+    /**
+     * Prefix of the name of textures that have no file name.
+     */
+    private static final String UNNAMED_PREFIX = &quot;texture_&quot;;
+
+    /**
+     * Prefix of the key of textures that have no file name.
+     */
+    private static final String ID_KEY_PREFIX = &quot;#&quot;;
+
+    /**
+     * Replacement of control characters in names.
+     */
+    private static final char REPLACEMENT = '_';
+
+    /**
+     * Highest code of control characters.
+     */
+    private static final char LAST_CONTROL = 0x1F;
+
+    /**
+     * Code of the delete control character.
+     */
+    private static final char DELETE = 0x7F;
+
+    /**
+     * Size of the buffer used to copy images.
+     */
+    private static final int COPY_BUFFER_SIZE = 64 * 1024;
+
+    /**
+     * Number of bytes of the image inspected to find its type.
+     */
+    private static final int HEADER_LENGTH = 8;
+
+    /**
+     * Signature of PNG images.
+     */
+<span class="fc" id="L86">    private static final byte[] PNG_SIGNATURE = {(byte) 0x89, 'P', 'N', 'G'};</span>
+
+    /**
+     * Signature of JPEG images.
+     */
+<span class="fc" id="L91">    private static final byte[] JPEG_SIGNATURE = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF};</span>
+
+    /**
+     * Signature of GIF images.
+     */
+<span class="fc" id="L96">    private static final byte[] GIF_SIGNATURE = {'G', 'I', 'F', '8'};</span>
+
+    /**
+     * Signature of BMP images.
+     */
+<span class="fc" id="L101">    private static final byte[] BMP_SIGNATURE = {'B', 'M'};</span>
+
+    /**
+     * Extension of PNG images.
+     */
+    private static final String PNG_EXTENSION = &quot;.png&quot;;
+
+    /**
+     * Extension of JPEG images.
+     */
+    private static final String JPEG_EXTENSION = &quot;.jpg&quot;;
+
+    /**
+     * Other usual extension of JPEG images.
+     */
+    private static final String JPEG_LONG_EXTENSION = &quot;.jpeg&quot;;
+
+    /**
+     * Folder where images are written, or null in stream mode.
+     */
+    private final File folder;
+
+    /**
+     * Supplier of the streams in stream mode, or null in file mode.
+     */
+    private final StreamSupplier supplier;
+
+    /**
+     * Output name of each texture key.
+     */
+<span class="fc" id="L131">    private final Map&lt;String, String&gt; namesByKey = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Output names already taken, in lower case.
+     */
+<span class="fc" id="L136">    private final Set&lt;String&gt; usedNames = new HashSet&lt;&gt;();</span>
+
+    /**
+     * Files created by this object.
+     */
+<span class="fc" id="L141">    private final Map&lt;String, File&gt; createdFiles = new HashMap&lt;&gt;();</span>
+
+    /**
+     * True if the names of the images must have the extension of their contents.
+     */
+    private boolean imageExtensions;
+
+    /**
+     * Creates an output that writes images into a folder.
+     *
+     * @param folder folder where images are written.
+     */
+<span class="fc" id="L153">    public TextureOutput(final File folder) {</span>
+<span class="fc" id="L154">        this.folder = folder.getAbsoluteFile();</span>
+<span class="fc" id="L155">        this.supplier = null;</span>
+<span class="fc" id="L156">    }</span>
+
+    /**
+     * Creates an output that writes each image to a stream supplied by the caller.
+     *
+     * @param supplier supplier of the stream of each output name.
+     */
+<span class="fc" id="L163">    public TextureOutput(final StreamSupplier supplier) {</span>
+<span class="fc" id="L164">        this.folder = null;</span>
+<span class="fc" id="L165">        this.supplier = supplier;</span>
+<span class="fc" id="L166">    }</span>
+
+    /**
+     * Makes the names of the images registered from now on have the extension of their contents, for formats whose
+     * tools choose how to read an image by its extension. An extension that only differs in case is kept when images
+     * are written into a folder, as the same file can already be there, and is written in lower case otherwise.
+     */
+    public void useImageExtensions() {
+<span class="fc" id="L174">        imageExtensions = true;</span>
+<span class="fc" id="L175">    }</span>
+
+    /**
+     * Gets the output name of a texture.
+     *
+     * @param texture texture to be named.
+     * @return name used by the output, the original name with its folders when the image has not been written, or null
+     * if it has no name.
+     */
+    public String nameOf(final Texture texture) {
+<span class="fc" id="L185">        final var registered = namesByKey.get(keyOf(texture));</span>
+<span class="fc bfc" id="L186" title="All 2 branches covered.">        if (registered != null) {</span>
+<span class="fc" id="L187">            return registered;</span>
+        }
+<span class="fc bfc" id="L189" title="All 2 branches covered.">        final var original = texture.isFileNameAvailable() ? texture.getFileName() : null;</span>
+<span class="fc bfc" id="L190" title="All 4 branches covered.">        return original != null &amp;&amp; lastPart(original) != null ? clean(original) : null;</span>
+    }
+
+    /**
+     * Registers a texture, copying its image if it has one and it was not copied yet.
+     *
+     * @param texture texture to be written.
+     * @param image   image of the texture, or null if it is not available, in which case only the original name is
+     *                kept as a reference.
+     * @return name of the texture in the output, or null if it has none.
+     * @throws IOException if the image cannot be copied.
+     */
+    public String register(final Texture texture, final File image) throws IOException {
+<span class="fc" id="L203">        final var key = keyOf(texture);</span>
+<span class="fc" id="L204">        final var existing = namesByKey.get(key);</span>
+<span class="fc bfc" id="L205" title="All 2 branches covered.">        if (existing != null) {</span>
+<span class="fc" id="L206">            return existing;</span>
+        }
+<span class="fc bfc" id="L208" title="All 2 branches covered.">        if (image == null) {</span>
+<span class="fc" id="L209">            return nameOf(texture);</span>
+        }
+
+<span class="fc" id="L212">        final var base = baseNameOf(texture, image);</span>
+<span class="fc" id="L213">        final var name = uniqueName(base, image);</span>
+<span class="fc" id="L214">        usedNames.add(name.toLowerCase(Locale.ROOT));</span>
+<span class="fc" id="L215">        namesByKey.put(key, name);</span>
+<span class="fc" id="L216">        copy(name, image);</span>
+<span class="fc" id="L217">        return name;</span>
+    }
+
+    /**
+     * Deletes the images created by this object that no material uses. Does nothing in stream mode.
+     *
+     * @param inUse names of the textures that are used.
+     */
+    public void deleteUnused(final Set&lt;String&gt; inUse) {
+<span class="fc" id="L226">        final var iterator = createdFiles.entrySet().iterator();</span>
+<span class="fc bfc" id="L227" title="All 2 branches covered.">        while (iterator.hasNext()) {</span>
+<span class="fc" id="L228">            final var entry = iterator.next();</span>
+<span class="fc bfc" id="L229" title="All 2 branches covered.">            if (!inUse.contains(entry.getKey())) {</span>
+                try {
+<span class="fc" id="L231">                    Files.deleteIfExists(entry.getValue().toPath());</span>
+<span class="nc" id="L232">                } catch (final IOException ignored) {</span>
+                    // best effort: an image that cannot be deleted stays as an unused file
+<span class="fc" id="L234">                }</span>
+<span class="fc" id="L235">                iterator.remove();</span>
+            }
+<span class="fc" id="L237">        }</span>
+<span class="fc" id="L238">    }</span>
+
+    /**
+     * Finds the image of a texture in the folder of the source file of a reader. The image is only returned if it is
+     * a file that stays inside that folder, so a mesh cannot make a writer copy other files of the disk.
+     *
+     * @param reader  reader of the source mesh, or null.
+     * @param source  source file of the reader, or null if it has none.
+     * @param texture texture to be found.
+     * @return image file, or null if not found or outside the folder of the source file.
+     */
+    public static File findImage(final GeometryReader reader, final File source, final Texture texture) {
+<span class="fc bfc" id="L250" title="All 4 branches covered.">        if (source == null || !texture.isFileNameAvailable()) {</span>
+<span class="fc" id="L251">            return null;</span>
+        }
+<span class="fc" id="L253">        final var exact = resolveInside(source, texture.getFileName());</span>
+<span class="fc bfc" id="L254" title="All 4 branches covered.">        if (exact != null || !(reader instanceof ThreeDSReader)) {</span>
+<span class="fc" id="L255">            return exact;</span>
+        }
+<span class="fc" id="L257">        return findIgnoringCase(source, texture.getFileName());</span>
+    }
+
+    /**
+     * Finds a file named by a relative path, which must be in the folder of a source file or below it, after resolving
+     * symbolic links.
+     *
+     * @param source source file, whose folder confines the search.
+     * @param path   relative path of the file to be found. Both kinds of separators are accepted.
+     * @return file, or null if it does not exist, is not a regular file or is outside the folder of the source file.
+     */
+    public static File resolveInside(final File source, final String path) {
+        try {
+<span class="fc" id="L270">            final var folder = source.getAbsoluteFile().getParentFile().toPath().toRealPath();</span>
+<span class="fc" id="L271">            final var candidate = folder.resolve(path.replace('\\', '/')).normalize();</span>
+<span class="fc bfc" id="L272" title="All 4 branches covered.">            if (!candidate.startsWith(folder) || !Files.isRegularFile(candidate)) {</span>
+<span class="fc" id="L273">                return null;</span>
+            }
+<span class="fc" id="L275">            final var real = candidate.toRealPath();</span>
+<span class="pc bpc" id="L276" title="1 of 2 branches missed.">            return real.startsWith(folder) ? candidate.toFile() : null;</span>
+<span class="nc" id="L277">        } catch (final IOException | RuntimeException ex) {</span>
+<span class="nc" id="L278">            return null;</span>
+        }
+    }
+
+    /**
+     * Finds the extension of an image from its first bytes.
+     *
+     * @param image image file.
+     * @return &quot;.png&quot;, &quot;.jpg&quot;, &quot;.gif&quot;, &quot;.bmp&quot;, or an empty string if the type is unknown or it cannot be read.
+     */
+    public static String extensionOf(final File image) {
+<span class="fc" id="L289">        final var header = new byte[HEADER_LENGTH];</span>
+<span class="fc" id="L290">        var length = 0;</span>
+<span class="fc" id="L291">        try (var input = new FileInputStream(image)) {</span>
+<span class="fc" id="L292">            length = input.readNBytes(header, 0, HEADER_LENGTH);</span>
+<span class="fc" id="L293">        } catch (final IOException ex) {</span>
+<span class="fc" id="L294">            return &quot;&quot;;</span>
+<span class="fc" id="L295">        }</span>
+<span class="fc bfc" id="L296" title="All 2 branches covered.">        if (startsWith(header, length, PNG_SIGNATURE)) {</span>
+<span class="fc" id="L297">            return PNG_EXTENSION;</span>
+        }
+<span class="fc bfc" id="L299" title="All 2 branches covered.">        if (startsWith(header, length, JPEG_SIGNATURE)) {</span>
+<span class="fc" id="L300">            return JPEG_EXTENSION;</span>
+        }
+<span class="fc bfc" id="L302" title="All 2 branches covered.">        if (startsWith(header, length, GIF_SIGNATURE)) {</span>
+<span class="fc" id="L303">            return &quot;.gif&quot;;</span>
+        }
+<span class="fc bfc" id="L305" title="All 2 branches covered.">        if (startsWith(header, length, BMP_SIGNATURE)) {</span>
+<span class="fc" id="L306">            return &quot;.bmp&quot;;</span>
+        }
+<span class="fc" id="L308">        return &quot;&quot;;</span>
+    }
+
+    /**
+     * Checks whether the header read from an image starts with a signature.
+     *
+     * @param header    bytes read.
+     * @param length    number of valid bytes in the header.
+     * @param signature expected signature.
+     * @return true if the header starts with the signature.
+     */
+    private static boolean startsWith(final byte[] header, final int length, final byte[] signature) {
+<span class="fc bfc" id="L320" title="All 2 branches covered.">        return length &gt;= signature.length</span>
+<span class="fc bfc" id="L321" title="All 2 branches covered.">                &amp;&amp; Arrays.equals(header, 0, signature.length, signature, 0, signature.length);</span>
+    }
+
+    /**
+     * Finds the only regular file in the folder of a source file whose name equals the given one ignoring case. 3DS
+     * files store 8.3 names, usually in upper case, which may differ in case from the image on disk.
+     *
+     * @param source source file, whose folder is searched (subfolders are not).
+     * @param name   name of the file to be found.
+     * @return the file, or null if there is none or more than one match.
+     */
+    private static File findIgnoringCase(final File source, final String name) {
+<span class="fc" id="L333">        final var names = source.getAbsoluteFile().getParentFile().list();</span>
+<span class="pc bpc" id="L334" title="2 of 6 branches missed.">        if (names == null || name.indexOf('/') &gt;= 0 || name.indexOf('\\') &gt;= 0) {</span>
+<span class="fc" id="L335">            return null;</span>
+        }
+<span class="fc" id="L337">        String match = null;</span>
+<span class="fc bfc" id="L338" title="All 2 branches covered.">        for (final var candidate : names) {</span>
+<span class="fc bfc" id="L339" title="All 2 branches covered.">            if (candidate.equalsIgnoreCase(name)) {</span>
+<span class="fc bfc" id="L340" title="All 2 branches covered.">                if (match != null) {</span>
+<span class="fc" id="L341">                    return null;</span>
+                }
+<span class="fc" id="L343">                match = candidate;</span>
+            }
+        }
+<span class="fc bfc" id="L346" title="All 2 branches covered.">        return match != null ? resolveInside(source, match) : null;</span>
+    }
+
+    /**
+     * Gets the key that identifies the original image of a texture.
+     *
+     * @param texture texture.
+     * @return its file name, or its id when it has no file name.
+     */
+    private static String keyOf(final Texture texture) {
+<span class="fc bfc" id="L356" title="All 2 branches covered.">        return texture.isFileNameAvailable() ? texture.getFileName() : ID_KEY_PREFIX + texture.getId();</span>
+    }
+
+    /**
+     * Gets the last part of a path, with control characters replaced.
+     *
+     * @param path path using either separator.
+     * @return last part, or null if there is none.
+     */
+    private static String lastPart(final String path) {
+<span class="fc" id="L366">        final var index = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));</span>
+<span class="fc" id="L367">        final var result = clean(path.substring(index + 1));</span>
+<span class="pc bpc" id="L368" title="1 of 6 branches missed.">        return result.isEmpty() || &quot;.&quot;.equals(result) || &quot;..&quot;.equals(result) ? null : result;</span>
+    }
+
+    /**
+     * Replaces the control characters of a name.
+     *
+     * @param name name to be cleaned.
+     * @return clean name.
+     */
+    private static String clean(final String name) {
+<span class="fc" id="L378">        final var builder = new StringBuilder(name.length());</span>
+<span class="fc bfc" id="L379" title="All 2 branches covered.">        for (var i = 0; i &lt; name.length(); i++) {</span>
+<span class="fc" id="L380">            final var c = name.charAt(i);</span>
+<span class="pc bpc" id="L381" title="1 of 4 branches missed.">            builder.append(c &lt;= LAST_CONTROL || c == DELETE ? REPLACEMENT : c);</span>
+        }
+<span class="fc" id="L383">        return builder.toString();</span>
+    }
+
+    /**
+     * Gets the name wanted for a texture before resolving conflicts.
+     *
+     * @param texture texture.
+     * @param image   image of the texture.
+     * @return wanted name.
+     */
+    private String baseNameOf(final Texture texture, final File image) {
+<span class="fc bfc" id="L394" title="All 2 branches covered.">        final var named = texture.isFileNameAvailable() ? lastPart(texture.getFileName()) : null;</span>
+<span class="fc bfc" id="L395" title="All 2 branches covered.">        if (named == null) {</span>
+<span class="fc" id="L396">            return UNNAMED_PREFIX + texture.getId() + extensionOf(image);</span>
+        }
+<span class="fc bfc" id="L398" title="All 2 branches covered.">        return imageExtensions ? withImageExtension(named, extensionOf(image)) : named;</span>
+    }
+
+    /**
+     * Gives a name the extension of an image.
+     *
+     * @param name      original name.
+     * @param extension extension of the contents of the image, or empty if they are not known.
+     * @return the name, if it has the right extension. Otherwise, a PNG or JPEG extension that does not match the
+     * contents is replaced, and the right one is added after any other.
+     */
+    private String withImageExtension(final String name, final String extension) {
+<span class="fc" id="L410">        final var dot = name.lastIndexOf('.');</span>
+<span class="fc bfc" id="L411" title="All 2 branches covered.">        final var current = dot &gt; 0 ? name.substring(dot).toLowerCase(Locale.ROOT) : &quot;&quot;;</span>
+<span class="fc bfc" id="L412" title="All 2 branches covered.">        if (extension.isEmpty()) {</span>
+<span class="fc" id="L413">            return name;</span>
+        }
+<span class="pc bpc" id="L415" title="1 of 6 branches missed.">        if (current.equals(extension) || JPEG_LONG_EXTENSION.equals(current) &amp;&amp; JPEG_EXTENSION.equals(extension)) {</span>
+<span class="fc bfc" id="L416" title="All 2 branches covered.">            return folder != null ? name : name.substring(0, dot) + current;</span>
+        }
+<span class="fc bfc" id="L418" title="All 4 branches covered.">        final var isImage = PNG_EXTENSION.equals(current) || JPEG_EXTENSION.equals(current)</span>
+<span class="pc bpc" id="L419" title="1 of 2 branches missed.">                || JPEG_LONG_EXTENSION.equals(current);</span>
+<span class="fc bfc" id="L420" title="All 2 branches covered.">        return (isImage ? name.substring(0, dot) : name) + extension;</span>
+    }
+
+    /**
+     * Finds a name that is not taken by another texture, nor by a file with other contents.
+     *
+     * @param base  wanted name.
+     * @param image image to be written.
+     * @return unique name.
+     */
+    private String uniqueName(final String base, final File image) {
+<span class="fc" id="L431">        final var dot = base.lastIndexOf('.');</span>
+<span class="fc bfc" id="L432" title="All 2 branches covered.">        final var stem = dot &gt; 0 ? base.substring(0, dot) : base;</span>
+<span class="fc bfc" id="L433" title="All 2 branches covered.">        final var extension = dot &gt; 0 ? base.substring(dot) : &quot;&quot;;</span>
+<span class="fc" id="L434">        var name = base;</span>
+<span class="fc" id="L435">        var suffix = 0;</span>
+<span class="fc bfc" id="L436" title="All 2 branches covered.">        while (isTaken(name, image)) {</span>
+<span class="fc" id="L437">            suffix++;</span>
+<span class="fc" id="L438">            name = stem + &quot;_&quot; + suffix + extension;</span>
+        }
+<span class="fc" id="L440">        return name;</span>
+    }
+
+    /**
+     * Indicates whether a name cannot be used for an image.
+     *
+     * @param name  name to be checked.
+     * @param image image to be written.
+     * @return true if used by another texture or by an existing file with other contents.
+     */
+    private boolean isTaken(final String name, final File image) {
+<span class="fc bfc" id="L451" title="All 2 branches covered.">        if (usedNames.contains(name.toLowerCase(Locale.ROOT))) {</span>
+<span class="fc" id="L452">            return true;</span>
+        }
+<span class="fc bfc" id="L454" title="All 2 branches covered.">        if (folder == null) {</span>
+<span class="fc" id="L455">            return false;</span>
+        }
+<span class="fc" id="L457">        final var target = new File(folder, name);</span>
+<span class="fc bfc" id="L458" title="All 4 branches covered.">        return target.exists() &amp;&amp; !hasSameContents(target, image);</span>
+    }
+
+    /**
+     * Checks whether two files have the same contents.
+     *
+     * @param a first file.
+     * @param b second file.
+     * @return true if contents are equal, false if not or if they cannot be compared.
+     */
+    private static boolean hasSameContents(final File a, final File b) {
+        try {
+<span class="fc bfc" id="L470" title="All 2 branches covered.">            return Files.mismatch(a.toPath(), b.toPath()) &lt; 0L;</span>
+<span class="nc" id="L471">        } catch (final IOException ex) {</span>
+<span class="nc" id="L472">            return false;</span>
+        }
+    }
+
+    /**
+     * Copies an image to its output. An existing file is kept, as its name is only used if it has the same contents. If
+     * the copy fails, the incomplete file is deleted.
+     *
+     * @param name  output name.
+     * @param image image to be copied.
+     * @throws IOException if the image cannot be copied.
+     */
+    private void copy(final String name, final File image) throws IOException {
+<span class="fc bfc" id="L485" title="All 2 branches covered.">        if (supplier != null) {</span>
+<span class="fc" id="L486">            final var output = supplier.open(name);</span>
+<span class="fc bfc" id="L487" title="All 2 branches covered.">            if (output != null) {</span>
+<span class="fc" id="L488">                copyTo(image, output);</span>
+<span class="fc" id="L489">                output.flush();</span>
+            }
+<span class="fc" id="L491">            return;</span>
+        }
+<span class="fc" id="L493">        final var target = new File(folder, name);</span>
+<span class="fc bfc" id="L494" title="All 2 branches covered.">        if (target.exists()) {</span>
+<span class="fc" id="L495">            return;</span>
+        }
+<span class="fc" id="L497">        try (var output = new FileOutputStream(target)) {</span>
+<span class="fc" id="L498">            copyTo(image, output);</span>
+<span class="fc" id="L499">        } catch (final IOException ex) {</span>
+<span class="fc" id="L500">            Files.deleteIfExists(target.toPath());</span>
+<span class="fc" id="L501">            throw ex;</span>
+<span class="fc" id="L502">        }</span>
+<span class="fc" id="L503">        createdFiles.put(name, target);</span>
+<span class="fc" id="L504">    }</span>
+
+    /**
+     * Copies the bytes of a file to a stream.
+     *
+     * @param image  image to be copied.
+     * @param output destination.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static void copyTo(final File image, final OutputStream output) throws IOException {
+<span class="fc" id="L514">        try (InputStream input = new FileInputStream(image)) {</span>
+<span class="fc" id="L515">            final var buffer = new byte[COPY_BUFFER_SIZE];</span>
+            int read;
+<span class="fc bfc" id="L517" title="All 2 branches covered.">            while ((read = input.read(buffer)) &gt;= 0) {</span>
+<span class="fc" id="L518">                output.write(buffer, 0, read);</span>
+            }
+        }
+<span class="fc" id="L521">    }</span>
+
+    /**
+     * Supplier of the streams where images are written in stream mode.
+     */
+    @FunctionalInterface
+    public interface StreamSupplier {
+
+        /**
+         * Opens the stream of an image.
+         *
+         * @param name output name of the image.
+         * @return stream where the image is written, flushed but not closed by the caller, or null to skip it.
+         * @throws IOException if the stream cannot be opened.
+         */
+        OutputStream open(String name) throws IOException;
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

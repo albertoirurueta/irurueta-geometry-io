@@ -1,0 +1,3036 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Scene Hierarchy and Animation :: Irurueta Geometry I/O</title>
+    <meta name="description" content="How irurueta-geometry-io gives the node hierarchy, cameras, material colours, node visibility, skins and animations of a 3D file, so that a renderer can play them: AnimatableReader, Scene, SceneCamera, Animation, AnimationChannel, AnimationTarget, AnimationSampler, PlaybackMode, ScenePose blending, view and projection matrices, skinned meshes with a GLSL ES vertex shader or ChunkSkinner, joint palettes that limit the joints of each chunk, morph targets with a vertex shader or ChunkMorpher, vertex animations in memory or from disk with ChunkVertexAnimator, and a complete Java example.">
+    <meta name="keywords" content="irurueta-geometry-io animation, scene graph, node hierarchy, AnimatableReader, GLTFReader, COLLADAReader, USDZReader, USD time samples, UsdSkel, AnimationTarget, opacity, horizontal field of view, Scene, SceneNode, NodeTransform, TransformOperation, ScenePose, Animation, AnimationChannel, AnimationSampler, PlaybackMode, keyframes, cubic spline, pose blending, model matrix, normal matrix, view matrix, projection matrix, SceneCamera, material colour animation, node visibility, renderer, skinning, SceneSkin, joint matrices, joint weights, inverse bind matrix, linear blend skinning, ChunkSkinner, GLSL ES 3.0 vertex shader, joint palette, setMaxJointsInChunk, getChunkJointMatrices, GL_MAX_VERTEX_UNIFORM_VECTORS, morph targets, blend shapes, MorphTarget, morph weights, ChunkMorpher, GL_MAX_VERTEX_ATTRIBS, vertex animation, point cache, VertexAnimation, ChunkVertexAnimator, setMaxVertexAnimationMemory, setVertexAnimationCacheSize">
+    <meta name="generator" content="Antora 3.2.2">
+    <link rel="stylesheet" href="../../_/css/site.css">
+    <link rel="stylesheet" href="../../pagefind/pagefind-ui.css">
+    <link rel="stylesheet" href="../../_/css/pagefind-site.css">
+<link rel="icon" type="image/svg+xml" href="../../_/img/logo.svg">
+  </head>
+  <body class="article">
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'; mermaid.initialize({"startOnLoad":true}); </script><header class="header">
+  <nav class="navbar">
+    <div class="navbar-brand">
+      <a class="navbar-item" href="../.."><img src="../../_/img/logo.svg" alt="Irurueta Geometry I/O" class="navbar-brand-logo">Irurueta Geometry I/O</a>
+      <div class="navbar-item search hide-for-print">
+        <div id="search"></div>
+      </div>
+    </div>
+  </nav>
+</header>
+<div class="body">
+<div class="nav-container" data-component="irurueta-geometry-io" data-version="1.7.1">
+  <aside class="nav">
+    <div class="panels">
+<div class="nav-panel-menu is-active" data-panel="menu">
+  <nav class="nav-menu">
+    <button class="nav-menu-toggle" aria-label="Toggle expand/collapse all" style="display: none"></button>
+    <h3 class="title"><a href="index.html">Irurueta Geometry I/O</a></h3>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="0">
+<ul class="nav-list">
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="index.html">Overview</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="whats-new.html">What&#8217;s New</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="installation.html">Installation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Supported formats</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-obj.html">OBJ</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-stl.html">STL</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-ply.html">PLY</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-binary.html">Binary (v3 and v2)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-json.html">JSON</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-gltf.html">glTF (GLB and gltf)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3mf.html">3MF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3ds.html">3DS (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-usdz.html">USD (USDZ, USDA and USDC)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-xyz.html">XYZ (XYZ, PTS, ASC and TXT)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-pcd.html">PCD</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-las.html">LAS</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-e57.html">E57</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-off.html">OFF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-vtk.html">VTK (legacy and XML PolyData)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-collada.html">COLLADA (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-dxf.html">DXF (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-x3d.html">VRML and X3D (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-splats.html">Gaussian splats (PLY, SPLAT and SPZ)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-sfm.html">Structure from Motion (COLMAP, NVM, Bundler and Meshroom)</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="conversion.html">Format conversion</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="simplification.html">Mesh simplification</a>
+  </li>
+  <li class="nav-item is-current-page" data-depth="1">
+    <a class="nav-link" href="animations.html">Scene hierarchy and animation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="reference.html">Reference</a>
+  </li>
+</ul>
+  </li>
+</ul>
+  </nav>
+</div>
+<div class="nav-panel-explore" data-panel="explore">
+  <div class="context">
+    <span class="title">Irurueta Geometry I/O</span>
+    <span class="version">1.7.1</span>
+  </div>
+  <ul class="components">
+    <li class="component is-current">
+      <div class="title"><a href="index.html">Irurueta Geometry I/O</a></div>
+      <ul class="versions">
+        <li class="version is-current is-latest">
+          <a href="index.html">1.7.1</a>
+        </li>
+      </ul>
+    </li>
+  </ul>
+</div>
+    </div>
+  </aside>
+</div>
+<main class="article">
+<div class="toolbar" role="navigation">
+<button class="nav-toggle"></button>
+  <a href="index.html" class="home-link"></a>
+<nav class="breadcrumbs" aria-label="breadcrumbs">
+  <ul>
+    <li><a href="index.html">Irurueta Geometry I/O</a></li>
+    <li><a href="animations.html">Scene hierarchy and animation</a></li>
+  </ul>
+</nav>
+<div class="edit-this-page"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/edit/develop/docs/modules/ROOT/pages/animations.adoc">Edit this Page</a></div>
+</div>
+  <div class="content">
+<aside class="toc sidebar" data-title="Contents" data-levels="2">
+  <div class="toc-menu"></div>
+</aside>
+<article class="doc" data-pagefind-body>
+<span data-pagefind-filter="component[data-component]" data-component="Irurueta Geometry I/O" hidden></span>
+<h1 class="page">Scene Hierarchy and Animation</h1>
+<div id="preamble">
+<div class="sectionbody">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+This documentation was generated with the assistance of AI. Please report any inaccuracies.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>By default every reader flattens the hierarchy of a file: the transformations of the nodes are applied to the vertices,
+so each chunk is already in its final place. A renderer that wants to move parts of a model needs the hierarchy instead.
+A reader that implements <code>AnimatableReader</code> can give it, together with the cameras, the node visibility, the materials,
+the skins, the morph targets, the vertex animations and the animations of the file. <code>GLTFReader</code>, <code>COLLADAReader</code> and <code>USDZReader</code> (text
+layers only) do, see
+<a href="format-gltf.html" class="xref page">glTF Format</a>, <a href="format-collada.html" class="xref page">COLLADA Format</a> and <a href="format-usdz.html#_animated_reading" class="xref page">USD</a>, and so do <code>BinaryReader</code> and <code>JsonReader</code> with the files of the
+library that were written with a scene, see <a href="#_storing_a_scene">Storing a scene</a>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_what_the_library_does_and_what_the_renderer_does"><a class="anchor" href="#_what_the_library_does_and_what_the_renderer_does"></a>What the library does and what the renderer does</h2>
+<div class="sectionbody">
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 50%;">
+<col style="width: 50%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">The library</th>
+<th class="tableblock halign-left valign-top">The renderer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Gives the hierarchy of the nodes, the local transform and the visibility of each one, the cameras, the materials and
+the animations of the file (<code>Scene</code>).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Keeps the clock and decides which animation plays, when and how, and which camera is used.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Evaluates an animation at a time into the transforms and visibility of the nodes, the colours of the materials and
+the parameters of the cameras of a pose (<code>AnimationSampler</code>), turns the elapsed time
+into a time of the animation (<code>PlaybackMode</code>) and blends two poses (<code>ScenePose.blend</code>).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Calls them once for each frame, and may also move nodes by itself.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Gives each chunk in the coordinates of its mesh, with its node and, for a skinned mesh, its skin, joint indices and
+joint weights and, with a limit of joints, its joint palette.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Uploads each chunk once to the GPU.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Computes the joint matrices of a skin or of a chunk in a pose (<code>ScenePose.getJointMatrices</code> and
+<code>getChunkJointMatrices</code>), and can apply them on the CPU (<code>ChunkSkinner</code>).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Deforms the vertices, typically in a vertex shader, see <a href="#_skinned_meshes">Skinned meshes</a>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Gives each chunk with the deltas of its morph targets and, in the pose, the weights of each node. It can apply them on
+the CPU (<code>ChunkMorpher</code>).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Adds the weighted deltas to the base shape, before skinning, see <a href="#_morph_targets">Morph targets</a>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Gives the positions and normals of a chunk with a vertex animation at a time (<code>ChunkVertexAnimator</code>), from frames in
+the heap or on disk.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Uploads them to a dynamic buffer in each frame and closes the scene, see <a href="#_vertex_animations">Vertex animations</a>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Computes the global matrix and the normal matrix of every node, the view and projection matrices of the cameras, and
+the current colours and visibility (<code>ScenePose</code>).</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Sets them as uniforms, skips the hidden nodes and draws.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The library does not draw and it has no clock: every time is a value in <strong>seconds</strong> given by the application. It gives the
+cameras of the file and their matrices, but the renderer chooses which one it uses, or uses its own. Angles are in
+radians.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_enabling_it"><a class="anchor" href="#_enabling_it"></a>Enabling it</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Ask the reader whether it supports it with <code>reader instanceof AnimatableReader</code>, and enable it before calling <code>read()</code>.
+It is disabled by default, and then nothing changes: chunks are flattened as always.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">if (reader instanceof AnimatableReader animatable) {
+    animatable.setAnimationEnabled(true);   // throws LockedException while reading
+}
+final var iterator = reader.read();
+final var scene = reader instanceof AnimatableReader animatable ? animatable.getScene() : null;</code></pre>
+</div>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><code>getScene()</code> is <code>null</code> before <code>read()</code> returns, when animated reading is disabled and after a <code>read()</code> that failed.</p>
+</li>
+<li>
+<p>The scene is available <strong>before the first chunk</strong>, because <code>read()</code> returns the iterator.</p>
+</li>
+<li>
+<p>It is kept after the reading ends and after <code>close()</code>, until the next <code>read()</code>, which builds a new one.</p>
+</li>
+<li>
+<p><code>setAnimationEnabled(false)</code> also discards it.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_types"><a class="anchor" href="#_types"></a>Types</h2>
+<div class="sectionbody">
+<div class="imageblock"><div class="mermaid content" style=" ">classDiagram
+    class AnimatableReader {
+        &lt;&lt;interface&gt;&gt;
+        isAnimationEnabled() boolean
+        setAnimationEnabled(boolean)
+        getScene() Scene
+        getInfluencesPerVertex() int
+        setInfluencesPerVertex(int)
+        getMaxJointsInChunk() int
+        setMaxJointsInChunk(int)
+    }
+    class MorphTarget {
+        getName() String
+        getDefaultWeight() double
+        getPositionDeltas() float[]
+        getNormalDeltas() float[]
+    }
+    class ChunkMorpher {
+        morph(DataChunk, ScenePose, float[], int, float[], int)
+        morph(DataChunk, float[], float[], int, float[], int)
+    }
+    class Scene {
+        getNodeCount() int
+        getNode(int) SceneNode
+        getAnimations() List
+        getCameras() List
+        getMaterials() List
+        getMaterialIndex(Material) int
+        getSkins() List
+        getVertexAnimations() List
+        close()
+    }
+    class VertexAnimation {
+        getName() String
+        getPositionFrameCount() int
+        getPositionTime(int) double
+        getNormalFrameCount() int
+        isInMemory() boolean
+    }
+    class VertexAnimationBinding {
+        getAnimation() VertexAnimation
+        getPositionElements() int[]
+        getNormalElements() int[]
+    }
+    class VertexFrames {
+        &lt;&lt;interface&gt;&gt;
+        read(int, int[], int[], float[])
+    }
+    class ChunkVertexAnimator {
+        setInterpolation(Interpolation)
+        animate(DataChunk, double, float[], int, float[], int)
+    }
+    class SceneSkin {
+        getName() String
+        getJointCount() int
+        getJoint(int) int
+        getInverseBindMatrix(int, double[], int)
+        getSkeletonRoot() int
+    }
+    class SceneNode {
+        getIndex() int
+        getName() String
+        getParent() SceneNode
+        getLocalTransform() NodeTransform
+        getCameraIndex() int
+        getCamera() SceneCamera
+        isVisible() boolean
+        getMorphTargetCount() int
+        getMorphWeights() double[]
+    }
+    class SceneCamera {
+        getType() Type
+        getName() String
+        getNear() double
+        getFar() double
+        isHorizontal() boolean
+        getHorizontalFieldOfView() double
+        getVerticalFieldOfView() double
+    }
+    class NodeTransform {
+        getType() Type
+        getMatrix(double[], int)
+    }
+    class TransformOperation {
+        getType() Type
+        getName() String
+    }
+    class Animation {
+        getName() String
+        getChannels() List
+        getDuration() double
+    }
+    class AnimationChannel {
+        getTargetType() TargetType
+        getTargetIndex() int
+        getProperty() Property
+        getInterpolation() Interpolation
+        getTimes() double[]
+        getValues() double[]
+        getComponentCount() int
+        getTarget() AnimationTarget
+        withTarget(AnimationTarget) AnimationChannel
+    }
+    class AnimationTarget {
+        getProperty() Property
+        getIndex() int
+        getOperation() int
+        getFirstComponent() int
+        getComponentCount() int
+    }
+    class AnimationSampler {
+        sample(double, ScenePose)
+        sampleChannel(int, double, double[], int)
+    }
+    class PlaybackMode {
+        &lt;&lt;enumeration&gt;&gt;
+        toAnimationTime(double, double) double
+    }
+    class ScenePose {
+        setLocalTransform(int, NodeTransform)
+        blend(ScenePose, ScenePose, double)
+        getGlobalMatrices(float[], int)
+        getNormalMatrices(float[], int)
+        getViewMatrix(int, float[], int) boolean
+        getProjectionMatrix(int, float[], int) boolean
+        getMaterialColor(int, Property, float[], int) boolean
+        isGlobalVisible(int) boolean
+        getJointMatrices(SceneSkin, float[], int)
+        getChunkJointMatrices(DataChunk, float[], int)
+        setMorphWeights(int, double[], int)
+        getMorphWeights(int, float[], int)
+    }
+    class DataChunk {
+        getNode() SceneNode
+        getSkin() SceneSkin
+        getJointIndicesData() short[]
+        getJointWeightsData() float[]
+        getInfluencesPerVertex() int
+        getJointPalette() int[]
+        getJointCount() int
+        getMorphTargets() List
+        getVertexAnimation() VertexAnimationBinding
+    }
+    class ChunkSkinner {
+        skin(DataChunk, ScenePose, float[], int, float[], int)
+    }
+    AnimatableReader <|.. GLTFReader
+    AnimatableReader <|.. COLLADAReader
+    AnimatableReader <|.. USDZReader
+    AnimatableReader <|.. BinaryReader
+    AnimatableReader <|.. JsonReader
+    AnimationChannel "1" --> "1" AnimationTarget
+    AnimatableReader ..> Scene
+    Scene "1" --> "0..*" SceneNode
+    Scene "1" --> "0..*" Animation
+    Scene "1" --> "0..*" SceneCamera
+    Scene "1" --> "0..*" Material
+    SceneNode "0..*" --> "0..1" SceneCamera
+    Animation "1" --> "0..*" AnimationChannel
+    SceneNode "1" --> "1" NodeTransform
+    NodeTransform "1" --> "0..*" TransformOperation
+    AnimationSampler --> Scene
+    AnimationSampler --> Animation
+    AnimationSampler ..> ScenePose : writes
+    ScenePose --> Scene
+    DataChunk --> "0..1" SceneNode
+    Scene "1" --> "0..*" SceneSkin
+    SceneSkin "0..*" --> "1..*" SceneNode : joints
+    DataChunk --> "0..1" SceneSkin
+    ChunkSkinner ..> DataChunk : reads
+    ChunkSkinner ..> ScenePose : reads
+    DataChunk "1" --> "0..*" MorphTarget
+    ChunkMorpher ..> DataChunk : reads
+    ChunkMorpher ..> ScenePose : reads
+    Scene "1" --> "0..*" VertexAnimation
+    VertexAnimation "1" --> "1..2" VertexFrames
+    DataChunk "1" --> "0..1" VertexAnimationBinding
+    VertexAnimationBinding "0..*" --> "1" VertexAnimation
+    ChunkVertexAnimator ..> DataChunk : reads</div></div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_scene_and_nodes"><a class="anchor" href="#_scene_and_nodes"></a>Scene and nodes</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>A <code>Scene</code> is immutable and can be shared by several threads. It is held in the heap: its size grows with the number of
+nodes, joints of skins and morph weights, not with the number of vertices or faces, which are still read in chunks. The
+exception are the frames of <a href="#_vertex_animations">vertex animations</a>, which are held in the heap only up to a limit; a
+scene that has them must be closed.</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>Nodes are numbered from 0 to <code>getNodeCount() - 1</code>, and <strong>a parent always has a lower index than its children</strong>.
+<code>getNodes()</code> gives them all and <code>getRootNodes()</code> those without a parent.</p>
+</li>
+<li>
+<p>A <code>SceneNode</code> has an index, a name (which can be <code>null</code>), its parent (<code>null</code> for a root), its children and its local
+transform.</p>
+</li>
+<li>
+<p>The scene holds the nodes reached from the scene of the file that is read, in depth-first order. Indices are those of
+the <code>Scene</code>, not those of the file.</p>
+</li>
+<li>
+<p>A file without nodes gives a scene with one root node for each mesh, so every chunk has a node.</p>
+</li>
+<li>
+<p>The hierarchy is traversed without recursion, so its depth has no limit.</p>
+</li>
+<li>
+<p>A scene can also be built by code with <code>Scene.Builder</code>, adding each node after its parent
+(<code>addNode(name, parent, localTransform)</code>, with <code>Scene.NO_PARENT</code> for a root), its cameras and materials
+(<code>addCamera</code> and <code>addMaterial</code>, which return their index), the camera and visibility of its nodes (<code>setNodeCamera</code>, with
+<code>Scene.NO_CAMERA</code> to remove it, and <code>setNodeVisible</code>) and then its animations with <code>addAnimation</code>, which refuses a
+channel of a node, material or camera that has not been added, of a property of the other type of camera, or of an
+operation that the node does not have. Skins are
+added with <code>addSkin</code>, which returns their index and needs the nodes of their joints and skeleton root. The rest
+weights of the morph targets of a node are set with <code>setNodeMorphWeights</code>, before the animations that change them. None
+of these changes a scene that was already built.</p>
+</li>
+<li>
+<p>A node has a camera (<code>getCameraIndex()</code>, -1 if none, and <code>getCamera()</code>) and its own visibility in the rest pose
+(<code>isVisible()</code>, true by default, without its ancestors).</p>
+</li>
+<li>
+<p><code>getCameras()</code> and <code>getMaterials()</code> give unmodifiable lists in order of addition; for a file, in the order of the file.
+Cameras are elements of the scene because several nodes can share one.</p>
+</li>
+<li>
+<p>The materials are the instances that the chunks share. <code>getMaterialIndex(chunk.getMaterial())</code> compares by identity,
+takes constant time and gives -1 for <code>null</code> or a material that is not in the scene.</p>
+</li>
+<li>
+<p><code>Material</code> is mutable and a scene can be shared by threads, so the scene keeps a copy of the colours of each material
+when it is built: its <strong>rest colours</strong>. Nothing in the scene, the pose or the sampler ever writes to a <code>Material</code>.</p>
+</li>
+<li>
+<p><code>getAnimations()</code> gives the animations in order of addition; for a file, in the order of the file.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_local_transforms"><a class="anchor" href="#_local_transforms"></a>Local transforms</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>The local transform of a node, relative to its parent, is a <code>NodeTransform</code>, kept in the way the file defines it.
+<code>getType()</code> says which one it is:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 40%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Type</th>
+<th class="tableblock halign-left valign-top">Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>TRANSLATION_ROTATION_SCALE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>getTranslation()</code> (x, y, z), <code>getRotation()</code> (quaternion (a, b, c, d), <strong>scalar first</strong>, normalised) and <code>getScale()</code>
+(x, y, z). The matrix is <code>T * R * S</code>: the points are scaled first, then rotated and then translated.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MATRIX</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Only a matrix, given by <code>getMatrix</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OPERATIONS</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>getOperations()</code>, a list of <code>TransformOperation</code> (<code>TRANSLATION</code>, <code>AXIS_ROTATION</code>, <code>QUATERNION_ROTATION</code>, <code>SCALE</code> or
+<code>MATRIX</code>, <code>SKEW</code> or <code>LOOK_AT</code>, each with an optional name). The matrix is <code>op0 * op1 * &#8230;&#8203; * opN</code>, so <strong>the last operation is the first one that
+acts on the points</strong>, as in COLLADA and USD.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The translation, rotation and scale getters are <code>null</code> for the other types, and the list of operations is empty. Every
+type gives its local matrix with <code>getMatrix(double[], int)</code>. New values can be added to both <code>Type</code> enums, so give a
+<code>switch</code> on them a <code>default</code>.</p>
+</div>
+<div class="paragraph">
+<p>glTF only produces <code>TRANSLATION_ROTATION_SCALE</code> and <code>MATRIX</code>; it stores a quaternion with the scalar <strong>last</strong>, and the
+reader reorders it. COLLADA produces <code>OPERATIONS</code>. USD produces <code>MATRIX</code> for a transform that is not animated,
+<code>TRANSLATION_ROTATION_SCALE</code> for the joints and for an animated transform in the plain order translate, orient, scale, and
+<code>OPERATIONS</code> for other animated transforms.</p>
+</div>
+<div class="paragraph">
+<p>A <code>SKEW</code> has 7 values (the angle, the rotation axis and the translation axis), and a <code>LOOK_AT</code> 9 (the eye, the interest
+point and the up vector): it places an object at the eye, looking along its -Z axis towards the interest point. They are
+created with <code>TransformOperation.skew</code> and <code>lookAt</code>. Degenerate axes give the identity.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_chunks_and_their_node"><a class="anchor" href="#_chunks_and_their_node"></a>Chunks and their node</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>With animated reading enabled, a chunk of <code>GLTFReader</code> is different from the flattened one:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>its vertices, normals and bounding box are in the <strong>space of its mesh</strong>, and its indices keep the winding of the file;</p>
+</li>
+<li>
+<p><code>getNode()</code> (and <code>isNodeAvailable()</code>) gives its node;</p>
+</li>
+<li>
+<p><code>getTransform()</code> is the global matrix of that node <strong>in the rest pose</strong> (<code>null</code> for the identity). It means "not applied
+yet", as everywhere in the library, so writers and the simplifier still place the chunk correctly;</p>
+</li>
+<li>
+<p>a mesh used by several nodes gives a chunk for each of them, and a primitive divided because it has more than
+<code>getMaxVerticesInChunk()</code> vertices keeps the node in every piece.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p><code>COLLADAReader</code> gives its chunks in the same way, with the <code>bind_shape_matrix</code> of a controller applied to the vertices,
+and with the skins and morph targets of its controllers
+(<a href="format-collada.html#_animated_reading" class="xref page">animated reading of COLLADA</a>). <code>USDZReader</code> does so too, but with
+<code>skel:geomBindTransform</code> in the inverse bind matrices of the skin instead of applied to the vertices (<a href="format-usdz.html#_animated_reading" class="xref page">animated reading of USD</a>).</p>
+</div>
+<div class="paragraph">
+<p><code>applyTransform()</code> transforms the data and clears the node, because the vertices are no longer in the space of the node.
+It also removes the <a href="#_morph_targets">morph targets</a> and the skin of the chunk.</p>
+</div>
+<div class="admonitionblock warning">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-warning" title="Warning"></i>
+</td>
+<td class="content">
+<div class="paragraph">
+<p>A renderer uses the matrix of the pose <strong>instead of</strong> <code>getTransform()</code>. Never apply both, or the node is placed twice.
+A skinned chunk uses neither: its joint matrices replace them, see <a href="#_skinned_meshes">Skinned meshes</a>.</p>
+</div>
+</td>
+</tr>
+</table>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_skinned_meshes"><a class="anchor" href="#_skinned_meshes"></a>Skinned meshes</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>A skinned mesh is deformed by a skeleton: each of its vertices follows one or more <strong>joints</strong>, which are nodes of the scene,
+with a weight for each one. With animated reading enabled, <code>GLTFReader</code>, <code>COLLADAReader</code> and <code>USDZReader</code> read the skins of the file
+(<a href="format-gltf.html#_skins" class="xref page">skins of glTF</a>, <a href="format-collada.html#_skins_and_morph_targets" class="xref page">skins of COLLADA</a>,
+<a href="format-usdz.html#_usdskel" class="xref page">UsdSkel</a>). Animating the joint nodes, with a sampler or by hand, then deforms the mesh.</p>
+</div>
+<div class="sect2">
+<h3 id="_skins_and_joints"><a class="anchor" href="#_skins_and_joints"></a>Skins and joints</h3>
+<div class="paragraph">
+<p><code>Scene.getSkins()</code> gives the skins of the scene. A <code>SceneSkin</code> is immutable and has:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>a name, which can be <code>null</code>;</p>
+</li>
+<li>
+<p>its joints: <code>getJointCount()</code> of them, at most <code>SceneSkin.MAX_JOINTS</code> (65536). <code>getJoint(joint)</code> is the index of the
+node of a joint in the scene. The position of a joint <strong>inside the skin</strong>, not the index of its node, is what the joint
+indices of the vertices refer to;</p>
+</li>
+<li>
+<p>an <strong>inverse bind matrix</strong> for each joint (<code>getInverseBindMatrix</code>), which goes from the space of the mesh to the space of
+that joint in the bind pose, the pose in which the mesh was bound to the joints;</p>
+</li>
+<li>
+<p>a skeleton root (<code>getSkeletonRoot()</code>, or <code>SceneSkin.NO_SKELETON_ROOT</code>), which is only information and changes no matrix.</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_joints_and_weights_of_a_chunk"><a class="anchor" href="#_joints_and_weights_of_a_chunk"></a>Joints and weights of a chunk</h3>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 40%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top"><code>DataChunk</code></th>
+<th class="tableblock halign-left valign-top">Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>getSkin()</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The <code>SceneSkin</code> that deforms the chunk, or <code>null</code> for a rigid chunk.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>getJointIndicesData()</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>short[]</code> with <code>getInfluencesPerVertex()</code> values for each vertex. They are <strong>unsigned</strong>
+(<code>Short.toUnsignedInt</code>) and are positions in the joints of the skin or, with a palette, in the palette.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>getJointWeightsData()</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>float[]</code> with the weight of each of those joints. The weights of a vertex add up to 1.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>getInfluencesPerVertex()</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4 by default (<code>DataChunk.DEFAULT_INFLUENCES_PER_VERTEX</code>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>getJointPalette()</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>int[]</code> with the joints of the skin that the joint indices refer to, or <code>null</code> (<code>isJointPaletteAvailable()</code>), which is
+the case unless a limit of joints is set, see <a href="#_joint_palettes">Joint palettes</a>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>getJointCount()</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Number of matrices that a shader needs for the chunk: the length of the palette, else the number of joints of the skin,
+else 0.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The number of influences is chosen with the reader, before reading:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">animatable.setInfluencesPerVertex(4);   // the default; at least 1</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Every vertex has exactly that number. When the file has more for a vertex, those with the largest weights are kept; when
+it has fewer, the free places have joint 0 and weight 0. Weights are always divided by their sum, also when nothing is
+dropped. Negative weights and weights that are not finite count as 0, and a vertex without any positive weight gets weight
+1 for joint 0, so that it does not collapse to the origin.</p>
+</div>
+<div class="paragraph">
+<p>The vertices, normals and <strong>bounding box</strong> of a skinned chunk are those of its <strong>bind shape</strong>, in the space of the mesh. A
+deformed mesh can go far out of that box, so do not use it to cull a skinned chunk. A primitive divided because of
+<code>getMaxVerticesInChunk()</code> keeps the skin in every piece, and a vertex that two pieces share has the same joints of the
+skin and weights in both (with palettes its indices can differ), so no gap appears between them.</p>
+</div>
+<div class="paragraph">
+<p><code>applyTransform()</code> and <code>withTransformApplied()</code> remove the skin, the joint indices, the joint weights and the joint
+palette, because the vertices leave the space in which the skin works.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_joint_palettes"><a class="anchor" href="#_joint_palettes"></a>Joint palettes</h3>
+<div class="paragraph">
+<p>A shader receives the joint matrices as uniforms, and they are limited, so a large skeleton does not fit. The reader can
+limit the number of joints that each skinned chunk uses:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">animatable.setMaxJointsInChunk(30);   // before read(); throws LockedException while reading</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The default is <code>AnimatableReader.UNLIMITED_JOINTS</code>. Then <code>getJointPalette()</code> is <code>null</code>, the joint indices are positions in
+the joints of the skin, and chunks are the same as without palettes.</p>
+</div>
+<div class="paragraph">
+<p>With a limit, <strong>every</strong> skinned chunk has a <strong>palette</strong>, also when the whole skin would have fitted, so a renderer has a single
+path and uploads only the matrices that are used:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>the palette holds, in ascending order, the joints of the skin that have a weight over 0 in some vertex of the chunk, and
+is never longer than the limit;</p>
+</li>
+<li>
+<p>each of its values is a position in the joints of the skin (not a node of the scene), and each joint index of the chunk
+is a position in the palette;</p>
+</li>
+<li>
+<p>places with weight 0 have index 0, whichever joint the file had there;</p>
+</li>
+<li>
+<p>the weights and the order of the influences of each vertex do not change, so the skinned positions are exactly those of
+a reading without a limit;</p>
+</li>
+<li>
+<p>rigid chunks have no palette.</p>
+</li>
+</ul>
+</div>
+<div class="imageblock"><div class="mermaid content" style=" ">flowchart LR
+    I["Joint index of a vertex"] --> P["getJointPalette of its chunk"]
+    P --> J["Joint of the skin, SceneSkin.getJoint"]
+    J --> N["Node of the scene"]</div></div>
+<div class="paragraph">
+<p>A primitive that uses more joints than the limit is divided into several chunks, each with its own palette. This works
+together with the limit of vertices (<code>setMaxVerticesInChunk</code>): a chunk ends before the first triangle, line or point that
+would break either of them, and it holds whole primitives in the order of the file. Vertices shared by two chunks are
+repeated in both, with the same positions. So a limit of joints can give <strong>more chunks, more draw calls and more repeated
+vertices</strong>.</p>
+</div>
+<div class="paragraph">
+<p>The limit cannot be less than <code>3 * getInfluencesPerVertex()</code>, the joints that one triangle can use (12 with the default 4
+influences), whatever the primitives of the file. A lower value is an <code>IllegalArgumentException</code>, and so is a call to
+<code>setInfluencesPerVertex</code> that would leave the current limit under that minimum: to use more influences, raise the limit
+first. <code>UNLIMITED_JOINTS</code> removes the limit and is always valid.</p>
+</div>
+<div class="admonitionblock warning">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-warning" title="Warning"></i>
+</td>
+<td class="content">
+<div class="paragraph">
+<p>The limit of joints does <strong>not</strong> bound memory by itself. <code>GLTFReader</code> has no limit of vertices by default, so also call
+<code>setMaxVerticesInChunk</code> (for example with 65535) to keep the heap bounded with large files.</p>
+</div>
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>A primitive that respects the limit of vertices is read in the heap and given its palette there. One that uses more joints
+than the limit is copied to a temporary file and divided from it, so it is read twice.</p>
+</div>
+<div class="sect3">
+<h4 id="_choosing_the_limit"><a class="anchor" href="#_choosing_the_limit"></a>Choosing the limit</h4>
+<div class="paragraph">
+<p>The uniforms of a vertex shader are counted in vectors. OpenGL ES 2.0 only guarantees 128 of them
+(<code>GL_MAX_VERTEX_UNIFORM_VECTORS</code>) and OpenGL ES 3.0 only 256, and devices can offer more. A <code>mat4</code> takes 4 vectors. An
+affine matrix, such as the joint matrices of glTF files, can be sent as its 3 rows, 3 vectors, and be rebuilt in the
+shader: row <code>r</code> of joint <code>j</code> is made of the values <code>16 * j + r</code>, <code>16 * j + 4 + r</code>, <code>16 * j + 8 + r</code> and <code>16 * j + 12 + r</code>
+of the matrices.</p>
+</div>
+<div class="paragraph">
+<p>Subtract the vectors of the other uniforms of the shader (the view and projection matrices alone take 8) and divide what
+is left by 4 or 3:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 50%;">
+<col style="width: 25%;">
+<col style="width: 25%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Vertex uniform vectors, with 8 used by other uniforms</th>
+<th class="tableblock halign-left valign-top">Joints with <code>mat4</code></th>
+<th class="tableblock halign-left valign-top">Joints with 3 rows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">128 (minimum of OpenGL ES 2.0)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">30</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">40</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">256 (minimum of OpenGL ES 3.0)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">62</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">82</p></td>
+</tr>
+</tbody>
+</table>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">// GL_MAX_VERTEX_UNIFORM_VECTORS of the device, obtained with glGetIntegerv
+final var otherUniformVectors = 8;   // view and projection
+animatable.setMaxJointsInChunk((maxVertexUniformVectors - otherUniformVectors) / 4);</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>A shader compiler can use some vectors of its own, so leave a margin if a shader at the limit fails to link. The size of
+the uniform array of the shader must be at least the limit.</p>
+</div>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_joint_matrices"><a class="anchor" href="#_joint_matrices"></a>Joint matrices</h3>
+<div class="paragraph">
+<p><code>ScenePose.getJointMatrices(skin, result, offset)</code> writes a 4x4 matrix for each joint of a skin of the scene, one after
+another in the order of the joints (<code>16 * skin.getJointCount()</code> values), each one the global matrix of the joint node in the
+pose multiplied by its inverse bind matrix:</p>
+</div>
+<div class="paragraph">
+<p><code>global(joint) * inverseBind(joint)</code></p>
+</div>
+<div class="paragraph">
+<p>A joint matrix goes from the space of the mesh to the space of the scene. It therefore <strong>replaces</strong> the matrix of the node
+of the chunk: a renderer uses the <strong>identity as model matrix</strong> for a skinned chunk. glTF says that the transform of the node
+of a skinned mesh is ignored. The node still decides the visibility of the chunk (<code>isGlobalVisible</code>).</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_in_a_vertex_shader"><a class="anchor" href="#_in_a_vertex_shader"></a>In a vertex shader</h3>
+<div class="paragraph">
+<p>Upload the two arrays of a chunk as they are, next to its positions and normals:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 16.6666%;">
+<col style="width: 33.3333%;">
+<col style="width: 50.0001%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Attribute</th>
+<th class="tableblock halign-left valign-top">Array</th>
+<th class="tableblock halign-left valign-top">OpenGL ES 3.0</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>joints</code> (<code>uvec4</code>)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>getJointIndicesData()</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>glVertexAttribIPointer(location, 4, GL_UNSIGNED_SHORT, 0, 0)</code>: the <code>I</code> variant, so they are read as integers.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>weights</code> (<code>vec4</code>)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>getJointWeightsData()</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>glVertexAttribPointer(location, 4, GL_FLOAT, false, 0, 0)</code></p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The joint matrices go in a uniform array. For each frame and chunk, fill them with
+<code>pose.getChunkJointMatrices(chunk, matrices, 0)</code>, which writes <code>chunk.getJointCount()</code> matrices in the order of the
+palette of the chunk (or of the joints of the skin when it has none), and set them with
+<code>glUniformMatrix4fv(location, chunk.getJointCount(), false, matrices, 0)</code>. This shader expects the default 4 influences,
+and its 30 joints need a chunk limit of 30 (with the view and projection matrices it uses 128 uniform vectors):</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-glsl hljs" data-lang="glsl">#version 300 es
+
+const int MAX_JOINTS = 30;
+
+layout(location = 0) in vec3 position;
+layout(location = 1) in vec3 normal;
+layout(location = 2) in uvec4 joints;
+layout(location = 3) in vec4 weights;
+
+uniform mat4 jointMatrices[MAX_JOINTS];
+uniform mat4 view;
+uniform mat4 projection;
+
+out vec3 worldNormal;
+
+void main() {
+    mat4 blended = weights.x * jointMatrices[joints.x]
+            + weights.y * jointMatrices[joints.y]
+            + weights.z * jointMatrices[joints.z]
+            + weights.w * jointMatrices[joints.w];
+
+    // inverse transpose, which is right for any scale of the joints
+    worldNormal = normalize(transpose(inverse(mat3(blended))) * normal);
+
+    // there is no model matrix: the joint matrices already give positions in the scene
+    gl_Position = projection * view * blended * vec4(position, 1.0);
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>A matrix that cannot be inverted (for example with a scale of 0) has an undefined inverse in GLSL. With another number of
+influences the shader needs other attributes: an attribute with fewer than 4 components is filled with <code>(0, 0, 0, 1)</code>,
+which would add a false weight of 1.</p>
+</div>
+<div class="admonitionblock important">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-important" title="Important"></i>
+</td>
+<td class="content">
+<div class="paragraph">
+<p>Uniforms are limited. Without a limit of joints, a skeleton with more joints than <code>MAX_JOINTS</code> does not fit: set the limit
+of <a href="#_joint_palettes">Joint palettes</a>, use a texture or a buffer for the matrices, or skin on the CPU.</p>
+</div>
+</td>
+</tr>
+</table>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_on_the_cpu"><a class="anchor" href="#_on_the_cpu"></a>On the CPU</h3>
+<div class="paragraph">
+<p><code>ChunkSkinner</code> applies linear blend skinning to the positions and, optionally, the normals of a chunk, as the shader above
+does. Use it when there is no shader, for picking or bounding volumes, or for a skeleton that does not fit in the uniforms:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var skinner = new ChunkSkinner();                          // one for each thread
+final var positions = new float[chunk.getVerticesCoordinatesData().length];
+final var normals = new float[positions.length];                 // or null, not to compute them
+
+// for each frame, after sampling the animation into the pose
+skinner.skin(chunk, pose, positions, 0, normals, 0);</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The results are in the space of the scene, so the node matrix must not be applied to them. A chunk with
+<a href="#_morph_targets">morph targets</a> is first morphed with the weights of its node in the pose, so do not morph it again. Normals are transformed by the
+inverse transpose of the blended matrix and normalised; if that matrix has none, the normal of the chunk is copied. The
+chunk is not changed. The only memory that <code>skin</code> allocates, except to report an error, is kept in arrays that only grow:
+that of the joint matrices, when a chunk has more joints (<code>getJointCount()</code>) than any before, and those of the morph
+weights, when a chunk has more targets than any before. It works the same with and without a palette.
+Instances are not thread safe. It throws <code>IllegalArgumentException</code>,
+before writing anything, for a chunk without positions, joints, weights or skin, normals asked for a chunk without them, a
+skin of another scene, a joint index that is not in the chunk, a palette value that is not a joint of the skin, a morphed
+chunk whose node is missing, is not of the scene or has another number of weights, or an array that is too short.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_memory_and_speed_of_skinned_meshes"><a class="anchor" href="#_memory_and_speed_of_skinned_meshes"></a>Memory and speed of skinned meshes</h3>
+<div class="paragraph">
+<p>Measured with JDK 21 on an Apple M5 (10 cores, 32 GB) reading generated <code>.glb</code> grids with normals, 4 influences and 64
+joints, each reading in its own JVM with <code>-Xmx200m</code> and <code>setMaxVerticesInChunk(65535)</code>, warm file cache, median of 3 runs.
+The time includes opening the file and iterating all the chunks:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 37.5%;">
+<col style="width: 12.5%;">
+<col style="width: 25%;">
+<col style="width: 25%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">File</th>
+<th class="tableblock halign-left valign-top">Static reading (s)</th>
+<th class="tableblock halign-left valign-top">Animated reading (s), skinned</th>
+<th class="tableblock halign-left valign-top">Peak heap, skinned</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4.2M vertices, 8.4M triangles, 302 MB, faces in order</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.48</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.84</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">102 MB</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The same, faces in random order</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">7.2</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">15.5</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">137 to 140 MB</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">30M vertices, 60M triangles, 2.18 GB, faces in order</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3.4</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">6.5</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">104 MB</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The heap stays bounded, and an animated reading of a skinned mesh took about 1.6 to 2 times the time that the previous
+version, which ignored the skin, took for the same file (0.51, 8.9 and 3.3 s). The maximum resident memory, which includes
+the pages of the mapped file, was higher too (462, 521 and 2258 MB). The 2.18 GB file was not measured in random order.
+Faces in random order also repeat vertices between chunks, in skinned and rigid meshes alike (for a mesh of 90 000
+vertices, 90 301 vertices in 2 chunks in order and 334 995 in 6 chunks in random order).</p>
+</div>
+<div class="paragraph">
+<p><code>ChunkSkinner</code> took about 3.8 ms for positions and normals, and 1.8 ms for positions only, for one chunk of 65 535 vertices
+with 4 influences and a skin of 64 joints, in one thread.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_memory_and_speed_of_joint_palettes"><a class="anchor" href="#_memory_and_speed_of_joint_palettes"></a>Memory and speed of joint palettes</h3>
+<div class="paragraph">
+<p>Measured with JDK 21 and <code>-Xmx200m</code> on generated <code>.glb</code> grids of 4 000 000 vertices and 7 996 002 triangles (about 8
+million, 272 MB) with normals, <code>uint32</code> indices, 4 influences per vertex and 100 joints on a lattice over the surface,
+<code>setMaxVerticesInChunk(65535)</code>, time of <code>read()</code> and of iterating all the chunks. In the 10 x 10 lattice a full row of faces
+uses 20 joints and in the 20 x 5 one 40:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 30%;">
+<col style="width: 20%;">
+<col style="width: 10%;">
+<col style="width: 20%;">
+<col style="width: 20%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Faces, lattice and reading</th>
+<th class="tableblock halign-left valign-top">Time (s)</th>
+<th class="tableblock halign-left valign-top">Chunks</th>
+<th class="tableblock halign-left valign-top">Triangles per chunk (average / minimum)</th>
+<th class="tableblock halign-left valign-top">Peak heap (MB)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">In order, 10 x 10, no limit</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.85</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">63</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">126857 / 117601</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">98</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">In order, 10 x 10, limit 30</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.99</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">63</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">126857 / 117601</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">98</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">In order, 20 x 5, no limit</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.84</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">63</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">126857 / 117601</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">98</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">In order, 20 x 5, limit 30</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.35</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3002</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2662 / 1054</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">121</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Random order, 10 x 10, no limit</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">13.4 to 13.9</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">364</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">21956 / 7649</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">141</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Random order, 10 x 10, limit 30</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">113</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">923335</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">8.7 / 5</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">128</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Random order, 20 x 5, no limit</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">11.6 to 14.5</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">364</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">21956 / 7649</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">142</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Random order, 20 x 5, limit 30</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">117 to 130</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">920789</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">8.7 / 6</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">128</p></td>
+</tr>
+</tbody>
+</table>
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Without a limit</strong> there is no measurable change compared with the version before palettes.</p>
+</li>
+<li>
+<p><strong>Faces in order</strong> (spatially coherent) make the limit cheap, but they can still give narrow chunks when a row of faces
+uses more joints than the limit: with the 20 x 5 lattice each chunk is at most one row of quads, and the chunks hold
+8 000 004 vertices instead of 4 124 000.</p>
+</li>
+<li>
+<p><strong>Faces in random order</strong> give about 920 000 chunks of under 10 triangles each, so as many draw calls, and the reading
+takes 113 to 130 s instead of 12 to 14 s. Reorder such a mesh (so that neighbouring faces are together) before using a
+limit of joints.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>A file of 32 490 000 vertices and 64 957 202 triangles (2.2 GB, lattice 20 x 5, faces in order) took about 6 s without a
+limit of joints (543 chunks, 98 MB of heap) and 15.5 to 16.3 s with a limit of 30 (8552 chunks of 7596 triangles on
+average, 126 MB of heap). It was not measured in random order.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_morph_targets"><a class="anchor" href="#_morph_targets"></a>Morph targets</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>A morph target (also called blend shape or shape key) is another shape of a mesh, stored as the difference (<strong>delta</strong>)
+between that shape and the base one. Each target has a weight, and animating the weights deforms the mesh, for example
+to move a face. With animated reading enabled, <code>GLTFReader</code>, <code>COLLADAReader</code> and <code>USDZReader</code> read the targets of the file
+(<a href="format-gltf.html#_morph_targets" class="xref page">morph targets of glTF</a>,
+<a href="format-collada.html#_skins_and_morph_targets" class="xref page">morph targets of COLLADA</a>, which change positions but not normals,
+<a href="format-usdz.html#_usdskel" class="xref page">blend shapes of UsdSkel</a>). With
+animated reading disabled they are ignored, weights included, and chunks have the base shape.</p>
+</div>
+<div class="paragraph">
+<p>The formulas are:</p>
+</div>
+<div class="paragraph">
+<p><code>position = base + sum(weight[i] * delta[i])</code></p>
+</div>
+<div class="paragraph">
+<p>and the same for normals, which are normalised afterwards. Morphing is applied <strong>before</strong> skinning.</p>
+</div>
+<div class="sect2">
+<h3 id="_targets_of_a_chunk"><a class="anchor" href="#_targets_of_a_chunk"></a>Targets of a chunk</h3>
+<div class="paragraph">
+<p><code>DataChunk.getMorphTargets()</code> gives an unmodifiable list of <code>MorphTarget</code>, empty by default
+(<code>areMorphTargetsAvailable()</code>). The position <code>i</code> in the list is that of the weight <code>i</code> of the node. Each target has:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 40%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top"><code>MorphTarget</code></th>
+<th class="tableblock halign-left valign-top">Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>getName()</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Name of the target, or <code>null</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>getDefaultWeight()</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Weight of the target in the rest pose of the node of the chunk, finite.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>getPositionDeltas()</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>float[]</code>, x, y, z for each vertex of the chunk, or <code>null</code> if the target does not move positions.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>getNormalDeltas()</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>float[]</code>, x, y, z for each vertex, or <code>null</code> if it does not change normals.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The arrays are kept by reference, as in <code>DataChunk</code>, so they can be uploaded as they are. The vertices, normals and
+<strong>bounding box</strong> of a chunk are those of the <strong>base shape</strong>, so a morphed shape can go out of the box. A primitive divided
+because of <code>getMaxVerticesInChunk()</code> or of a limit of joints keeps its targets in every piece, and a vertex that two
+pieces share has the same deltas in both. <code>applyTransform()</code> and <code>withTransformApplied()</code> remove the targets, because the
+deltas are in the space of the mesh. <code>setMorphTargets</code> replaces them by code.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_weights_of_a_node"><a class="anchor" href="#_weights_of_a_node"></a>Weights of a node</h3>
+<div class="paragraph">
+<p>Weights belong to the <strong>node</strong>, not to the mesh: two nodes that place the same mesh can have different weights, and each
+one gives its own chunks. <code>SceneNode.getMorphTargetCount()</code> is the number of targets of a node (0 if it has none) and
+<code>SceneNode.getMorphWeights()</code> a copy of its rest weights. A <code>ScenePose</code> holds the current ones:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><code>getMorphTargetCount(node)</code>;</p>
+</li>
+<li>
+<p><code>setMorphWeights(node, weights, offset)</code> sets one finite value for each target. They are not clamped, and they can be
+negative or over 1;</p>
+</li>
+<li>
+<p><code>getMorphWeights(node, result, offset)</code> writes them as finite <code>float</code> values, ready for <code>glUniform1fv</code>;</p>
+</li>
+<li>
+<p><code>reset()</code> restores the rest weights and <code>blend</code> interpolates them linearly. Changing them does not invalidate the
+matrices.</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_animating_weights"><a class="anchor" href="#_animating_weights"></a>Animating weights</h3>
+<div class="paragraph">
+<p>A channel with <code>Property.MORPH_WEIGHTS</code> animates all the weights of a node at once, or some consecutive ones. A channel of
+all of them has <code>AnimationTarget.of(Property.MORPH_WEIGHTS, node)</code> as target. The number of values of each keyframe
+is then the number of targets, so it depends on the channel: <code>AnimationChannel.getComponentCount()</code> gives it, while
+<code>Property.getComponentCount()</code> returns 0 for this property. It must be the number of values divided by the number of
+keyframes, exactly and at least 1, and it must be the number of targets of the node (<code>Scene.Builder.addAnimation</code> and the
+<code>AnimationSampler</code> constructor throw <code>IllegalArgumentException</code> otherwise). Every interpolation is accepted.
+<code>AnimationSampler.sample</code> writes the weights into the pose, without touching the transform of the node.</p>
+</div>
+<div class="paragraph">
+<p>A channel of some weights has <code>AnimationTarget.ofMorphWeights(node, firstWeight, weightCount)</code> as target. Each keyframe then
+has <code>weightCount</code> values, and the range must fit in the targets of the node. Channels of different weights can have their
+own keyframe times, as the weights of <a href="format-collada.html#_animation_targets" class="xref page">COLLADA</a> do. Two channels of an animation
+cannot animate overlapping ranges, and a channel of all the weights overlaps any other. A weight without a channel keeps the
+value that it has in the pose, the rest value in a new or reset pose.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">// the second and third weights of node 3, from 0 to 1 in two seconds
+final var channel = AnimationChannel.linear(AnimationTarget.ofMorphWeights(3, 1, 2),
+        new double[]{0.0, 2.0}, new double[]{0.0, 0.0, 1.0, 1.0});</code></pre>
+</div>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var sampler = new AnimationSampler(scene, scene.getAnimations().get(0));
+final var pose = new ScenePose(scene);
+final var weights = new float[2];   // the number of targets of the node
+
+// for each frame
+sampler.sample(PlaybackMode.LOOP.toAnimationTime(elapsedSeconds, sampler.getAnimation().getDuration()), pose);
+pose.getMorphWeights(chunk.getNode().getIndex(), weights, 0);</code></pre>
+</div>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_morphing_in_a_vertex_shader"><a class="anchor" href="#_morphing_in_a_vertex_shader"></a>Morphing in a vertex shader</h3>
+<div class="imageblock"><div class="mermaid content" style=" ">flowchart LR
+    B["Base positions and normals of the chunk"] --> M["Add the deltas of the targets times their weights"]
+    W["ScenePose.getMorphWeights of the node"] --> M
+    M --> Q{"Skinned chunk?"}
+    Q -->|Yes| J["Joint matrices"]
+    Q -->|No| N["Matrix of the node"]</div></div>
+<div class="paragraph">
+<p>Upload the deltas of each target as vertex attributes and the weights as uniforms. This shader morphs a rigid chunk with
+2 targets that move positions and normals:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-glsl hljs" data-lang="glsl">#version 300 es
+
+layout(location = 0) in vec3 position;
+layout(location = 1) in vec3 normal;
+layout(location = 2) in vec3 positionDelta0;
+layout(location = 3) in vec3 normalDelta0;
+layout(location = 4) in vec3 positionDelta1;
+layout(location = 5) in vec3 normalDelta1;
+
+uniform float morphWeights[2];
+uniform mat4 model;
+uniform mat3 normalMatrix;
+uniform mat4 view;
+uniform mat4 projection;
+
+out vec3 worldNormal;
+
+void main() {
+    vec3 morphedPosition = position + morphWeights[0] * positionDelta0 + morphWeights[1] * positionDelta1;
+    vec3 morphedNormal = normalize(normal + morphWeights[0] * normalDelta0 + morphWeights[1] * normalDelta1);
+
+    worldNormal = normalize(normalMatrix * morphedNormal);
+    gl_Position = projection * view * model * vec4(morphedPosition, 1.0);
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>For a skinned chunk, do the same with <code>morphedPosition</code> and <code>morphedNormal</code> and then apply the blended joint matrix of
+<a href="#_in_a_vertex_shader">In a vertex shader</a> instead of <code>model</code>. When a target has a <code>null</code> array of deltas, leave its attribute disabled:
+unless the application has changed its current value, it is read as (0, 0, 0).</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_how_many_targets_a_shader_can_apply"><a class="anchor" href="#_how_many_targets_a_shader_can_apply"></a>How many targets a shader can apply</h3>
+<div class="paragraph">
+<p>Vertex attributes are limited. OpenGL ES 2.0 only guarantees 8 (<code>GL_MAX_VERTEX_ATTRIBS</code>) and OpenGL ES 3.0 only 16, and
+devices can offer more. A target takes 2 attributes (position and normal deltas), or 1 with positions only. With a
+position and a normal for each vertex, plus joints and weights for a skinned chunk:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 42.8571%;">
+<col style="width: 14.2857%;">
+<col style="width: 14.2857%;">
+<col style="width: 14.2857%;">
+<col style="width: 14.2858%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Guaranteed attributes</th>
+<th class="tableblock halign-left valign-top">Rigid, positions and normals</th>
+<th class="tableblock halign-left valign-top">Rigid, positions only</th>
+<th class="tableblock halign-left valign-top">Skinned, positions and normals</th>
+<th class="tableblock halign-left valign-top">Skinned, positions only</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">8 (OpenGL ES 2.0)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">6</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">16 (OpenGL ES 3.0)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">7</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">14</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">6</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">12</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Each other attribute of the shader (texture coordinates, colours&#8230;&#8203;) leaves one less, and the array of weights also uses
+uniforms, which the joint matrices need too. When a chunk has more targets than the shader takes:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>upload for each frame only the targets with the largest weights (the result is exact only while no other target has a
+weight other than 0);</p>
+</li>
+<li>
+<p>with OpenGL ES 3.0, put the deltas in a texture or a buffer and fetch them with <code>gl_VertexID</code>;</p>
+</li>
+<li>
+<p>morph on the CPU, and upload the positions and normals.</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_morphing_on_the_cpu"><a class="anchor" href="#_morphing_on_the_cpu"></a>Morphing on the CPU</h3>
+<div class="paragraph">
+<p><code>ChunkMorpher</code> applies the targets to the positions and, optionally, the normals of a chunk:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var morpher = new ChunkMorpher();                          // one for each thread
+final var positions = new float[chunk.getVerticesCoordinatesData().length];
+final var normals = new float[positions.length];                 // or null, not to compute them
+
+morpher.morph(chunk, pose, positions, 0, normals, 0);            // with the weights of the node in the pose
+morpher.morph(chunk, new float[] {0.5f, 0.0f}, positions, 0, normals, 0);   // or with weights of your own</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The results are in the space of the <strong>mesh</strong>, so the matrix of the node still applies to them. Targets with a weight of 0 are
+skipped. Normals are normalised, except those of length 0, and are copied as they are when no active target changes them.
+A chunk without targets gives a copy of its data and needs no node. The only memory that <code>morph</code> allocates, except to
+report an error, is kept in arrays that only grow. Instances are not thread safe. It throws <code>IllegalArgumentException</code>,
+before writing anything, for a chunk without positions, a number of weights other than that of the targets, a node that is
+missing, is not of the scene or has another number of weights, or an array that is too short.</p>
+</div>
+<div class="paragraph">
+<p>For a skinned chunk use <code>ChunkSkinner</code> alone: it morphs and then skins.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_memory_and_speed_of_morph_targets"><a class="anchor" href="#_memory_and_speed_of_morph_targets"></a>Memory and speed of morph targets</h3>
+<div class="paragraph">
+<p>The deltas are held in the heap with their chunk: each chunk adds 12 bytes per vertex and target (positions only or
+normals only), or 24 bytes (both). So a chunk of 65535 vertices with 2 targets of both takes about 3 MB more. Set
+<code>setMaxVerticesInChunk</code> to bound memory: without it, a whole primitive and all its deltas are in one chunk. A primitive
+over the limit is copied to a temporary file, deltas included, and divided from it.</p>
+</div>
+<div class="paragraph">
+<p>Measured with JDK 21 and <code>-Xmx200m</code>, chunks of 65535 vertices and a warm file cache, on a generated <code>.glb</code> of 2.21 GB: a
+grid of 4800 x 4800 vertices with normals, 46060802 triangles, 2 targets with position and normal deltas (half of the file)
+and a channel of weights. The previous version is the one without morph targets, which ignored them.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 37.5%;">
+<col style="width: 25%;">
+<col style="width: 12.5%;">
+<col style="width: 25%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Reading</th>
+<th class="tableblock halign-left valign-top">Time (s)</th>
+<th class="tableblock halign-left valign-top">Peak heap</th>
+<th class="tableblock halign-left valign-top">Chunks / vertices</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Static, faces in order, previous version and now</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.0 to 2.1</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">96 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">380 / 24859200</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Static, faces in random order, previous version</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">112.8</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">112 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2107 / 138018736</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Static, faces in random order, now</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">113.3</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">111 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2107 / 138018736</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Animated, faces in order, previous version (targets ignored)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">not recorded</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">380 / 24859200</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Animated, faces in order, with targets</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3.7</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">99 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">380 / 24859200</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Animated, faces in random order, previous version (targets ignored)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">114.2</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">not recorded</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2107 / 138018736</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Animated, faces in random order, with targets</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">323.9</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">200 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2107 / 138018736</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>A static reading does not change. Reading the targets costs most with faces in random order, where it took about 2.8 times
+longer; that reading also completes with <code>-Xmx128m</code> (peak heap 123 MB). Each row of the random order and of the animated
+reading is a single run, and the static reading in order is 3 runs. The speed of morphing on the CPU, the writing of files
+and the disk used by temporary files were not measured, nor other numbers of targets.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_vertex_animations"><a class="anchor" href="#_vertex_animations"></a>Vertex animations</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>A vertex animation gives the position of every point of a mesh, and optionally its normal, at each of a list of frames. It
+is what a cloth or fluid simulation or a cached deformation produces, which neither bones nor morph targets describe.
+<code>USDZReader</code> reads them from the time samples of <code>points</code> and <code>normals</code> of USD
+(<a href="format-usdz.html#_vertex_animations" class="xref page">what is read</a>), and it is the only reader that does. With animated reading
+disabled they are ignored, and chunks have the default values, or those of the earliest sample.</p>
+</div>
+<div class="sect2">
+<h3 id="_types_2"><a class="anchor" href="#_types_2"></a>Types</h3>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 40%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Type</th>
+<th class="tableblock halign-left valign-top">Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>VertexAnimation</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A name, the times in seconds of the frames of positions and those of normals (either can be missing, not both) and
+<code>isInMemory()</code>, true only if all its frames are held in the heap. <code>Scene.getVertexAnimations()</code> gives those of a scene.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>VertexAnimationBinding</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DataChunk.getVertexAnimation()</code> (<code>isVertexAnimationAvailable()</code>): the animation of the chunk, the point of the mesh of
+each of its vertices (<code>getPositionElements()</code>) and, if normals are animated, the normal of each one
+(<code>getNormalElements()</code>).</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>VertexFrames</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Where the values of the frames come from. Applications that build scenes by code implement it to provide their own.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ChunkVertexAnimator</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Computes the positions and normals of a chunk at a time, on the CPU.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Frames are kept <strong>once for each mesh</strong>, in the order of its points, and each chunk only has the numbers of its points. So
+frames are not repeated by the vertices that a mesh repeats, and the pieces of a mesh divided into several chunks have no
+gaps at any time.</p>
+</div>
+<div class="paragraph">
+<p>The chunk has the positions of the default value of <code>points</code>, or of the earliest sample, and their bounding box. A
+deformed mesh can go out of that box, so do not use it to cull an animated chunk. Positions and normals computed at a time
+are in the <strong>space of the mesh</strong>, so the matrix of the node still applies to them.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_the_loop_of_a_renderer"><a class="anchor" href="#_the_loop_of_a_renderer"></a>The loop of a renderer</h3>
+<div class="paragraph">
+<p>Create one dynamic buffer (<code>GL_DYNAMIC_DRAW</code>) for the positions, and another for the normals, of each animated chunk.
+For each frame, compute them and upload them with <code>glBufferSubData</code>:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">reader.setAnimationEnabled(true);
+final var iterator = reader.read();
+try (final var scene = reader.getScene()) {                 // closes the vertex animations when playing ends
+    final var chunks = new ArrayList&lt;DataChunk&gt;();
+    while (iterator.hasNext()) {
+        chunks.add(iterator.next());
+    }
+    final var animator = new ChunkVertexAnimator();          // one for each thread
+    animator.setInterpolation(AnimationChannel.Interpolation.LINEAR);   // the default, or STEP
+    final var duration = scene.getAnimations().get(0).getDuration();
+    var positions = new float[0];
+    var normals = new float[0];
+
+    while (playing()) {
+        final var time = PlaybackMode.LOOP.toAnimationTime(elapsedSeconds(), duration);
+        for (final var chunk : chunks) {
+            if (!chunk.isVertexAnimationAvailable()) {
+                continue;                                    // upload its data only once
+            }
+            final var length = chunk.getVerticesCoordinatesData().length;
+            if (positions.length &lt; length) {
+                positions = new float[length];
+                normals = new float[length];
+            }
+            final var hasNormals = chunk.getNormalsData() != null;
+            animator.animate(chunk, time, positions, 0, hasNormals ? normals : null, 0);
+            upload(chunk, positions, hasNormals ? normals : null);
+        }
+        draw();                                              // with the matrix of the node of each chunk
+    }
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Here <code>playing</code>, <code>elapsedSeconds</code>, <code>upload</code> and <code>draw</code> are of the application.</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>Times before the first frame give the first one, and after the last one the last one.</p>
+</li>
+<li>
+<p><code>LINEAR</code>, the default as in USD, interpolates two frames, and normalises interpolated normals. <code>STEP</code> holds the earlier
+frame. The choice is made when evaluating because in USD it is a setting of the stage, not of the file.</p>
+</li>
+<li>
+<p>Normals are not computed: if only the points are animated, the normals of the chunk are copied as they are.</p>
+</li>
+<li>
+<p>A chunk without a vertex animation gives a copy of its data.</p>
+</li>
+<li>
+<p><code>animate</code> checks its arguments before writing anything, and its only allocation is a buffer that grows. Reading the
+frames allocates nothing, in memory or from disk, once the pages of the cache and the memory map exist. An interrupted thread can still
+play from disk, and stays interrupted.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p><strong>A skinning shader cannot do this.</strong> A skinned or morphed mesh is a small set of base data and a few numbers that change in
+each frame. A vertex animation has a new position for every point in every frame, which is as much data as the mesh for
+each frame, possibly more than the GPU or the heap can hold. So the positions are computed on the CPU and uploaded.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_memory_limit_and_cache"><a class="anchor" href="#_memory_limit_and_cache"></a>Memory limit and cache</h3>
+<div class="paragraph">
+<p>Frames are held in the heap while they fit in a limit, and are otherwise read from a temporary file through a cache. Both
+give <strong>exactly the same results</strong>.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">reader.setMaxVertexAnimationMemory(512L * 1024 * 1024);   // 0 to always read from disk
+reader.setVertexAnimationCacheSize(128L * 1024 * 1024);   // at least USDZReader.MIN_VERTEX_ANIMATION_CACHE_SIZE</code></pre>
+</div>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>Each point, and each normal, takes 12 bytes in each frame. An animation of 1 million points with normals and 30 frames
+takes 720 MB.</p>
+</li>
+<li>
+<p>The limit is for <strong>all the vertex animations of a scene</strong>, by default a quarter of <code>Runtime.maxMemory()</code>. Animations are
+held in the order of the file while they fit in what is left of it. <code>VertexAnimation.isInMemory()</code> says which ones are.</p>
+</li>
+<li>
+<p>The cache is shared by the animations on disk, by default a sixteenth of <code>Runtime.maxMemory()</code> and at least one page of
+65532 bytes. It is not part of the limit, and its memory is only taken as it is used.</p>
+</li>
+<li>
+<p>The cache has pages of the file, not whole frames, so it works when a frame is larger than the cache. When it can hold
+more frames than the two being interpolated, a miss also loads the same page of the next ones (after the last one, the
+first one, for loops).</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p><strong>Faces in random order.</strong> The points of each chunk are then spread over the whole frame, so a chunk uses very little of each
+page. Loading whole pages for that would make the time of a frame grow with the square of the size of the mesh. So, when the
+cache does not hold two frames, the elements of a page that is not in it are read from a <strong>memory map</strong> of the temporary file
+if the chunk uses less than 1/8 of what the frame has in that page:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>The map is not in the heap and is not part of the size of the cache, which is still the largest heap that pages take. The
+operating system keeps the parts in use in its file cache, and releases them when it needs the memory. If the file does
+not fit in the free memory of the system, those reads go to the disk and are much slower.</p>
+</li>
+<li>
+<p>It is created when it is first needed. A cache that holds two frames, or frames of at most one page, never map the file,
+and with neighbouring faces together pages are normally loaded into the cache.</p>
+</li>
+<li>
+<p><strong>Windows</strong> cannot delete a file while it is mapped, and Java 21 cannot unmap it explicitly, so there the file is never
+mapped. There, and if mapping fails, pages are loaded instead: the results are the same, but with faces in random order
+the time of a frame grows with the square of the mesh, unless the cache holds two frames.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p><strong>Choose the cache</strong> by speed and heap. On Linux and macOS, with any size the time of a frame grows about linearly with
+the mesh, apart from the effects of the CPU caches (see the <a href="#_memory_and_speed_of_vertex_animations">measures</a>).
+Holding the two frames in use of all the animations on disk takes <code>2 * 12 * (points + normals)</code> bytes, 48 MB for 1
+million points with normals. It is a little faster with faces in order, and was not faster with faces in random order,
+so a small cache is a good choice for them. On Windows use a cache that holds two frames for faces in random order.</p>
+</div>
+<div class="paragraph">
+<p>An I/O error while reading frames from disk is an <code>UncheckedIOException</code>, so a renderer that plays from memory needs no
+<code>catch</code>.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_closing_the_scene"><a class="anchor" href="#_closing_the_scene"></a>Closing the scene</h3>
+<div class="paragraph">
+<p>A scene with vertex animations must be closed: <code>Scene</code> is <code>AutoCloseable</code>.</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><code>close()</code> ends the use of its vertex animations, <strong>in memory or not</strong>, so that an application behaves the same in both
+cases: evaluating them afterwards is an <code>IllegalStateException</code>. It deletes the temporary file. The rest of the scene
+still works, and closing twice does nothing.</p>
+</li>
+<li>
+<p>A reader never closes a scene that it has returned: not in <code>close()</code>, in the next <code>read()</code> or in
+<code>setAnimationEnabled(false)</code>. Closing the reader does not stop playing. A <code>read()</code> that fails closes what it was
+building.</p>
+</li>
+<li>
+<p>The temporary file is also marked to be deleted when the JVM exits, for a scene that is never closed.</p>
+</li>
+<li>
+<p>A file that has been mapped (see above) is emptied before it is deleted, which frees its disk space at once on Linux and
+macOS.</p>
+</li>
+<li>
+<p>A writer with a scene (<code>GeometryWriter.setScene</code>) reads the source again, which makes the reader build another scene.
+The writer closes that one when it ends, so <code>reader.getScene()</code> cannot play vertex animations afterwards. The scene
+that was given to the writer is never closed by it, and without <code>setScene</code> the writer closes nothing.</p>
+</li>
+<li>
+<p>Scenes built by the same <code>Scene.Builder</code> share their vertex animations, so closing one closes them for all.</p>
+</li>
+<li>
+<p>Writers do not store vertex animations: they report <code>VERTEX_ANIMATIONS</code> as lost and write the positions of the chunks
+(<a href="conversion.html#_features_of_a_scene" class="xref page">features of a scene</a>). <code>ChunkSimplifier</code>, <code>applyTransform()</code> and
+<code>withTransformApplied()</code> remove them from chunks.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>A scene and its chunks can be shared by several threads, each with its own <code>ChunkVertexAnimator</code>.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_memory_and_speed_of_vertex_animations"><a class="anchor" href="#_memory_and_speed_of_vertex_animations"></a>Memory and speed of vertex animations</h3>
+<div class="paragraph">
+<p>Measured with JDK 21 on an Apple silicon Mac (10 cores, 32 GB) on generated USDA grids with points and vertex normals in
+30 frames, and chunks of at most 65535 vertices. <code>random</code> has the faces permuted, which repeats about 4 times more vertices
+in the chunks. Reading and keeping no chunks, with <code>-Xmx200m</code>, completed for all of them (peak heap 13 to 47 MB):</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 42.8571%;">
+<col style="width: 14.2857%;">
+<col style="width: 14.2857%;">
+<col style="width: 28.5715%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Mesh and layer</th>
+<th class="tableblock halign-left valign-top">Chunks / vertices</th>
+<th class="tableblock halign-left valign-top">Reading (s)</th>
+<th class="tableblock halign-left valign-top">Heap to keep all chunks</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1 million points, in order, 1.2 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">16 / 1.0 million</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5 to 10</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">84 MB</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1 million points, random, 1.2 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">60 / 3.9 million</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">10 to 11</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">207 MB</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2 million points, in order, 2.5 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">31 / 2.0 million</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">10 to 19</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">161 MB</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2 million points, random, 2.5 GB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">121 / 7.9 million</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">21 to 24</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">412 MB</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Keeping the chunks is what a renderer that uploads them and evaluates them in each frame does, and it is their memory, not
+that of the frames, that does not fit in 200 MB for the random meshes. Median time in milliseconds to evaluate all the
+chunks at one time, halfway between two frames, playing forwards, with a heap of 2 GB (8 GB in memory) and the temporary file
+in the file cache of the system:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 42.8571%;">
+<col style="width: 14.2857%;">
+<col style="width: 14.2857%;">
+<col style="width: 14.2857%;">
+<col style="width: 14.2858%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Frames</th>
+<th class="tableblock halign-left valign-top">1 M in order</th>
+<th class="tableblock halign-left valign-top">1 M random</th>
+<th class="tableblock halign-left valign-top">2 M in order</th>
+<th class="tableblock halign-left valign-top">2 M random</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">In memory</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">7</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">70</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">15</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">167</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Disk, cache of one page (64 KB)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">15</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">59</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">28</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">227</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Disk, cache of 12.5 MB</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">15</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">59</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">28</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">227</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Disk, cache of 100 MB, which holds two frames</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">13</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">93</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">25</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">234</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Loading whole pages, as before the memory map, took 209 to 216 ms for 1 million random points and 765 to 767 ms for 2
+million with the two smaller caches. The other times from disk did not change.</p>
+</div>
+<div class="paragraph">
+<p>To see how the time grows, the same measure with 4 frames, faces in random order, <code>-Xmx200m</code> and a cache of one page. The
+chunks of these meshes do not fit in that heap, so <strong>16 of their chunks are evaluated as many times as needed to make the
+number of chunks of the mesh</strong>. In memory the heap was 2 GB:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 40%;">
+<col style="width: 20%;">
+<col style="width: 20%;">
+<col style="width: 20%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Points</th>
+<th class="tableblock halign-left valign-top">Disk</th>
+<th class="tableblock halign-left valign-top">Disk, loading whole pages</th>
+<th class="tableblock halign-left valign-top">In memory</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1 million</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">57</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">211</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">71</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2 million</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">226</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">768</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">167</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4 million</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">476</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2824</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">362</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">From 1 to 2 million</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><strong>3.95 times</strong></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3.65 times</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.36 times</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">From 2 to 4 million</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.11 times</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3.68 times</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.17 times</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p><strong>Doubling the points does not always double the time.</strong> The goal was at most 2.5 times, and it is met from 2 to 4 million
+points but <strong>not from 1 to 2 million</strong>. The likely cause, not profiled, is that the frames stop fitting in the caches of the
+CPU: reading a plain array of the heap in the same order takes 4.25 times as long from 1 to 2 million points, and 2.36 times
+from 2 to 4 million.</p>
+</div>
+<div class="paragraph">
+<p>The peak heap while playing was 62 MB from 1 to 4 million random points, and the same with 4 and with 30 frames (1 and 2
+million), so it does not depend on the data on disk. A heap that the chunks almost fill makes playing slower: in an earlier
+measurement, with <code>-Xmx200m</code> and the 2 million point mesh in order, a frame took 63 to 84 ms instead of 34 ms.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_animations_and_channels"><a class="anchor" href="#_animations_and_channels"></a>Animations and channels</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>An <code>Animation</code> has a name (which can be <code>null</code>), a list of channels and a duration in seconds: the time of the last
+keyframe of its channels, or 0 when it has none. It goes from time 0 to its duration. A duration can also be given,
+with <code>new Animation(name, channels, duration)</code> (finite and not negative), as for the clips of COLLADA; channels can
+then go beyond it or start before 0.</p>
+</div>
+<div class="paragraph">
+<p>An <code>AnimationChannel</code> animates <strong>one property of one node, material or camera</strong> of the scene (<code>getTargetIndex()</code>) through
+its keyframes. The property says what the target is (<code>Property.getTargetType()</code>, also given by <code>getTargetType()</code> of the
+channel): <code>NODE</code>, <code>MATERIAL</code> or <code>CAMERA</code>, so the index is that of a node, of a material or of a camera. Two channels of
+the same animation cannot animate the same values: the same property and operation of the same target with overlapping
+ranges of values.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 14.2857%;">
+<col style="width: 28.5714%;">
+<col style="width: 57.1429%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Target</th>
+<th class="tableblock halign-left valign-top"><code>Property</code></th>
+<th class="tableblock halign-left valign-top">Values of each keyframe (<code>AnimationChannel.getComponentCount()</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>NODE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>TRANSLATION</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3: x, y, z, in the units of the scene.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>NODE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ROTATION</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4: quaternion (a, b, c, d), <strong>scalar first</strong>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>NODE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>SCALE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3: x, y, z.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>NODE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>VISIBILITY</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1: 1 visible, 0 hidden. Only <code>STEP</code>, and any other value or interpolation is an <code>IllegalArgumentException</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>NODE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MORPH_WEIGHTS</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">One weight for each morph target of the node, or for each one of the range of its target, so it depends on the channel, see
+<a href="#_morph_targets">Morph targets</a>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>NODE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OPERATION</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Some consecutive values of one operation of a transform of type <code>OPERATIONS</code> (up to 16), see <a href="#_targets">Targets</a>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MATERIAL</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OPACITY</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1: from 0 (transparent) to 1 (opaque). It does not change <code>BASE_COLOR</code>, nor the opposite.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MATERIAL</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>BASE_COLOR</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4: linear red, green, blue and opacity.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MATERIAL</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>EMISSIVE_COLOR</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3: linear red, green and blue.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MATERIAL</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>AMBIENT_COLOR</code>, <code>DIFFUSE_COLOR</code>, <code>SPECULAR_COLOR</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3: sRGB red, green and blue, as values from 0 to 255 divided by 255.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>CAMERA</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>VERTICAL_FIELD_OF_VIEW</code>, <code>ASPECT_RATIO</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1: radians, and width divided by height. Perspective cameras only.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>CAMERA</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>HORIZONTAL_FIELD_OF_VIEW</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1: radians. Only perspective cameras defined by their horizontal field of view, which have no vertical one.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>CAMERA</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>HALF_WIDTH</code>, <code>HALF_HEIGHT</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1: units of the scene. Orthographic cameras only.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>CAMERA</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>NEAR</code>, <code>FAR</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1: distance to the clipping plane, in the units of the scene.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Colours and camera values are not clamped (an emissive colour can be over 1, and cubic interpolations can leave the range
+of the keyframes). Only rotations are treated as quaternions. New values can be added to <code>TargetType</code> and <code>Property</code>, so
+give a <code>switch</code> on them a <code>default</code>.</p>
+</div>
+<div class="paragraph">
+<p>The keyframe times are in seconds, finite and strictly increasing, and there is at least one. The arrays of values hold
+one keyframe after another. They are copied when the channel is created, and the getters return copies of the values as
+they were given.</p>
+</div>
+<div class="sect2">
+<h3 id="_targets"><a class="anchor" href="#_targets"></a>Targets</h3>
+<div class="paragraph">
+<p>An <code>AnimationTarget</code> says what a channel changes, down to part of a value:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><code>AnimationTarget.of(property, index)</code>: a whole property;</p>
+</li>
+<li>
+<p><code>AnimationTarget.ofColor(property, material, firstComponent, componentCount)</code>: some components of a property of a
+material;</p>
+</li>
+<li>
+<p><code>AnimationTarget.ofMorphWeights(node, firstWeight, weightCount)</code>: some consecutive morph weights of a node, see
+<a href="#_animating_weights">Animating weights</a>;</p>
+</li>
+<li>
+<p><code>AnimationTarget.ofOperation(node, operation, firstComponent, componentCount)</code>: some values of the operation at
+position <code>operation</code> of <code>NodeTransform.getOperations()</code>, in the order of <code>TransformOperation.getValues()</code>. Matrices are
+column-major and angles in radians.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>Each factory of <code>AnimationChannel</code> has an overload that takes a target, <code>getTarget()</code> returns it and
+<code>withTarget(target)</code> makes a copy of a channel that shares its keyframes, for another target with the same number of
+values. Animating an operation keeps it exact between keyframes: a rotation from 0 to 360 degrees is at 180 in the middle.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">// the angle of the operation 1 of node 3, a rotation about an axis: its value of index 3
+final var channel = AnimationChannel.linear(AnimationTarget.ofOperation(3, 1, 3, 1),
+        new double[]{0.0, 2.0}, new double[]{0.0, 2.0 * Math.PI});</code></pre>
+</div>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_interpolations"><a class="anchor" href="#_interpolations"></a>Interpolations</h3>
+<div class="paragraph">
+<p>Each factory method of <code>AnimationChannel</code> gives one interpolation. Before the first keyframe a channel holds its first
+value, and after the last one its last value.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 16.6666%;">
+<col style="width: 33.3333%;">
+<col style="width: 50.0001%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top"><code>Interpolation</code></th>
+<th class="tableblock halign-left valign-top">Factory</th>
+<th class="tableblock halign-left valign-top">Between two keyframes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>STEP</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>step(target, property, times, values)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The value of the earlier keyframe is held.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LINEAR</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>linear(target, property, times, values)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Spherical (slerp) through the shortest path for rotations; linear, value by value, for any other property.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>CUBICSPLINE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>cubicSpline(target, property, times, values, inTangents, outTangents)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Cubic Hermite spline whose tangents are derivatives <strong>per second</strong>, as in glTF.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>HERMITE</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>hermite(target, property, times, values, inTangents, outTangents)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Cubic Hermite spline whose tangents are given <strong>per segment</strong>: derivatives with respect to the fraction, from 0 to 1, of the
+segment between the two keyframes, as in COLLADA. A per second tangent is the per segment one divided by the length of the
+segment in seconds.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>BEZIER</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>bezier(target, property, times, values, startControlTimes, startControlValues, endControlTimes, endControlValues)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Cubic Bézier curve with two control points per segment. Control times are in seconds, either one per segment (shared by
+all components) or one per segment and component, and they are clamped to the segment. Control values are one per segment
+and component.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Tangent arrays have as many values as <code>values</code>. The incoming tangent of the first keyframe and the outgoing tangent of the
+last one are not used.</p>
+</div>
+<div class="paragraph">
+<p>USD layers give <code>LINEAR</code> and <code>STEP</code> channels. What a linear channel cannot represent, the field of view of an animated
+focal length or aperture and an <code>orient</code> outside the plain order translate, orient, scale, is <strong>resampled</strong> with extra
+keyframes until the error is at most 1e-6 radians (<a href="format-usdz.html#_what_is_read" class="xref page">what is read</a>).</p>
+</div>
+<div class="paragraph">
+<p>The signs of consecutive quaternions are aligned, so a rotation between <code>q</code> and <code>-q</code> does not turn, in every
+interpolation. For cubic rotations whose consecutive keyframes have a negative dot product this differs from a strict
+evaluation of the glTF spline.</p>
+</div>
+<div class="paragraph">
+<p>A channel can also be built by code, for example to play an animation that does not come from a file:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var channel = AnimationChannel.linear(0, AnimationChannel.Property.TRANSLATION,
+        new double[]{0.0, 2.0}, new double[]{0.0, 0.0, 0.0, 1.0, 0.0, 0.0});
+final var animation = new Animation("slide", List.of(channel));</code></pre>
+</div>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_sampler"><a class="anchor" href="#_sampler"></a>Sampler</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>An <code>AnimationSampler</code> plays one animation of one scene. <code>sample(time, pose)</code> evaluates the channels at a time in seconds
+and writes into a pose of that scene the transforms, visibility and morph weights of the animated nodes, the animated colours of the
+materials and the animated parameters of the cameras. All the channels are evaluated before the pose changes.</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>Times can be given in any order: the result only depends on the time. Times outside the keyframes of a channel give its
+first or its last value; infinite times are allowed and <code>NaN</code> is an <code>IllegalArgumentException</code>.</p>
+</li>
+<li>
+<p><strong>Only what has a channel is written</strong>; everything else keeps the value that it has in the pose (global matrices still
+follow the ancestors).</p>
+</li>
+<li>
+<p>A node with channels of operations is set as a matrix: the values of all its operations start at those of the rest
+transform, the channels replace some of them, and the matrices are multiplied in order. A rotation whose axis or
+quaternion has no valid norm is the identity. The same node cannot have channels of operations and of translation,
+rotation or scale in one animation (<code>IllegalArgumentException</code>).</p>
+</li>
+<li>
+<p>A node with a channel of translation, rotation or scale gets all three of them: the properties without a channel take
+the value of the rest transform of the scene, whatever the pose had before. A rest transform given as a matrix or as a
+list of operations is decomposed. If that is not possible (shear, or a scale of 0), all three properties need a channel,
+or the constructor throws <code>IllegalArgumentException</code>.</p>
+</li>
+<li>
+<p>A channel of visibility or of morph weights does not touch the transform, which does not need to be decomposed.
+A channel of weights sets those of its target: all the weights of its node, or some of them, and then the others keep the
+value that they have in the pose.</p>
+</li>
+<li>
+<p>A material only gets the colours and opacity that have a channel (and only the animated components of them), and a
+camera only the parameters that have one.</p>
+</li>
+<li>
+<p>A sampler never fails because of the values of a colour or a camera. If huge keyframes overflow while they are
+interpolated, an infinite colour value becomes the largest finite one, a colour value that is not a number becomes 0
+(morph weights are made finite in the same way),
+and a camera parameter that is not a number becomes negative infinity, which gives no projection.</p>
+</li>
+<li>
+<p>Call <code>pose.reset()</code> before using a pose with the sampler of another animation. Otherwise whatever only the previous
+animation changes stays as it left it.</p>
+</li>
+<li>
+<p>The animation does not need to be one of <code>scene.getAnimations()</code>, but its targets must exist in the scene, and a camera
+property must be one of the type of its camera. Otherwise the constructor throws <code>IllegalArgumentException</code>.</p>
+</li>
+<li>
+<p><code>sampleChannel(channel, time, result, offset)</code> evaluates one channel, writing <code>getComponentCount()</code> values, without
+changing any pose.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_playback_modes"><a class="anchor" href="#_playback_modes"></a>Playback modes</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>A sampler takes times of the animation. <code>PlaybackMode.toAnimationTime(elapsed, duration)</code> turns the time elapsed since
+the animation started into one of them, always in [0, duration]. With a duration of 2 seconds:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 22.2222%;">
+<col style="width: 11.1111%;">
+<col style="width: 11.1111%;">
+<col style="width: 11.1111%;">
+<col style="width: 11.1111%;">
+<col style="width: 11.1111%;">
+<col style="width: 11.1111%;">
+<col style="width: 11.1112%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Elapsed (s)</th>
+<th class="tableblock halign-left valign-top">-0.5</th>
+<th class="tableblock halign-left valign-top">0</th>
+<th class="tableblock halign-left valign-top">0.5</th>
+<th class="tableblock halign-left valign-top">2</th>
+<th class="tableblock halign-left valign-top">2.5</th>
+<th class="tableblock halign-left valign-top">4</th>
+<th class="tableblock halign-left valign-top">5</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ONCE</code> (stays at both ends)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.5</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>LOOP</code> (starts again)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.5</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.5</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.5</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PING_PONG</code> (forwards and backwards)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.5</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.5</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.5</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>A duration of 0 always gives 0. A <code>NaN</code> elapsed time, an infinite one (except with <code>ONCE</code>) and a duration that is negative
+or not finite are an <code>IllegalArgumentException</code>. With <code>LOOP</code> the elapsed time <code>duration</code> gives 0, not the last keyframe.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_pose"><a class="anchor" href="#_pose"></a>Pose</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>A <code>ScenePose</code> holds the local transform, the visibility and the morph weights of each node, the colours of each material
+and the parameters of each camera at a given moment. A new pose is the rest pose of its scene.
+Changing a pose changes neither the scene nor other poses of the same scene.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 40%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Method</th>
+<th class="tableblock halign-left valign-top">Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setLocalTransform(node, NodeTransform)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Replaces the local transform of a node.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setLocalTransform(node, translation, offset, rotation, offset, scale, offset)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The same as <code>T * R * S</code> read from arrays, which are not kept. The quaternion does not need to be normalised.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setLocalMatrix(node, matrix, offset)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Replaces it with a matrix.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>resetLocalTransform(node)</code>, <code>reset()</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>resetLocalTransform</code> restores the rest transform of one node; <code>reset</code> restores everything: transforms, visibility,
+colours, camera parameters and morph weights.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setMorphWeights</code>, <code>getMorphWeights</code>, <code>getMorphTargetCount</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">See <a href="#_morph_targets">Morph targets</a>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setLocalVisible</code>, <code>isLocalVisible</code>, <code>isGlobalVisible</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">See <a href="#_visibility">Visibility</a>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setMaterialColor</code>, <code>getMaterialColor</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">See <a href="#_material_colours">Material colours</a>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>setCameraParameter</code>, <code>getCameraParameter</code>, <code>getViewMatrix</code>, <code>getProjectionMatrix</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">See <a href="#_cameras">Cameras</a>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>blend(a, b, factor)</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Makes this pose the blend of two poses of the same scene, see <a href="#_blending_two_poses">Blending two poses</a>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>getLocalMatrix</code>, <code>getGlobalMatrix</code>, <code>getGlobalMatrices</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">16 <code>float</code> values for each node.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>getNormalMatrix</code>, <code>getNormalMatrices</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">9 <code>float</code> values for each node.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>getJointMatrices</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">16 <code>float</code> values for each joint of a skin, see <a href="#_joint_matrices">Joint matrices</a>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>getChunkJointMatrices</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">16 <code>float</code> values for each joint of a chunk, in the order of its palette, see <a href="#_joint_palettes">Joint palettes</a>.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The global matrix of a node goes from the space of the node to the space of the scene: the global matrix of its parent
+multiplied by its local matrix. Changing a node therefore moves its descendants and nothing else. All the arrays are
+created by the constructor, so evaluating a pose again and again allocates no memory.</p>
+</div>
+<div class="paragraph">
+<p>The application can also move nodes by itself. For example, a turn around the y axis of a node, with the quaternion
+(a, b, c, d), scalar first:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var rest = node.getLocalTransform();   // of type TRANSLATION_ROTATION_SCALE
+final var rotation = new double[]{Math.cos(angle / 2.0), 0.0, Math.sin(angle / 2.0), 0.0};
+pose.setLocalTransform(node.getIndex(), rest.getTranslation(), 0, rotation, 0, rest.getScale(), 0);</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Global matrices are computed when they are first read after a change, in one pass over all the nodes. Set all the nodes
+first and then read the matrices.</p>
+</div>
+<div class="admonitionblock warning">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-warning" title="Warning"></i>
+</td>
+<td class="content">
+<div class="paragraph">
+<p>A pose is not safe for several threads, not even to read it. Use one pose for each thread; all of them can share the scene.</p>
+</div>
+</td>
+</tr>
+</table>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_cameras"><a class="anchor" href="#_cameras"></a>Cameras</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>A <code>SceneCamera</code> is an immutable perspective or orthographic projection with its clipping planes. As in glTF and OpenGL it
+looks towards -Z, with +Y up and +X to the right. It is created with <code>SceneCamera.perspective</code> (with or without an aspect
+ratio, and a far plane that can be infinite) or <code>SceneCamera.orthographic</code> (half width and half height of the view), which
+throw <code>IllegalArgumentException</code> for values without a projection. It is not <code>PinholeCamera</code> of irurueta-geometry, which
+has neither clipping planes nor orthographic projection, and it is not related to the reconstruction cameras of
+<code>SfMReader</code>.</p>
+</div>
+<div class="paragraph">
+<p>A perspective camera can also be defined by its <strong>horizontal</strong> field of view, with <code>SceneCamera.perspectiveHorizontal</code>
+(with or without aspect ratio), as some COLLADA cameras are. <code>isHorizontal()</code> says so, <code>getHorizontalFieldOfView()</code> gives
+it (<code>NaN</code> otherwise) and <code>getVerticalFieldOfView()</code> is <code>2 * atan(tan(h / 2) / aspectRatio)</code>, or <code>NaN</code> without aspect
+ratio. It is animated with <code>HORIZONTAL_FIELD_OF_VIEW</code> instead of <code>VERTICAL_FIELD_OF_VIEW</code>.</p>
+</div>
+<div class="paragraph">
+<p>The <strong>view matrix</strong> is asked for a node and the <strong>projection matrix</strong> for a camera, because several nodes can share one
+camera:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var node = scene.getNodes().stream().filter(n -&gt; n.getCamera() != null).findFirst().orElseThrow();
+final var view = new float[16];
+final var projection = new float[16];
+if (pose.getViewMatrix(node.getIndex(), view, 0)
+        &amp;&amp; pose.getProjectionMatrix(node.getCameraIndex(), (double) width / height, projection, 0)) {
+    // set the uniforms
+}</code></pre>
+</div>
+</div>
+<div class="dlist">
+<dl>
+<dt class="hdlist1">View matrix</dt>
+<dd>
+<p><code>getViewMatrix(node, result, offset)</code> is the inverse of the translation and rotation of the global matrix of the node; its
+scale is ignored, as glTF says. It can be asked for any node. A node without a rigid part (shear, a scale of 0 or a
+reflection) has no view matrix: zeros are written and <code>false</code> is returned. A matrix that cannot be decomposed with <code>double</code>
+precision, typically because it was given with <code>float</code> values, is decomposed with <code>float</code> precision.</p>
+</dd>
+<dt class="hdlist1">Projection matrix</dt>
+<dd>
+<p><code>getProjectionMatrix(camera, result, offset)</code> uses the aspect ratio of the camera (or its half width).
+<code>getProjectionMatrix(camera, aspectRatio, result, offset)</code> uses that of the viewport instead: it keeps the vertical field
+of view, or the half height, and changes the horizontal extent. A horizontal camera without an aspect ratio of its own
+keeps the horizontal field of view instead, so that the vertical extent is what changes. The aspect ratio must be positive
+and finite. Depth goes
+from -1 to 1, as in OpenGL ES.</p>
+</dd>
+<dt class="hdlist1">No projection</dt>
+<dd>
+<p><code>false</code> is returned and zeros are written when there is none: the camera has no aspect ratio and the first method is used,
+or the current parameters are not valid (for example a field of view outside (0, π), near or half sizes that are not
+positive, or far not greater than near). A frame never throws because of the contents of a file.</p>
+</dd>
+<dt class="hdlist1">Parameters</dt>
+<dd>
+<p><code>setCameraParameter(camera, property, value)</code> and <code>getCameraParameter(camera, property)</code> read and change them. The
+property must be one of the type of the camera, <code>NaN</code> is rejected, and values without a projection are accepted.</p>
+</dd>
+</dl>
+</div>
+<div class="paragraph">
+<p>Visibility does not affect cameras: a hidden node still has its view matrix.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_material_colours"><a class="anchor" href="#_material_colours"></a>Material colours</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>getMaterialColor(material, property, result, offset)</code> writes a colour of the material of an index, as <code>float</code> values in
+the colour space of <code>Material</code>: 4 values for <code>BASE_COLOR</code> (linear, with opacity), 3 for <code>EMISSIVE_COLOR</code> (linear) and 3
+for <code>AMBIENT_COLOR</code>, <code>DIFFUSE_COLOR</code> and <code>SPECULAR_COLOR</code> (sRGB divided by 255). It returns <code>false</code> when neither the
+material nor the pose has that colour, and writes zeros, or opaque white for the base colour.
+<code>setMaterialColor(material, property, values, offset)</code> changes it in the pose and makes it available; values must be
+finite and are not clamped. The <code>Material</code> of the chunks is never changed.</p>
+</div>
+<div class="paragraph">
+<p><code>OPACITY</code> is one value, 1 when not available. At rest it is <code>1 - transparency / 100</code> of a material that has a
+transparency. It is independent of the alpha of <code>BASE_COLOR</code>.</p>
+</div>
+<div class="paragraph">
+<p>The index of the material of a chunk is <code>scene.getMaterialIndex(chunk.getMaterial())</code>, -1 if it has none.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_visibility"><a class="anchor" href="#_visibility"></a>Visibility</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Each node has its own (<strong>local</strong>) visibility, and it is <strong>globally</strong> visible only if it and all its ancestors are
+(<code>isGlobalVisible</code>). <code>setLocalVisible</code> changes only that node, so showing a parent again restores its descendants as they
+were. Hidden nodes still give their chunks: the renderer skips them with <code>isGlobalVisible</code>. Hiding a node does not change
+its matrices nor its camera. Global visibility is computed for all the nodes in one pass when it is first read after a
+change, independently of the matrices.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_blending_two_poses"><a class="anchor" href="#_blending_two_poses"></a>Blending two poses</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>pose.blend(a, b, factor)</code> makes <code>pose</code> the blend of <code>a</code> (factor 0) and <code>b</code> (factor 1): node by node and in local space,
+material by material and camera by camera, typically to change from one animation to another without a jump. <code>pose</code> can be <code>a</code> or <code>b</code>; the other poses are not
+changed.</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>With a factor of 0 or 1 everything is copied exactly from <code>a</code> or from <code>b</code>.</p>
+</li>
+<li>
+<p>Otherwise translations and scales are interpolated linearly, and rotations spherically along the shortest arc.</p>
+</li>
+<li>
+<p>A node set as a matrix or as a list of operations is decomposed. If that is not possible in one of the two poses, the 16
+values of the two local matrices are interpolated linearly instead.</p>
+</li>
+<li>
+<p>Colours, camera parameters and morph weights are interpolated linearly. A colour is available if it is in either of the two poses.</p>
+</li>
+<li>
+<p>Visibility, and a camera parameter that is not finite in either pose (an infinite far plane or a missing aspect ratio),
+come from the nearest pose: <code>a</code> for a factor below 0.5 and <code>b</code> from 0.5.</p>
+</li>
+<li>
+<p>Poses of another <code>Scene</code>, and factors that are <code>NaN</code> or outside [0, 1], are an <code>IllegalArgumentException</code>.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_matrix_layout"><a class="anchor" href="#_matrix_layout"></a>Matrix layout</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p>4x4 matrices have 16 values in <strong>column-major</strong> order, as OpenGL expects: the element of row <code>r</code> and column <code>c</code> is at
+<code>4 * c + r</code>, and the translation is at 12, 13 and 14.</p>
+</li>
+<li>
+<p>Normal matrices are 3x3, 9 values in column-major order, the inverse transpose of the upper 3x3 part of the global
+matrix. Normalise a normal after applying one.</p>
+</li>
+<li>
+<p><code>getGlobalMatrices</code> and <code>getNormalMatrices</code> write one matrix after another in order of node index, so the matrix of node
+<code>i</code> starts at <code>offset + 16 * i</code> (or <code>offset + 9 * i</code>).</p>
+</li>
+<li>
+<p>A node whose global matrix cannot be inverted (for example with a scale of 0) has no normal matrix: zeros are written
+and <code>getNormalMatrix</code> returns <code>false</code>.</p>
+</li>
+<li>
+<p>Matrices are composed in <code>double</code> precision and rounded to <code>float</code> only when written to your arrays.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_complete_example"><a class="anchor" href="#_complete_example"></a>Complete example</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Each frame goes through the same steps: the time, the sample, an optional blend with the previous animation, the matrices,
+the camera and the drawing.</p>
+</div>
+<div class="imageblock"><div class="mermaid content" style=" ">flowchart TD
+    T["Time elapsed since the animation started, in seconds"] --> M["PlaybackMode.toAnimationTime"]
+    M --> S["AnimationSampler.sample into the pose of the current animation"]
+    S --> Q{"Changing from another animation?"}
+    Q -->|Yes| B["Sample the previous animation, then ScenePose.blend"]
+    Q -->|No| G["getGlobalMatrices and getNormalMatrices"]
+    B --> G
+    G --> C["getViewMatrix and getProjectionMatrix of the camera"]
+    C --> D["Skip hidden nodes, getMaterialColor, set the uniforms and draw each mesh,<br/>with joint matrices for skinned ones"]</div></div>
+<div class="paragraph">
+<p>The graphics API is left behind the small interface <code>Renderer</code>, which the application implements. With OpenGL, <code>upload</code>
+creates a vertex array for each chunk (with the joint attributes for skinned ones), <code>drawSkinned</code> uses a shader as the one of
+<a href="#_in_a_vertex_shader">In a vertex shader</a>, and <code>camera</code>, <code>draw</code> and <code>drawSkinned</code> set the uniforms with <code>glUniformMatrix4fv</code>,
+<code>glUniformMatrix3fv</code> (with <code>transpose</code> set to <code>false</code>) and <code>glUniform4fv</code>. The first camera of the scene that has a node
+is used; without one, the renderer keeps its own. The application calls <code>load</code> once, <code>play</code> when it wants to start or change an
+animation, and <code>frame</code> once for each frame, with the time of its own clock in seconds.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">import com.irurueta.geometry.io.AnimationChannel;
+import com.irurueta.geometry.io.AnimationSampler;
+import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.GLTFReader;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.GeometryReader;
+import com.irurueta.geometry.io.LockedException;
+import com.irurueta.geometry.io.NotAvailableException;
+import com.irurueta.geometry.io.NotReadyException;
+import com.irurueta.geometry.io.PlaybackMode;
+import com.irurueta.geometry.io.Scene;
+import com.irurueta.geometry.io.SceneNode;
+import com.irurueta.geometry.io.ScenePose;
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+public final class AnimationExample {
+
+    /** What the application does with its graphics API. */
+    public interface Renderer {
+
+        /** Uploads the arrays of a chunk (positions, normals, indices, joints...) and returns a handle. */
+        int upload(DataChunk chunk);
+
+        /** Sets the uniforms of the view and projection matrices. */
+        void camera(float[] view, float[] projection);
+
+        /** Sets the uniforms with the matrices found at the given offsets and the base colour, and draws the mesh. */
+        void draw(int mesh, float[] model, int modelOffset, float[] normal, int normalOffset, float[] baseColor,
+                  boolean mirrored);
+
+        /** Draws a skinned mesh, with the identity as model matrix. */
+        void drawSkinned(int mesh, float[] jointMatrices, int jointCount, float[] baseColor);
+    }
+
+    /** A mesh uploaded to the GPU. joints is null for a rigid mesh. */
+    private record Mesh(int handle, int node, int material, DataChunk joints) {
+    }
+
+    /** An animation being played: its sampler, its own pose and when it started. */
+    private record Track(AnimationSampler sampler, ScenePose pose, double start) {
+
+        void sample(final double now) {
+            final var duration = sampler.getAnimation().getDuration();
+            sampler.sample(PlaybackMode.LOOP.toAnimationTime(now - start, duration), pose);
+        }
+    }
+
+    /** Size of the uniform array of joint matrices of the skinning shader. */
+    private static final int MAX_JOINTS = 30;
+
+    /** Seconds taken to change from one animation to another. */
+    private static final double FADE = 0.25;
+
+    private final Renderer renderer;
+
+    private final List&lt;Mesh&gt; meshes = new ArrayList&lt;&gt;();
+
+    private Scene scene;
+
+    private ScenePose restPose;
+
+    private ScenePose blended;
+
+    private Track current;
+
+    private Track previous;
+
+    private float[] models;
+
+    private float[] normals;
+
+    private final float[] joints = new float[16 * MAX_JOINTS];
+
+    private final float[] view = new float[16];
+
+    private final float[] projection = new float[16];
+
+    private final float[] baseColor = new float[4];
+
+    private SceneNode cameraNode;
+
+    public AnimationExample(final Renderer renderer) {
+        this.renderer = renderer;
+    }
+
+    /** Reads the file once, keeping the hierarchy and the animations, and uploads each chunk. */
+    public void load(final File file)
+            throws IOException, GeometryDataException, LockedException, NotReadyException, NotAvailableException {
+        try (final var reader = new GLTFReader(file)) {
+            reader.setAnimationEnabled(true);
+            // the limit of vertices bounds memory, the limit of joints makes chunks fit the shader
+            reader.setMaxVerticesInChunk(GeometryReader.MAX_VERTICES_16_BIT_INDICES);
+            reader.setMaxJointsInChunk(MAX_JOINTS);
+            final var iterator = reader.read();
+
+            // the scene is available before the first chunk
+            scene = reader.getScene();
+            restPose = new ScenePose(scene);
+            blended = new ScenePose(scene);
+            models = new float[16 * scene.getNodeCount()];
+            normals = new float[9 * scene.getNodeCount()];
+            cameraNode = scene.getNodes().stream().filter(n -&gt; n.getCamera() != null).findFirst().orElse(null);
+
+            while (iterator.hasNext()) {
+                final var chunk = iterator.next();
+                // chunk.getTransform() is not used: the matrix of the pose replaces it
+                meshes.add(new Mesh(renderer.upload(chunk), chunk.getNode().getIndex(),
+                        scene.getMaterialIndex(chunk.getMaterial()), jointsOf(chunk)));
+            }
+        }
+    }
+
+    /** Keeps only the skin and the palette of a chunk, not its arrays, which are already uploaded. */
+    private static DataChunk jointsOf(final DataChunk chunk) {
+        if (chunk.getSkin() == null) {
+            return null;
+        }
+        final var result = new DataChunk();
+        result.setSkin(chunk.getSkin());
+        result.setJointPalette(chunk.getJointPalette());
+        return result;
+    }
+
+    /** Starts an animation of the file, fading from the one that was playing. */
+    public void play(final int animation, final double now) {
+        final var sampler = new AnimationSampler(scene, scene.getAnimations().get(animation));
+        previous = current;
+        // a new pose is the rest pose, so no other animation has left anything in it
+        current = new Track(sampler, new ScenePose(scene), now);
+    }
+
+    /** Draws a frame for a viewport: time, sample, optional blend, matrices, camera and drawing. */
+    public void frame(final double now, final double aspectRatio) {
+        var pose = restPose;
+        if (current != null) {
+            current.sample(now);
+            pose = current.pose();
+
+            final var factor = (now - current.start()) / FADE;
+            if (previous != null &amp;&amp; factor &lt; 1.0) {
+                previous.sample(now);
+                blended.blend(previous.pose(), current.pose(), Math.max(factor, 0.0));
+                pose = blended;
+            }
+        }
+
+        // all the nodes have been changed, so the matrices are computed only once
+        pose.getGlobalMatrices(models, 0);
+        pose.getNormalMatrices(normals, 0);
+        if (cameraNode != null &amp;&amp; pose.getViewMatrix(cameraNode.getIndex(), view, 0)
+                &amp;&amp; pose.getProjectionMatrix(cameraNode.getCameraIndex(), aspectRatio, projection, 0)) {
+            renderer.camera(view, projection);
+        }
+        for (final var mesh : meshes) {
+            if (!pose.isGlobalVisible(mesh.node())) {
+                continue;
+            }
+            if (mesh.material() &lt; 0) {
+                Arrays.fill(baseColor, 1.0f);
+            } else {
+                pose.getMaterialColor(mesh.material(), AnimationChannel.Property.BASE_COLOR, baseColor, 0);
+            }
+            if (mesh.joints() != null) {
+                pose.getChunkJointMatrices(mesh.joints(), joints, 0);
+                renderer.drawSkinned(mesh.handle(), joints, mesh.joints().getJointCount(), baseColor);
+                continue;
+            }
+            final var model = 16 * mesh.node();
+            renderer.draw(mesh.handle(), models, model, normals, 9 * mesh.node(), baseColor,
+                    isMirrored(models, model));
+        }
+    }
+
+    /** A negative determinant of the 3x3 part means that the node mirrors its mesh. */
+    private static boolean isMirrored(final float[] m, final int o) {
+        return m[o] * (m[o + 5] * m[o + 10] - m[o + 9] * m[o + 6])
+                - m[o + 4] * (m[o + 1] * m[o + 10] - m[o + 9] * m[o + 2])
+                + m[o + 8] * (m[o + 1] * m[o + 6] - m[o + 5] * m[o + 2]) &lt; 0.0f;
+    }
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p><code>load</code> and <code>play</code> allocate memory (each <code>play</code> creates a sampler and a pose), so call them when the animation changes, not
+in each frame. Sampling, blending, computing the matrices and joint matrices and reading colours and visibility allocate
+nothing.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_storing_a_scene"><a class="anchor" href="#_storing_a_scene"></a>Storing a scene</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>A scene can be written as glTF, to be used by other tools (<a href="format-gltf.html#_writing_a_scene" class="xref page">writing a scene</a>), or
+in the formats of this library, so that parsing a glTF or COLLADA file again each time is not needed: binary v3 and JSON v2
+store the scene and the animated data of the chunks as they are. Read the scene, give it to <code>BinaryWriter</code> or <code>JsonWriter</code> with <code>setScene</code>, and read the file back with
+<code>BinaryReader</code> or <code>JsonReader</code>, which are <code>AnimatableReader</code>:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var file = new File("model.glb");
+final Scene scene;
+try (final var reader = new GLTFReader(file)) {
+    reader.setAnimationEnabled(true);
+    reader.read();
+    scene = reader.getScene();
+}
+try (final var reader = new GLTFReader(file)) {
+    reader.setAnimationEnabled(true);
+    final var writer = new BinaryWriter(reader, new File("model.bin"));
+    writer.setScene(scene);
+    writer.write();
+}
+
+final var binaryReader = new BinaryReader(new File("model.bin"));
+binaryReader.setAnimationEnabled(true);
+final var iterator = binaryReader.read();
+final var readScene = binaryReader.getScene();   // the same model, without parsing the glTF file</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The scene read back evaluates to the same poses. A file with a scene is still a static file when animated reading is
+disabled, and for previous versions of the library. See <a href="format-binary.html#_scene_and_animations" class="xref page">binary v3</a> and
+<a href="format-json.html#_scenes_and_animations" class="xref page">JSON v2</a> for the layout, how chunks are matched to the scene, the limits and
+the measurements.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_things_to_take_care_of"><a class="anchor" href="#_things_to_take_care_of"></a>Things to take care of</h2>
+<div class="sectionbody">
+<div class="dlist">
+<dl>
+<dt class="hdlist1">Mirrored nodes</dt>
+<dd>
+<p>A node whose global matrix has a negative determinant inverts the winding of its triangles. The flattened reading swaps
+the indices to correct it, but here the indices are those of the file, so tell the graphics API (<code>glFrontFace(GL_CW)</code> for
+that draw call).</p>
+</dd>
+<dt class="hdlist1">Threads</dt>
+<dd>
+<p>A <code>Scene</code>, its cameras, animations and channels are immutable, so several threads can share them (do not change the
+materials of <code>getMaterials()</code> while other threads read them). A sampler remembers where
+each channel was last evaluated and a pose computes its matrices lazily, so use <strong>one sampler and one pose for each thread</strong>.</p>
+</dd>
+<dt class="hdlist1">Memory</dt>
+<dd>
+<p>The scene, its animations and the poses are held in the heap. Keyframes take about twice their size in <code>double</code> values,
+whatever the size of the chunks. The frames of vertex animations are limited as said in <a href="#_memory_limit_and_cache">Memory limit and cache</a>. A pose holds 42 <code>double</code> values, two <code>int</code> and three <code>boolean</code> for each node, 2 <code>double</code>
+values for each morph target of each node, 6 <code>double</code>
+values for each camera and 17 <code>double</code> values and 6 <code>boolean</code> for each material, and the scene keeps the rest colours and
+opacities of each material, plus 32 <code>double</code> values to compute joint matrices. The scene keeps 16 <code>double</code> values for each joint of each
+skin. The constructors allocate everything: evaluating samplers and poses again and again allocates nothing
+(except to report an error), and the time to sample depends on the number of channels, not on the size of the scene.
+A sampler also keeps, for each node with animated operations, the values of all its operations and 16 <code>double</code> values for
+the matrix of each one. Channels created with <code>withTarget</code> share their keyframes.</p>
+</dd>
+<dt class="hdlist1">Conversion</dt>
+<dd>
+<p>Binary v3, JSON v2 and glTF keep the hierarchy, skins and morph targets when the writer has a scene
+(<a href="#_storing_a_scene">Storing a scene</a>); glTF converts what it does not have, see
+<a href="format-gltf.html#_conversion_of_the_animations" class="xref page">its conversions</a>. Every other writer with a scene writes the
+<a href="conversion.html#_the_rest_pose" class="xref page">rest pose</a> and reports what it loses.</p>
+<div class="paragraph">
+<p>Without a scene, binary v3, JSON v2, glTF and the rest write each chunk as before: rigid chunks are placed correctly
+because of <code>getTransform()</code>, but the hierarchy, skins and morph targets are not written (a morphed chunk has its base
+shape) and <code>getLostFeatures()</code> does not report them. A skinned chunk read with animated reading is then written as its bind
+shape placed by the transform of its node, which glTF says to ignore for skinned meshes. A static reading applies the
+transform of the node to a skinned mesh, as for any other mesh.</p>
+</div>
+<div class="paragraph">
+<p>With a <code>ChunkSimplifier</code> (<a href="simplification.html" class="xref page">Mesh simplification</a>) the simplified mesh can differ from the one of a flattened reading:
+the simplifier transforms the coordinates of the mesh in <code>double</code>, while a flattened reading gives it coordinates already
+rounded to <code>float</code>. Also, chunks of nodes with different transformations that touch can be simplified as separate surfaces,
+with a gap between them, see the limit of different transformations in the Javadoc of <code>ChunkSimplifier</code>.</p>
+</div>
+</dd>
+</dl>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_not_read_yet"><a class="anchor" href="#_not_read_yet"></a>Not read yet</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Lights of a file are not read. Animations, cameras, skins and morph targets are read from glTF, COLLADA and USD (text
+layers), and visibility from glTF and USD. The <a href="format-gltf.html#_supported_animation_features" class="xref page">table of animation
+features of glTF</a>, the <a href="format-collada.html#_animation_targets" class="xref page">targets of COLLADA</a> and
+<a href="format-usdz.html#_skipped_and_rejected" class="xref page">what USD skips and rejects</a> say what is read, skipped and rejected. Binary v3,
+JSON v2 and glTF write animations, cameras, visibility, skins and morph targets (<a href="#_storing_a_scene">Storing a scene</a>); the other writers
+do not. There is no COLLADA writer.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_related_classes"><a class="anchor" href="#_related_classes"></a>Related classes</h2>
+<div class="sectionbody">
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 33.3333%;">
+<col style="width: 33.3333%;">
+<col style="width: 33.3334%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Class</th>
+<th class="tableblock halign-left valign-top">Source</th>
+<th class="tableblock halign-left valign-top">Javadoc</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>AnimatableReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/AnimatableReader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/AnimatableReader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Scene</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/Scene.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/Scene.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>SceneNode</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/SceneNode.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/SceneNode.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>SceneCamera</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/SceneCamera.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/SceneCamera.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>NodeTransform</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/NodeTransform.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/NodeTransform.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>TransformOperation</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/TransformOperation.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/TransformOperation.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>Animation</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/Animation.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/Animation.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>AnimationChannel</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/AnimationChannel.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/AnimationChannel.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>AnimationTarget</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/AnimationTarget.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/AnimationTarget.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>COLLADAReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/COLLADAReader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/COLLADAReader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>USDZReader</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/USDZReader.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/USDZReader.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>AnimationSampler</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/AnimationSampler.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/AnimationSampler.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>PlaybackMode</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/PlaybackMode.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/PlaybackMode.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ScenePose</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/ScenePose.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/ScenePose.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>SceneSkin</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/SceneSkin.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/SceneSkin.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ChunkSkinner</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/ChunkSkinner.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/ChunkSkinner.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>MorphTarget</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/MorphTarget.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/MorphTarget.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ChunkMorpher</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/ChunkMorpher.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/ChunkMorpher.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>VertexAnimation</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/VertexAnimation.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/VertexAnimation.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>VertexAnimationBinding</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/VertexAnimationBinding.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/VertexAnimationBinding.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>VertexFrames</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/VertexFrames.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/VertexFrames.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>ChunkVertexAnimator</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/ChunkVertexAnimator.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/ChunkVertexAnimator.html">Javadoc</a></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>DataChunk</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/blob/master/src/main/java/com/irurueta/geometry/io/DataChunk.java">Source</a></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><a href="https://albertoirurueta.github.io/irurueta-geometry-io/mvn-site/apidocs/com/irurueta/geometry/io/DataChunk.html">Javadoc</a></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</div>
+</article>
+  </div>
+</main>
+</div>
+<footer class="footer">
+  <p>Made with ♥ from <strong>BCN</strong></p>
+</footer>
+<script id="site-script" src="../../_/js/site.js" data-ui-root-path="../../_"></script>
+<script async src="../../_/js/vendor/highlight.js"></script>
+<script defer src="../../pagefind/pagefind-ui.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var el = document.getElementById('search')
+    if (!el || typeof PagefindUI === 'undefined') return
+    new PagefindUI({ element: '#search', showSubResults: true })
+    el.classList.add('is-ready')
+  })
+</script>
+  </body>
+</html>

@@ -1,0 +1,424 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GLTFColorTrackConverter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.gltf</a> &gt; <span class="el_source">GLTFColorTrackConverter.java</span></div><h1>GLTFColorTrackConverter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.gltf;
+
+import com.irurueta.geometry.io.AlphaMode;
+import com.irurueta.geometry.io.AnimationChannel;
+import com.irurueta.geometry.io.AnimationSampler;
+import com.irurueta.geometry.io.GeometryFeature;
+import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.internal.core.MaterialColors;
+import com.irurueta.geometry.io.internal.core.SRGBColors;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Converts the channels that animate the colours of a material into the {@code baseColorFactor} and the
+ * {@code emissiveFactor} of glTF.
+ * &lt;p&gt;
+ * The base colour is animated by {@code BASE_COLOR} channels and, only for the values that the conversion of the
+ * material from Phong to PBR takes from them, by {@code DIFFUSE_COLOR} channels (converted from sRGB to linear, hence
+ * resampled) and {@code OPACITY} channels: the red, green and blue come from the diffuse colour when the material does
+ * not define them and it has a diffuse colour (or the channels animate its three values), and the alpha comes from the
+ * opacity when the material does not define it. The base colour is always a {@code VEC4} clamped to the range 0 to 1.
+ * The emissive colour is divided by the emissive strength of the material and clamped to the same range.
+ * &lt;p&gt;
+ * Ambient and specular colours, and diffuse colours and opacities that are not used, are left out and reported as lost
+ * {@link GeometryFeature#ANIMATIONS}. So is an opacity that gives the alpha of a material whose alpha mode is explicitly
+ * {@code OPAQUE}: it is written, but it is not seen, because the material keeps its mode. The alpha of a base colour
+ * is not reported: an {@code OPAQUE} material already ignores it in the source.
+ */
+final class GLTFColorTrackConverter {
+
+    /**
+     * Number of values of a base colour.
+     */
+    private static final int BASE_COLOR_LENGTH = 4;
+
+    /**
+     * Number of values of a colour without alpha.
+     */
+    private static final int RGB_LENGTH = 3;
+
+    /**
+     * Position of the alpha of a base colour.
+     */
+    private static final int ALPHA = 3;
+
+    /**
+     * Sampler of the animation.
+     */
+    private final AnimationSampler sampler;
+
+    /**
+     * Material that is animated.
+     */
+    private final Material material;
+
+    /**
+     * Material with the PBR fields that are written.
+     */
+    private final Material source;
+
+    /**
+     * Set where lost features are added.
+     */
+    private final Set&lt;GeometryFeature&gt; lost;
+
+    /**
+     * Indices of the channels of the base colour.
+     */
+<span class="fc" id="L85">    private final List&lt;Integer&gt; baseColor = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Indices of the channels of the diffuse colour.
+     */
+<span class="fc" id="L90">    private final List&lt;Integer&gt; diffuse = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Indices of the channels of the emissive colour.
+     */
+<span class="fc" id="L95">    private final List&lt;Integer&gt; emissive = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Index of the channel of the opacity, or -1 if there is none.
+     */
+<span class="fc" id="L100">    private int opacity = -1;</span>
+
+    /**
+     * Constructor, which classifies the channels of the material.
+     *
+     * @param sampler  sampler of the animation.
+     * @param index    index of the material in the scene.
+     * @param material the material.
+     * @param lost     set where lost features are added.
+     */
+    private GLTFColorTrackConverter(final AnimationSampler sampler, final int index, final Material material,
+<span class="fc" id="L111">                                    final Set&lt;GeometryFeature&gt; lost) {</span>
+<span class="fc" id="L112">        this.sampler = sampler;</span>
+<span class="fc" id="L113">        this.material = material;</span>
+<span class="fc" id="L114">        this.lost = lost;</span>
+<span class="fc bfc" id="L115" title="All 2 branches covered.">        source = GLTFMaterialWriter.hasPhongProperty(material) ? GLTFMaterialWriter.withPbr(material) : material;</span>
+<span class="fc" id="L116">        final var channels = sampler.getAnimation().getChannels();</span>
+<span class="fc bfc" id="L117" title="All 2 branches covered.">        for (var i = 0; i &lt; channels.size(); i++) {</span>
+<span class="fc" id="L118">            final var channel = channels.get(i);</span>
+<span class="fc bfc" id="L119" title="All 4 branches covered.">            if (channel.getTargetType() != AnimationChannel.TargetType.MATERIAL || channel.getTargetIndex() != index) {</span>
+<span class="fc" id="L120">                continue;</span>
+            }
+<span class="fc bfc" id="L122" title="All 5 branches covered.">            switch (channel.getProperty()) {</span>
+<span class="fc" id="L123">                case BASE_COLOR -&gt; baseColor.add(i);</span>
+<span class="fc" id="L124">                case DIFFUSE_COLOR -&gt; diffuse.add(i);</span>
+<span class="fc" id="L125">                case EMISSIVE_COLOR -&gt; emissive.add(i);</span>
+<span class="fc" id="L126">                case OPACITY -&gt; opacity = i;</span>
+<span class="fc" id="L127">                default -&gt; lost.add(GeometryFeature.ANIMATIONS);</span>
+            }
+        }
+<span class="fc" id="L130">    }</span>
+
+    /**
+     * Converts the channels of the colours of one material in an animation, cut to its duration.
+     *
+     * @param sampler  sampler of the animation.
+     * @param index    index of the material in the scene.
+     * @param material the material of that index, which is not modified.
+     * @param strength emissive strength with which the material has been written, as given by
+     *                 {@link GLTFMaterialWriter#emissiveStrengthOf(int)}, finite and not below 1.
+     * @param lost     set where {@link GeometryFeature#ANIMATIONS} is added for what is left out.
+     * @return the tracks of the material.
+     * @throws IllegalArgumentException if the strength is not valid or a value does not fit in a {@code float}.
+     */
+    static ColorTracks convert(final AnimationSampler sampler, final int index, final Material material,
+                               final float strength, final Set&lt;GeometryFeature&gt; lost) {
+<span class="fc bfc" id="L146" title="All 4 branches covered.">        if (!(strength &gt;= 1.0f &amp;&amp; strength &lt; Float.POSITIVE_INFINITY)) {</span>
+<span class="fc" id="L147">            throw new IllegalArgumentException(&quot;strength must be finite and not below 1: &quot; + strength);</span>
+        }
+<span class="fc" id="L149">        final var converter = new GLTFColorTrackConverter(sampler, index, material, lost);</span>
+<span class="fc" id="L150">        return new ColorTracks(converter.baseColorTrack(), converter.emissiveTrack(strength));</span>
+    }
+
+    /**
+     * Creates the track of the base colour.
+     *
+     * @return the track, or null if nothing animates the base colour.
+     */
+    private GLTFTrack baseColorTrack() {
+<span class="fc" id="L159">        final var animated = new boolean[BASE_COLOR_LENGTH];</span>
+<span class="fc bfc" id="L160" title="All 2 branches covered.">        for (final var i : baseColor) {</span>
+<span class="fc" id="L161">            final var channel = channel(i);</span>
+<span class="fc" id="L162">            final var first = channel.getTarget().getFirstComponent();</span>
+<span class="fc bfc" id="L163" title="All 2 branches covered.">            for (var c = first; c &lt; first + channel.getComponentCount(); c++) {</span>
+<span class="fc" id="L164">                animated[c] = true;</span>
+            }
+<span class="fc" id="L166">        }</span>
+<span class="fc" id="L167">        final var fromDiffuse = diffuseValues(animated);</span>
+<span class="fc" id="L168">        final var usedDiffuse = diffuse.stream().filter(i -&gt; {</span>
+<span class="fc" id="L169">            final var channel = channel(i);</span>
+<span class="fc" id="L170">            final var first = channel.getTarget().getFirstComponent();</span>
+<span class="fc" id="L171">            var used = false;</span>
+<span class="fc bfc" id="L172" title="All 2 branches covered.">            for (var c = first; c &lt; first + channel.getComponentCount(); c++) {</span>
+<span class="fc bfc" id="L173" title="All 2 branches covered.">                if (fromDiffuse[c]) {</span>
+<span class="fc" id="L174">                    used = true;</span>
+                } else {
+<span class="fc" id="L176">                    lost.add(GeometryFeature.ANIMATIONS);</span>
+                }
+            }
+<span class="fc" id="L179">            return used;</span>
+<span class="fc" id="L180">        }).toList();</span>
+<span class="fc bfc" id="L181" title="All 6 branches covered.">        final var useOpacity = opacity &gt;= 0 &amp;&amp; !animated[ALPHA] &amp;&amp; !material.isBaseColorAlphaAvailable();</span>
+<span class="fc bfc" id="L182" title="All 4 branches covered.">        if (opacity &gt;= 0 &amp;&amp; !useOpacity) {</span>
+<span class="fc" id="L183">            lost.add(GeometryFeature.ANIMATIONS);</span>
+        }
+<span class="fc bfc" id="L185" title="All 6 branches covered.">        if (baseColor.isEmpty() &amp;&amp; usedDiffuse.isEmpty() &amp;&amp; !useOpacity) {</span>
+<span class="fc" id="L186">            return null;</span>
+        }
+
+<span class="fc" id="L189">        final var result = combine(usedDiffuse, fromDiffuse, useOpacity);</span>
+        // the alpha of a base colour is already ignored by an opaque material, so only an opacity is lost
+<span class="fc bfc" id="L191" title="All 4 branches covered.">        if (useOpacity &amp;&amp; material.isAlphaModeAvailable()</span>
+<span class="fc bfc" id="L192" title="All 4 branches covered.">                &amp;&amp; material.getAlphaMode() == AlphaMode.OPAQUE &amp;&amp; isTranslucent(result)) {</span>
+<span class="fc" id="L193">            lost.add(GeometryFeature.ANIMATIONS);</span>
+        }
+<span class="fc" id="L195">        return result;</span>
+    }
+
+    /**
+     * Gets which values of the base colour are animated by the diffuse colour.
+     *
+     * @param animated values that are animated by channels of the base colour.
+     * @return whether each one of red, green and blue comes from a diffuse channel.
+     */
+    private boolean[] diffuseValues(final boolean[] animated) {
+<span class="fc" id="L205">        final var covered = new boolean[RGB_LENGTH];</span>
+<span class="fc bfc" id="L206" title="All 2 branches covered.">        for (final var i : diffuse) {</span>
+<span class="fc" id="L207">            final var channel = channel(i);</span>
+<span class="fc" id="L208">            final var first = channel.getTarget().getFirstComponent();</span>
+<span class="fc bfc" id="L209" title="All 2 branches covered.">            for (var c = first; c &lt; first + channel.getComponentCount(); c++) {</span>
+<span class="fc" id="L210">                covered[c] = true;</span>
+            }
+<span class="fc" id="L212">        }</span>
+<span class="pc bpc" id="L213" title="1 of 8 branches missed.">        final var defined = material.isDiffuseColorAvailable() || covered[0] &amp;&amp; covered[1] &amp;&amp; covered[2];</span>
+<span class="fc" id="L214">        final var available = new boolean[]{material.isBaseColorRedAvailable(), material.isBaseColorGreenAvailable(),</span>
+<span class="fc" id="L215">                material.isBaseColorBlueAvailable()};</span>
+<span class="fc" id="L216">        final var result = new boolean[RGB_LENGTH];</span>
+<span class="fc bfc" id="L217" title="All 2 branches covered.">        for (var c = 0; c &lt; RGB_LENGTH; c++) {</span>
+<span class="fc bfc" id="L218" title="All 8 branches covered.">            result[c] = defined &amp;&amp; covered[c] &amp;&amp; !animated[c] &amp;&amp; !available[c];</span>
+        }
+<span class="fc" id="L220">        return result;</span>
+    }
+
+    /**
+     * Creates the track of the base colour from the channels that are used, keeping their keyframes if possible.
+     *
+     * @param usedDiffuse indices of the diffuse channels that are used.
+     * @param fromDiffuse values that come from the diffuse colour.
+     * @param useOpacity  whether the opacity is used.
+     * @return the track.
+     */
+    private GLTFTrack combine(final List&lt;Integer&gt; usedDiffuse, final boolean[] fromDiffuse,
+                              final boolean useOpacity) {
+<span class="fc" id="L233">        final var duration = sampler.getAnimation().getDuration();</span>
+<span class="fc" id="L234">        final var rest = new double[BASE_COLOR_LENGTH];</span>
+<span class="fc" id="L235">        final var color = MaterialColors.baseColorToWrite(source);</span>
+<span class="fc bfc" id="L236" title="All 2 branches covered.">        for (var c = 0; c &lt; BASE_COLOR_LENGTH; c++) {</span>
+<span class="fc bfc" id="L237" title="All 2 branches covered.">            rest[c] = color == null ? 1.0 : Math.clamp(color[c], 0.0, 1.0);</span>
+        }
+
+<span class="fc" id="L240">        GLTFTrack exact = null;</span>
+<span class="fc bfc" id="L241" title="All 4 branches covered.">        if (usedDiffuse.isEmpty() &amp;&amp; !useOpacity) {</span>
+<span class="fc" id="L242">            exact = GLTFTrackConverter.convert(sampler, toArray(baseColor), rest, duration);</span>
+<span class="fc bfc" id="L243" title="All 4 branches covered.">        } else if (usedDiffuse.isEmpty() &amp;&amp; baseColor.isEmpty()) {</span>
+<span class="fc" id="L244">            exact = withAlpha(GLTFTrackConverter.convert(sampler, new int[]{opacity}, new double[]{rest[ALPHA]},</span>
+                    duration), rest);
+        }
+<span class="fc bfc" id="L247" title="All 4 branches covered.">        if (exact != null &amp;&amp; exact.isWithin(0.0, 1.0)) {</span>
+<span class="fc" id="L248">            return exact;</span>
+        }
+
+<span class="fc" id="L251">        final var used = new ArrayList&lt;AnimationChannel&gt;();</span>
+<span class="fc" id="L252">        baseColor.forEach(i -&gt; used.add(channel(i)));</span>
+<span class="fc" id="L253">        usedDiffuse.forEach(i -&gt; used.add(channel(i)));</span>
+<span class="fc bfc" id="L254" title="All 2 branches covered.">        if (useOpacity) {</span>
+<span class="fc" id="L255">            used.add(channel(opacity));</span>
+        }
+<span class="fc" id="L257">        final var srgb = new double[RGB_LENGTH];</span>
+<span class="fc" id="L258">        return GLTFTrackConverter.resample(used, (time, output) -&gt; {</span>
+<span class="fc" id="L259">            System.arraycopy(rest, 0, output, 0, BASE_COLOR_LENGTH);</span>
+<span class="fc bfc" id="L260" title="All 2 branches covered.">            for (final var i : baseColor) {</span>
+<span class="fc" id="L261">                sampler.sampleChannel(i, time, output, channel(i).getTarget().getFirstComponent());</span>
+<span class="fc" id="L262">            }</span>
+<span class="fc bfc" id="L263" title="All 2 branches covered.">            for (final var i : usedDiffuse) {</span>
+<span class="fc" id="L264">                sampler.sampleChannel(i, time, srgb, channel(i).getTarget().getFirstComponent());</span>
+<span class="fc" id="L265">            }</span>
+<span class="fc bfc" id="L266" title="All 2 branches covered.">            for (var c = 0; c &lt; RGB_LENGTH; c++) {</span>
+<span class="fc bfc" id="L267" title="All 2 branches covered.">                if (fromDiffuse[c]) {</span>
+<span class="fc" id="L268">                    output[c] = SRGBColors.linearFromUnit(Math.clamp(srgb[c], 0.0, 1.0));</span>
+                }
+            }
+<span class="fc bfc" id="L271" title="All 2 branches covered.">            if (useOpacity) {</span>
+<span class="fc" id="L272">                sampler.sampleChannel(opacity, time, output, ALPHA);</span>
+            }
+<span class="fc bfc" id="L274" title="All 2 branches covered.">            for (var c = 0; c &lt; BASE_COLOR_LENGTH; c++) {</span>
+<span class="fc" id="L275">                output[c] = Math.clamp(output[c], 0.0, 1.0);</span>
+            }
+<span class="fc" id="L277">        }, GLTFTrackSampler.Kind.values(BASE_COLOR_LENGTH), duration);</span>
+    }
+
+    /**
+     * Creates the track of the emissive colour.
+     *
+     * @param strength emissive strength of the material.
+     * @return the track, or null if nothing animates the emissive colour.
+     */
+    private GLTFTrack emissiveTrack(final float strength) {
+<span class="fc bfc" id="L287" title="All 2 branches covered.">        if (emissive.isEmpty()) {</span>
+<span class="fc" id="L288">            return null;</span>
+        }
+<span class="fc" id="L290">        final var duration = sampler.getAnimation().getDuration();</span>
+<span class="fc" id="L291">        final var rest = new double[RGB_LENGTH];</span>
+<span class="fc" id="L292">        final var color = MaterialColors.emissiveColorToWrite(source);</span>
+<span class="fc bfc" id="L293" title="All 2 branches covered.">        if (color != null) {</span>
+<span class="fc bfc" id="L294" title="All 2 branches covered.">            for (var c = 0; c &lt; RGB_LENGTH; c++) {</span>
+<span class="fc" id="L295">                rest[c] = Math.clamp(color[c], 0.0, (double) strength);</span>
+            }
+        }
+<span class="fc" id="L298">        final var exact = divide(GLTFTrackConverter.convert(sampler, toArray(emissive), rest, duration), strength);</span>
+<span class="fc bfc" id="L299" title="All 2 branches covered.">        if (exact.isWithin(0.0, 1.0)) {</span>
+<span class="fc" id="L300">            return exact;</span>
+        }
+<span class="fc" id="L302">        return GLTFTrackConverter.resample(emissive.stream().map(this::channel).toList(), (time, output) -&gt; {</span>
+<span class="fc" id="L303">            System.arraycopy(rest, 0, output, 0, RGB_LENGTH);</span>
+<span class="fc bfc" id="L304" title="All 2 branches covered.">            for (final var i : emissive) {</span>
+<span class="fc" id="L305">                sampler.sampleChannel(i, time, output, channel(i).getTarget().getFirstComponent());</span>
+<span class="fc" id="L306">            }</span>
+<span class="fc bfc" id="L307" title="All 2 branches covered.">            for (var c = 0; c &lt; RGB_LENGTH; c++) {</span>
+<span class="fc" id="L308">                output[c] = Math.clamp(output[c] / strength, 0.0, 1.0);</span>
+            }
+<span class="fc" id="L310">        }, GLTFTrackSampler.Kind.values(RGB_LENGTH), duration);</span>
+    }
+
+    /**
+     * Gets a channel of the animation.
+     *
+     * @param index index of the channel.
+     * @return the channel.
+     */
+    private AnimationChannel channel(final int index) {
+<span class="fc" id="L320">        return sampler.getAnimation().getChannels().get(index);</span>
+    }
+
+    /**
+     * Converts indices into an array.
+     *
+     * @param indices the indices.
+     * @return the array.
+     */
+    private static int[] toArray(final List&lt;Integer&gt; indices) {
+<span class="fc" id="L330">        return indices.stream().mapToInt(Integer::intValue).toArray();</span>
+    }
+
+    /**
+     * Indicates whether a keyframe of a base colour is not opaque.
+     *
+     * @param track track of a base colour.
+     * @return true if an alpha is below 1.
+     */
+    private static boolean isTranslucent(final GLTFTrack track) {
+<span class="fc" id="L340">        final var values = track.getValues();</span>
+<span class="fc bfc" id="L341" title="All 2 branches covered.">        for (var i = ALPHA; i &lt; values.length; i += BASE_COLOR_LENGTH) {</span>
+<span class="fc bfc" id="L342" title="All 2 branches covered.">            if (values[i] &lt; 1.0f) {</span>
+<span class="fc" id="L343">                return true;</span>
+            }
+        }
+<span class="fc" id="L346">        return false;</span>
+    }
+
+    /**
+     * Creates the track of a base colour whose alpha is that of a track of one value, with constant red, green and
+     * blue.
+     *
+     * @param alpha track of the alpha.
+     * @param rest  base colour without animation.
+     * @return the track.
+     */
+    private static GLTFTrack withAlpha(final GLTFTrack alpha, final double[] rest) {
+<span class="fc" id="L358">        final var times = alpha.getTimes();</span>
+<span class="fc" id="L359">        final var values = new float[times.length * BASE_COLOR_LENGTH];</span>
+<span class="fc" id="L360">        final var alphas = alpha.getValues();</span>
+<span class="fc bfc" id="L361" title="All 2 branches covered.">        for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc" id="L362">            final var c = i % BASE_COLOR_LENGTH;</span>
+<span class="fc bfc" id="L363" title="All 2 branches covered.">            values[i] = c == ALPHA ? alphas[i / BASE_COLOR_LENGTH] : (float) rest[c];</span>
+        }
+<span class="fc" id="L365">        return new GLTFTrack(alpha.getInterpolation(), BASE_COLOR_LENGTH, false, times, values,</span>
+<span class="fc" id="L366">                alphaTangents(alpha.getInTangents()), alphaTangents(alpha.getOutTangents()));</span>
+    }
+
+    /**
+     * Creates the tangents of a base colour from those of its alpha.
+     *
+     * @param alpha tangents of the alpha, or null.
+     * @return the tangents, or null.
+     */
+    private static float[] alphaTangents(final float[] alpha) {
+<span class="fc bfc" id="L376" title="All 2 branches covered.">        if (alpha == null) {</span>
+<span class="fc" id="L377">            return null;</span>
+        }
+<span class="fc" id="L379">        final var result = new float[alpha.length * BASE_COLOR_LENGTH];</span>
+<span class="fc bfc" id="L380" title="All 2 branches covered.">        for (var k = 0; k &lt; alpha.length; k++) {</span>
+<span class="fc" id="L381">            result[k * BASE_COLOR_LENGTH + ALPHA] = alpha[k];</span>
+        }
+<span class="fc" id="L383">        return result;</span>
+    }
+
+    /**
+     * Divides the values and the tangents of a track.
+     *
+     * @param track   the track.
+     * @param divisor the divisor.
+     * @return the track.
+     */
+    private static GLTFTrack divide(final GLTFTrack track, final float divisor) {
+<span class="fc" id="L394">        return new GLTFTrack(track.getInterpolation(), track.getComponentCount(), false, track.getTimes(),</span>
+<span class="fc" id="L395">                divide(track.getValues(), divisor), divide(track.getInTangents(), divisor),</span>
+<span class="fc" id="L396">                divide(track.getOutTangents(), divisor));</span>
+    }
+
+    /**
+     * Divides the values of an array.
+     *
+     * @param values  the values, which are modified, or null.
+     * @param divisor the divisor.
+     * @return the same array.
+     */
+    private static float[] divide(final float[] values, final float divisor) {
+<span class="fc bfc" id="L407" title="All 2 branches covered.">        if (values != null) {</span>
+<span class="fc bfc" id="L408" title="All 2 branches covered.">            for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc" id="L409">                values[i] /= divisor;</span>
+            }
+        }
+<span class="fc" id="L412">        return values;</span>
+    }
+
+    /**
+     * Keyframes of the colours of a material.
+     *
+     * @param baseColor     track of {@code baseColorFactor}, or null if it is not animated.
+     * @param emissiveColor track of {@code emissiveFactor}, or null if it is not animated.
+     */
+<span class="fc" id="L421">    record ColorTracks(GLTFTrack baseColor, GLTFTrack emissiveColor) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

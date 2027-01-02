@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>E57Image.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.e57</a> &gt; <span class="el_source">E57Image.java</span></div><h1>E57Image.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.e57;
+
+import java.util.Map;
+
+/**
+ * Image of an E57 file (an element of {@code images2D}).
+ * Arrays are kept by reference on purpose. Values that the file does not give are null (arrays) or 0 (numbers).
+ * Image blobs (JPEG or PNG) are not decoded and not kept.
+ *
+ * @param name           name of the image.
+ * @param guid           globally unique identifier of the image.
+ * @param associatedGuid globally unique identifier of the scan associated to the image, or null.
+ * @param rotation       quaternion {@code w, x, y, z} of the pose of the image, or null when there is no pose.
+ * @param translation    translation {@code x, y, z} of the pose of the image, or null when there is no pose.
+ * @param kind           kind of representation of the image, or null when the image has none that is known.
+ * @param width          width of the image in pixels.
+ * @param height         height of the image in pixels.
+ * @param focalLength    focal length in metres (pinhole representation only).
+ * @param pixelWidth     width of a pixel in metres (pinhole), or in radians or metres (spherical, cylindrical).
+ * @param pixelHeight    height of a pixel in metres (pinhole), or in radians or metres (spherical, cylindrical).
+ * @param principalPointX horizontal principal point in pixels (pinhole representation only).
+ * @param principalPointY vertical principal point in pixels (pinhole and cylindrical representations).
+ * @param rawValues      every numeric child of the representation, by name, as found in the file.
+ */
+public record E57Image(String name, String guid, String associatedGuid, double[] rotation, double[] translation,
+                Kind kind, int width, int height, double focalLength, double pixelWidth, double pixelHeight,
+                double principalPointX, double principalPointY, Map&lt;String, Double&gt; rawValues) {
+
+    /**
+     * Constructor.
+     */
+<span class="fc" id="L47">    public E57Image {</span>
+<span class="fc" id="L48">        rawValues = Map.copyOf(rawValues);</span>
+<span class="fc" id="L49">    }</span>
+
+    /**
+     * Kind of representation of an image.
+     */
+<span class="fc" id="L54">    public enum Kind {</span>
+
+        /**
+         * Pinhole camera model.
+         */
+<span class="fc" id="L59">        PINHOLE,</span>
+
+        /**
+         * Spherical panorama.
+         */
+<span class="fc" id="L64">        SPHERICAL,</span>
+
+        /**
+         * Cylindrical panorama.
+         */
+<span class="fc" id="L69">        CYLINDRICAL</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

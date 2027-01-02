@@ -1,0 +1,843 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>VertexFrameStore.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">VertexFrameStore.java</span></div><h1>VertexFrameStore.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2027 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import java.io.EOFException;
+import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.MappedByteBuffer;
+import java.nio.channels.ClosedByInterruptException;
+import java.nio.channels.FileChannel;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.Arrays;
+
+/**
+ * Temporary file with the frames of the vertex animations that do not fit in the heap, and the cache of its pages that
+ * is shared by all of them.
+ * &lt;p&gt;
+ * Frames are written to a {@link ChunkStaging}, which is handed over to this class. Each {@link StagedVertexFrames}
+ * holds a reference to the store until it is closed, and the file is closed and deleted when the last one is released,
+ * or by {@link #close()}, whatever happens first. A store without frames is only closed by {@link #close()}. The file
+ * is also marked to be deleted when the virtual machine ends.
+ * &lt;p&gt;
+ * Pages have {@link #PAGE_SIZE} bytes, a multiple of the 12 bytes of an element, so no element is in two pages if
+ * frames start at a multiple of 12. Page buffers are created when first needed, never more than the size of the cache
+ * allows, and reused, replacing the least recently used one. Reading does not create objects once they exist, also when
+ * a page is loaded: the file is read through a {@link FileChannel}, as reading a {@code RandomAccessFile} allocates
+ * memory in each call. A channel is closed when the thread that reads it is interrupted, so it is then opened again and
+ * the page is read, and the thread stays interrupted: an interrupted thread can still play. When the
+ * cache can hold {@code n} whole frames of all the animations, with {@code n} of 3 or more, a miss also loads the page
+ * of the same element of the next {@code min(4, n - 2)} frames of the animation, wrapping to the first one. Each
+ * access to a page is synchronized, so the store can be used by several threads.
+ * &lt;p&gt;
+ * Loading a whole page to use a few of its elements makes the time of a frame grow with the square of its size when
+ * elements are read in small groups and the cache does not hold the frames in use. So, when a page is not in the cache,
+ * its elements are read from a memory map of the file if all of these are true: the cache does not hold two frames of
+ * all the animations, a frame of the animation has more than {@link #PAGE_SIZE} bytes, and the elements that are going
+ * to be read from the page are fewer than one in {@value #SPARSE_FACTOR} of those that the frame has in it. Such a read
+ * does not load, replace or read ahead any page, and it is not counted as a page read. Otherwise the page is loaded.
+ * &lt;p&gt;
+ * The size of the cache is the largest amount of heap that is used for pages. The map is not in the heap: its pages
+ * are read and released by the operating system. It is created by sections when the first such element is read, so a
+ * cache that holds two frames, or frames of at most one page, never map the file. If the file cannot be mapped, pages
+ * are loaded instead. A map cannot be released explicitly, and the space of a deleted file is not released while it
+ * is mapped, so {@link #close()} truncates a mapped file before deleting it. In Windows a mapped file can be neither
+ * truncated nor deleted until the map is garbage collected, which could leave it in the disk, so there the file is never
+ * mapped and pages are always loaded.
+ * &lt;p&gt;
+ * This is a local type because no irurueta dependency has a page cache.
+ */
+public final class VertexFrameStore implements AutoCloseable {
+
+    /**
+     * Number of bytes of each page of the cache, which is the smallest size that a cache can have.
+     */
+    public static final int PAGE_SIZE = 65532;
+
+    /**
+     * Number of bytes of an element: its x, y and z.
+     */
+    static final int ELEMENT_BYTES = 3 * Float.BYTES;
+
+    /**
+     * A page is read from the map when fewer than one in this number of the elements that a frame has in it are read.
+     */
+    static final int SPARSE_FACTOR = 8;
+
+    /**
+     * Number of bytes of each section of the map: the largest multiple of {@link #PAGE_SIZE} up to 1 GB, so that no
+     * page or element is in two sections.
+     */
+<span class="fc" id="L88">    static final int MAP_SECTION_SIZE = Integer.highestOneBit(Integer.MAX_VALUE) / PAGE_SIZE * PAGE_SIZE;</span>
+
+    /**
+     * Largest number of frames that are read ahead.
+     */
+    private static final int MAX_READ_AHEAD = 4;
+
+    /**
+     * Number of whole frames that the cache must hold to read one ahead.
+     */
+    private static final int MIN_FRAMES_TO_READ_AHEAD = 3;
+
+    /**
+     * Number of frames of the capacity of the cache that are not used to read ahead.
+     */
+    private static final int FRAMES_IN_USE = 2;
+
+    /**
+     * Largest number of pages, so that the size of the hash table fits in an {@code int}.
+     */
+    private static final int MAX_PAGES = Integer.MIN_VALUE &gt;&gt;&gt; 2;
+
+    /**
+     * Multiplier of the hash of page numbers (2^64 divided by the golden ratio).
+     */
+    private static final long HASH_MULTIPLIER = 0x9E3779B97F4A7C15L;
+
+    /**
+     * Mark of no slot, and of a slot without page.
+     */
+    private static final int NONE = -1;
+
+    /**
+     * Staging that owns the file.
+     */
+    private final ChunkStaging staging;
+
+    /**
+     * Path of the file.
+     */
+    private final Path path;
+
+    /**
+     * The file, open for reading. It is opened again if an interruption closes it.
+     */
+    private FileChannel file;
+
+    /**
+     * Size of the cache in bytes, rounded down to whole pages.
+     */
+    private final long capacity;
+
+    /**
+     * Number of bits of the index of a bucket of the hash table.
+     */
+    private final int hashBits;
+
+    /**
+     * First slot of each bucket of the hash table, or {@link #NONE}.
+     */
+    private final int[] buckets;
+
+    /**
+     * Buffer of each slot, or null if it has not been needed yet.
+     */
+    private final ByteBuffer[] buffers;
+
+    /**
+     * Page of each slot, or {@link #NONE}.
+     */
+    private final long[] slotPages;
+
+    /**
+     * Number of bytes of the page of each slot that the file has.
+     */
+    private final int[] lengths;
+
+    /**
+     * Next slot in the same bucket of the hash table, or {@link #NONE}.
+     */
+    private final int[] chain;
+
+    /**
+     * Slot that was used after each one, or {@link #NONE}.
+     */
+    private final int[] newer;
+
+    /**
+     * Slot that was used before each one, or {@link #NONE}.
+     */
+    private final int[] older;
+
+    /**
+     * Most recently used slot, or {@link #NONE}.
+     */
+<span class="fc" id="L183">    private int newest = NONE;</span>
+
+    /**
+     * Least recently used slot, or {@link #NONE}.
+     */
+<span class="fc" id="L188">    private int oldest = NONE;</span>
+
+    /**
+     * Maps the sections of the file.
+     */
+    private final SectionMapper mapper;
+
+    /**
+     * Number of bytes of each section of the map.
+     */
+    private final int sectionSize;
+
+    /**
+     * Map of each section of the file, or null if it has not been needed yet.
+     */
+    private final MappedByteBuffer[] sections;
+
+    /**
+     * Whether any section has been mapped.
+     */
+    private boolean mapped;
+
+    /**
+     * Whether the file must not be mapped, or mapping it has failed.
+     */
+    private boolean unmappable;
+
+    /**
+     * Number of slots that have a buffer.
+     */
+    private int slots;
+
+    /**
+     * Number of frames that hold a reference to this store.
+     */
+    private int references;
+
+    /**
+     * Sum of the sizes of one frame of each of the referencing frames.
+     */
+    private long frameBytes;
+
+    /**
+     * Number of pages read from the file.
+     */
+    private long readCount;
+
+    /**
+     * Whether the store has been closed.
+     */
+    private boolean closed;
+
+    /**
+     * Takes the ownership of a staging where the frames have been written. The staging is ended if it was still being
+     * written, and it must not be used afterwards, unless this constructor fails.
+     *
+     * @param staging   staging with the frames.
+     * @param cacheSize largest size of the cache in bytes, of at least {@link #PAGE_SIZE}.
+     * @throws IOException              if the file cannot be ended or opened.
+     * @throws IllegalArgumentException if the staging is null or has no file, or the cache is smaller than a page.
+     */
+    public VertexFrameStore(final ChunkStaging staging, final long cacheSize) throws IOException {
+<span class="fc" id="L250">        this(staging, cacheSize, MAP_SECTION_SIZE, mapperOf(System.getProperty(&quot;os.name&quot;)));</span>
+<span class="fc" id="L251">    }</span>
+
+    /**
+     * Takes the ownership of a staging like {@link #VertexFrameStore(ChunkStaging, long)}, mapping the file by sections
+     * of a given size with a given mapper.
+     *
+     * @param staging     staging with the frames.
+     * @param cacheSize   largest size of the cache in bytes, of at least {@link #PAGE_SIZE}.
+     * @param sectionSize number of bytes of each section of the map, a positive multiple of {@link #PAGE_SIZE}.
+     * @param mapper      maps the sections of the file, or null to never map it.
+     * @throws IOException              if the file cannot be ended or opened.
+     * @throws IllegalArgumentException if the staging is null or has no file, the cache is smaller than a page, or the
+     *                                  size of the sections is wrong.
+     */
+    VertexFrameStore(final ChunkStaging staging, final long cacheSize, final int sectionSize,
+<span class="fc" id="L266">                     final SectionMapper mapper) throws IOException {</span>
+<span class="fc bfc" id="L267" title="All 2 branches covered.">        if (staging == null) {</span>
+<span class="fc" id="L268">            throw new IllegalArgumentException(&quot;staging must not be null&quot;);</span>
+        }
+<span class="fc bfc" id="L270" title="All 2 branches covered.">        if (cacheSize &lt; PAGE_SIZE) {</span>
+<span class="fc" id="L271">            throw new IllegalArgumentException(&quot;the cache must have at least &quot; + PAGE_SIZE + &quot; bytes&quot;);</span>
+        }
+<span class="fc bfc" id="L273" title="All 4 branches covered.">        if (sectionSize &lt;= 0 || sectionSize % PAGE_SIZE != 0) {</span>
+<span class="fc" id="L274">            throw new IllegalArgumentException(&quot;wrong size of the sections: &quot; + sectionSize);</span>
+        }
+<span class="fc" id="L276">        staging.end();</span>
+<span class="fc" id="L277">        path = staging.getPath();</span>
+<span class="fc bfc" id="L278" title="All 2 branches covered.">        if (path == null) {</span>
+<span class="fc" id="L279">            throw new IllegalArgumentException(&quot;the staging has no file&quot;);</span>
+        }
+<span class="fc" id="L281">        this.staging = staging;</span>
+<span class="fc" id="L282">        file = FileChannel.open(path, StandardOpenOption.READ);</span>
+<span class="fc" id="L283">        path.toFile().deleteOnExit();</span>
+<span class="fc" id="L284">        capacity = cacheSize / PAGE_SIZE * PAGE_SIZE;</span>
+
+        // no more slots than pages of the file are ever needed
+<span class="fc" id="L287">        final var fileSize = file.size();</span>
+<span class="fc" id="L288">        final var filePages = (fileSize + PAGE_SIZE - 1) / PAGE_SIZE;</span>
+<span class="fc" id="L289">        this.sectionSize = sectionSize;</span>
+<span class="fc" id="L290">        this.mapper = mapper;</span>
+<span class="fc bfc" id="L291" title="All 2 branches covered.">        unmappable = mapper == null;</span>
+<span class="fc" id="L292">        sections = new MappedByteBuffer[(int) ((fileSize + sectionSize - 1) / sectionSize)];</span>
+<span class="fc" id="L293">        final var maxSlots = (int) Math.max(1L, Math.min(MAX_PAGES, Math.min(cacheSize / PAGE_SIZE, filePages)));</span>
+<span class="fc" id="L294">        hashBits = Math.max(1, Integer.SIZE - Integer.numberOfLeadingZeros(maxSlots - 1));</span>
+<span class="fc" id="L295">        buckets = new int[1 &lt;&lt; hashBits];</span>
+<span class="fc" id="L296">        Arrays.fill(buckets, NONE);</span>
+<span class="fc" id="L297">        buffers = new ByteBuffer[maxSlots];</span>
+<span class="fc" id="L298">        slotPages = new long[maxSlots];</span>
+<span class="fc" id="L299">        lengths = new int[maxSlots];</span>
+<span class="fc" id="L300">        chain = new int[maxSlots];</span>
+<span class="fc" id="L301">        newer = new int[maxSlots];</span>
+<span class="fc" id="L302">        older = new int[maxSlots];</span>
+<span class="fc" id="L303">    }</span>
+
+    /**
+     * Closes and deletes the file, and releases the cache. Calling it more than once has no effect. Afterwards the
+     * frames of this store cannot be read. A file that has been mapped is truncated before deleting it.
+     */
+    @Override
+    public synchronized void close() {
+<span class="fc bfc" id="L311" title="All 2 branches covered.">        if (closed) {</span>
+<span class="fc" id="L312">            return;</span>
+        }
+<span class="fc" id="L314">        closed = true;</span>
+<span class="fc" id="L315">        Arrays.fill(buffers, null);</span>
+<span class="fc" id="L316">        Arrays.fill(sections, null);</span>
+        try {
+<span class="fc" id="L318">            file.close();</span>
+<span class="nc" id="L319">        } catch (final IOException ignored) {</span>
+            // best effort: the file is deleted anyway
+<span class="fc" id="L321">        }</span>
+<span class="fc bfc" id="L322" title="All 2 branches covered.">        if (mapped) {</span>
+<span class="fc" id="L323">            truncate();</span>
+        }
+<span class="fc" id="L325">        staging.close();</span>
+<span class="fc" id="L326">    }</span>
+
+    /**
+     * Gets the way to map files in an operating system.
+     *
+     * @param osName name of the operating system, as in the {@code os.name} property.
+     * @return the mapper, or null in Windows, where a mapped file cannot be deleted.
+     */
+    static SectionMapper mapperOf(final String osName) {
+<span class="fc bfc" id="L335" title="All 2 branches covered.">        return osName.startsWith(&quot;Windows&quot;) ? null</span>
+<span class="fc" id="L336">                : (channel, position, size) -&gt; channel.map(FileChannel.MapMode.READ_ONLY, position, size);</span>
+    }
+
+    /**
+     * Adds a reference of some frames.
+     *
+     * @param bytes size of one of those frames.
+     * @throws IllegalStateException if the store is closed.
+     */
+    synchronized void retain(final long bytes) {
+<span class="fc" id="L346">        checkOpen();</span>
+<span class="fc" id="L347">        references++;</span>
+<span class="fc" id="L348">        frameBytes += bytes;</span>
+<span class="fc" id="L349">    }</span>
+
+    /**
+     * Removes a reference of some frames, and closes the store if it was the last one.
+     *
+     * @param bytes size of one of those frames, as given to {@link #retain(long)}.
+     */
+    synchronized void release(final long bytes) {
+<span class="fc" id="L357">        references--;</span>
+<span class="fc" id="L358">        frameBytes -= bytes;</span>
+<span class="fc bfc" id="L359" title="All 2 branches covered.">        if (references == 0) {</span>
+<span class="fc" id="L360">            close();</span>
+        }
+<span class="fc" id="L362">    }</span>
+
+    /**
+     * Copies the elements of a frame that are in the same page, starting at a position of the visiting order. They are
+     * copied from the page in the cache, from the map of the file, or from the page once it is loaded.
+     *
+     * @param frameOffsets offset of each frame of the animation.
+     * @param elementCount number of elements of each frame of the animation.
+     * @param frame        frame to be read.
+     * @param elements     elements to be read.
+     * @param order        order in which elements are visited, or null to visit them as given.
+     * @param from         first position of the order to be visited.
+     * @param result       array where the values of {@code elements[i]} are stored at {@code 3 * i}.
+     * @return the first position of the order that has not been copied.
+     * @throws IllegalStateException if the store is closed.
+     * @throws UncheckedIOException  if the file cannot be read or ends before an element.
+     * @throws InternalError         if the map of the file cannot be read. The virtual machine can throw it when this
+     *                               method returns, so it is the caller who has to catch it.
+     */
+    synchronized int copy(final long[] frameOffsets, final long elementCount, final int frame, final int[] elements,
+                          final int[] order, final int from, final float[] result) {
+<span class="fc" id="L383">        checkOpen();</span>
+<span class="fc" id="L384">        final var frameOffset = frameOffsets[frame];</span>
+<span class="fc bfc" id="L385" title="All 2 branches covered.">        final var relative = (long) elements[order == null ? from : order[from]] * ELEMENT_BYTES;</span>
+<span class="fc" id="L386">        final var page = (frameOffset + relative) / PAGE_SIZE;</span>
+<span class="fc" id="L387">        final var pageStart = page * PAGE_SIZE;</span>
+
+<span class="fc" id="L389">        var slot = find(page);</span>
+<span class="fc bfc" id="L390" title="All 2 branches covered.">        final var missed = slot == NONE;</span>
+<span class="fc bfc" id="L391" title="All 2 branches covered.">        if (missed) {</span>
+<span class="fc bfc" id="L392" title="All 2 branches covered.">            if (isSparse(elementCount, frameOffset, page, elements, order, from)) {</span>
+<span class="fc" id="L393">                final var index = pageStart / sectionSize;</span>
+<span class="fc" id="L394">                final var section = section(index);</span>
+<span class="fc bfc" id="L395" title="All 2 branches covered.">                if (section != null) {</span>
+<span class="fc" id="L396">                    return copyMapped(section, frameOffset - index * sectionSize, pageStart - index * sectionSize,</span>
+                            elements, order, from, result);
+                }
+            }
+<span class="fc" id="L400">            slot = load(page);</span>
+        } else {
+<span class="fc" id="L402">            moveToNewest(slot);</span>
+        }
+
+        // cached pages and the map have their own loops on purpose: the virtual machine compiles a loop that is shared
+        // by both kinds of buffer into much slower code, for cached pages too
+        // CPD-OFF
+<span class="fc" id="L408">        final var buffer = buffers[slot];</span>
+<span class="fc" id="L409">        final var length = lengths[slot];</span>
+<span class="fc" id="L410">        var i = from;</span>
+<span class="fc bfc" id="L411" title="All 2 branches covered.">        var position = order == null ? i : order[i];</span>
+<span class="fc" id="L412">        var offset = frameOffset + relative;</span>
+        do {
+<span class="fc" id="L414">            final var index = (int) (offset - pageStart);</span>
+<span class="fc bfc" id="L415" title="All 2 branches covered.">            if (index + ELEMENT_BYTES &gt; length) {</span>
+<span class="fc" id="L416">                throw endOfFile();</span>
+            }
+<span class="fc" id="L418">            final var target = position * (ELEMENT_BYTES / Float.BYTES);</span>
+<span class="fc" id="L419">            result[target] = buffer.getFloat(index);</span>
+<span class="fc" id="L420">            result[target + 1] = buffer.getFloat(index + Float.BYTES);</span>
+<span class="fc" id="L421">            result[target + 2] = buffer.getFloat(index + 2 * Float.BYTES);</span>
+<span class="fc" id="L422">            i++;</span>
+<span class="fc bfc" id="L423" title="All 2 branches covered.">            if (i == elements.length) {</span>
+<span class="fc" id="L424">                break;</span>
+            }
+<span class="fc bfc" id="L426" title="All 2 branches covered.">            position = order == null ? i : order[i];</span>
+<span class="fc" id="L427">            offset = frameOffset + (long) elements[position] * ELEMENT_BYTES;</span>
+<span class="fc bfc" id="L428" title="All 2 branches covered.">        } while (offset / PAGE_SIZE == page);</span>
+        // CPD-ON
+
+<span class="fc bfc" id="L431" title="All 2 branches covered.">        if (missed) {</span>
+<span class="fc" id="L432">            readAhead(frameOffsets, frame, relative);</span>
+        }
+<span class="fc" id="L434">        return i;</span>
+    }
+
+    /**
+     * Gets the number of pages read from the file.
+     *
+     * @return number of pages read.
+     */
+    synchronized long getReadCount() {
+<span class="fc" id="L443">        return readCount;</span>
+    }
+
+    /**
+     * Gets the memory of the buffers of the cache.
+     *
+     * @return number of bytes allocated, 0 once closed.
+     */
+    synchronized long getAllocatedBytes() {
+<span class="fc bfc" id="L452" title="All 2 branches covered.">        return closed ? 0L : (long) slots * PAGE_SIZE;</span>
+    }
+
+    /**
+     * Gets the file.
+     *
+     * @return path of the file, or null if it has been deleted.
+     */
+    synchronized Path getPath() {
+<span class="fc" id="L461">        return staging.getPath();</span>
+    }
+
+    /**
+     * Checks that the store has not been closed.
+     *
+     * @throws IllegalStateException if it has.
+     */
+    private void checkOpen() {
+<span class="fc bfc" id="L470" title="All 2 branches covered.">        if (closed) {</span>
+<span class="fc" id="L471">            throw new IllegalStateException(&quot;vertex frames are closed&quot;);</span>
+        }
+<span class="fc" id="L473">    }</span>
+
+    /**
+     * Decides whether the elements of a page that is not in the cache are read from the map of the file.
+     *
+     * @param elementCount number of elements of each frame of the animation.
+     * @param frameOffset  offset of the frame being read.
+     * @param page         page of the element at the first position to be visited.
+     * @param elements     elements to be read.
+     * @param order        positions of the elements sorted by element, or null to visit them as given.
+     * @param from         first position of the order to be visited.
+     * @return true if the map must be used, false if the page must be loaded.
+     */
+    private boolean isSparse(final long elementCount, final long frameOffset, final long page, final int[] elements,
+                             final int[] order, final int from) {
+<span class="fc" id="L488">        final var frameSize = elementCount * ELEMENT_BYTES;</span>
+        // the cache does not hold two frames when half of it is smaller than one
+<span class="fc bfc" id="L490" title="All 6 branches covered.">        if (unmappable || capacity / FRAMES_IN_USE &gt;= frameBytes || frameSize &lt;= PAGE_SIZE) {</span>
+<span class="fc" id="L491">            return false;</span>
+        }
+<span class="fc" id="L493">        final var pageStart = page * PAGE_SIZE;</span>
+        // the first and last pages of a frame are shared with other data
+<span class="fc" id="L495">        final var inPage = (Math.min(frameOffset + frameSize, pageStart + PAGE_SIZE)</span>
+<span class="fc" id="L496">                - Math.max(frameOffset, pageStart)) / ELEMENT_BYTES;</span>
+<span class="fc bfc" id="L497" title="All 2 branches covered.">        if (order != null) {</span>
+            // elements are visited sorted, so the run reaches the threshold if the element that would complete it is
+            // in the page: counting the ones before it would make reading dense pages measurably slower
+<span class="fc" id="L500">            final var last = from + (inPage + SPARSE_FACTOR - 1) / SPARSE_FACTOR - 1;</span>
+<span class="fc bfc" id="L501" title="All 2 branches covered.">            if (last &gt;= elements.length) {</span>
+<span class="fc" id="L502">                return true;</span>
+            }
+<span class="fc" id="L504">            final var offset = frameOffset + (long) elements[order[(int) last]] * ELEMENT_BYTES;</span>
+<span class="fc bfc" id="L505" title="All 2 branches covered.">            return Long.compareUnsigned(offset - pageStart, PAGE_SIZE) &gt;= 0;</span>
+        }
+        // the run is only counted until it is known not to be sparse
+<span class="fc" id="L508">        var i = from + 1;</span>
+<span class="fc bfc" id="L509" title="All 6 branches covered.">        while ((long) (i - from) * SPARSE_FACTOR &lt; inPage &amp;&amp; i &lt; elements.length</span>
+                &amp;&amp; (frameOffset + (long) elements[i] * ELEMENT_BYTES) / PAGE_SIZE == page) {
+<span class="fc" id="L511">            i++;</span>
+        }
+<span class="fc bfc" id="L513" title="All 2 branches covered.">        return (long) (i - from) * SPARSE_FACTOR &lt; inPage;</span>
+    }
+
+    /**
+     * Copies from the map the elements that are in the same page as the one at the first position to be visited.
+     *
+     * @param section    section of the map that has that page.
+     * @param frameStart position of the frame relative to the start of the section, which may be negative.
+     * @param pageStart  position of the page relative to the start of the section.
+     * @param elements   elements to be read.
+     * @param order      order in which elements are visited, or null to visit them as given.
+     * @param from       first position of the order to be visited.
+     * @param result     array where the values of {@code elements[i]} are stored at {@code 3 * i}.
+     * @return the first position of the order that has not been copied.
+     * @throws UncheckedIOException if the section ends before an element.
+     */
+    private static int copyMapped(final ByteBuffer section, final long frameStart, final long pageStart,
+                                  final int[] elements, final int[] order, final int from, final float[] result) {
+        // CPD-OFF: see the loop of the cached pages in copy
+<span class="fc" id="L532">        final var limit = section.capacity();</span>
+<span class="fc" id="L533">        var i = from;</span>
+<span class="fc bfc" id="L534" title="All 2 branches covered.">        var position = order == null ? i : order[i];</span>
+<span class="fc" id="L535">        var offset = frameStart + (long) elements[position] * ELEMENT_BYTES;</span>
+        do {
+<span class="fc bfc" id="L537" title="All 2 branches covered.">            if (offset + ELEMENT_BYTES &gt; limit) {</span>
+<span class="fc" id="L538">                throw endOfFile();</span>
+            }
+<span class="fc" id="L540">            final var index = (int) offset;</span>
+<span class="fc" id="L541">            final var target = position * (ELEMENT_BYTES / Float.BYTES);</span>
+<span class="fc" id="L542">            result[target] = section.getFloat(index);</span>
+<span class="fc" id="L543">            result[target + 1] = section.getFloat(index + Float.BYTES);</span>
+<span class="fc" id="L544">            result[target + 2] = section.getFloat(index + 2 * Float.BYTES);</span>
+<span class="fc" id="L545">            i++;</span>
+<span class="fc bfc" id="L546" title="All 2 branches covered.">            if (i == elements.length) {</span>
+<span class="fc" id="L547">                break;</span>
+            }
+<span class="fc bfc" id="L549" title="All 2 branches covered.">            position = order == null ? i : order[i];</span>
+<span class="fc" id="L550">            offset = frameStart + (long) elements[position] * ELEMENT_BYTES;</span>
+<span class="fc bfc" id="L551" title="All 2 branches covered.">        } while (Long.compareUnsigned(offset - pageStart, PAGE_SIZE) &lt; 0);</span>
+<span class="fc" id="L552">        return i;</span>
+        // CPD-ON
+    }
+
+    /**
+     * Gets a section of the map, mapping it if needed.
+     *
+     * @param index index of the section.
+     * @return the section, or null if the file cannot be mapped.
+     * @throws UncheckedIOException if the section is beyond the end of the file.
+     */
+    private MappedByteBuffer section(final long index) {
+<span class="fc bfc" id="L564" title="All 2 branches covered.">        if (index &gt;= sections.length) {</span>
+<span class="fc" id="L565">            throw endOfFile();</span>
+        }
+<span class="fc" id="L567">        final var i = (int) index;</span>
+<span class="fc bfc" id="L568" title="All 2 branches covered.">        if (sections[i] == null) {</span>
+            try {
+<span class="fc" id="L570">                sections[i] = map(index * sectionSize);</span>
+<span class="fc" id="L571">                mapped = true;</span>
+<span class="fc" id="L572">            } catch (final IOException e) {</span>
+                // mapping is only an optimisation: pages are loaded from now on
+<span class="fc" id="L574">                unmappable = true;</span>
+<span class="fc" id="L575">            }</span>
+        }
+<span class="fc" id="L577">        return sections[i];</span>
+    }
+
+    /**
+     * Maps a section of the file, up to its end. If the thread is interrupted, which closes the channel, the file is
+     * opened again and the section is mapped, and the thread is left interrupted.
+     *
+     * @param position position of the section in the file.
+     * @return the map of the section, in little-endian.
+     * @throws IOException if the file cannot be mapped or opened again.
+     */
+    private MappedByteBuffer map(final long position) throws IOException {
+<span class="fc" id="L589">        var interrupted = false;</span>
+        try {
+            while (true) {
+                try {
+<span class="fc" id="L593">                    final var size = Math.max(0L, Math.min(sectionSize, file.size() - position));</span>
+<span class="fc" id="L594">                    final var section = mapper.map(file, position, size);</span>
+<span class="fc" id="L595">                    section.order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L596">                    return section;</span>
+<span class="fc" id="L597">                } catch (final ClosedByInterruptException e) {</span>
+<span class="fc" id="L598">                    interrupted |= reopen();</span>
+<span class="fc" id="L599">                }</span>
+            }
+        } finally {
+<span class="fc bfc" id="L602" title="All 2 branches covered.">            if (interrupted) {</span>
+<span class="fc" id="L603">                Thread.currentThread().interrupt();</span>
+            }
+        }
+    }
+
+    /**
+     * Truncates the file. The space of a deleted file is not released while it is mapped, and a map cannot be released
+     * explicitly, but truncating the file releases it. It is safe because every read is synchronized and checks first
+     * that the store is not closed, so the map is not accessed anymore.
+     */
+    private void truncate() {
+        // a RandomAccessFile also truncates in an interrupted thread
+<span class="fc" id="L615">        try (var randomAccessFile = new RandomAccessFile(path.toFile(), &quot;rw&quot;)) {</span>
+<span class="fc" id="L616">            randomAccessFile.setLength(0L);</span>
+<span class="nc" id="L617">        } catch (final IOException ignored) {</span>
+            // best effort: the file is deleted anyway
+<span class="fc" id="L619">        }</span>
+<span class="fc" id="L620">    }</span>
+
+    /**
+     * Creates the exception of a file that ends before an element.
+     *
+     * @return the exception.
+     */
+    private static UncheckedIOException endOfFile() {
+<span class="fc" id="L628">        return new UncheckedIOException(new EOFException(&quot;Unexpected end of the file of vertex frames&quot;));</span>
+    }
+
+    /**
+     * Loads the pages of an element of the frames that follow one, if the cache is large enough for that.
+     *
+     * @param frameOffsets offset of each frame of the animation.
+     * @param frame        frame that has been read.
+     * @param relative     position of the element inside a frame.
+     */
+    private void readAhead(final long[] frameOffsets, final int frame, final long relative) {
+        // frames without elements have no size, and they are never read
+<span class="fc" id="L640">        final var wholeFrames = capacity / Math.max(1L, frameBytes);</span>
+<span class="fc bfc" id="L641" title="All 2 branches covered.">        if (wholeFrames &lt; MIN_FRAMES_TO_READ_AHEAD) {</span>
+<span class="fc" id="L642">            return;</span>
+        }
+<span class="fc" id="L644">        final var count = (int) Math.min(Math.min(MAX_READ_AHEAD, wholeFrames - FRAMES_IN_USE),</span>
+                frameOffsets.length - 1L);
+<span class="fc bfc" id="L646" title="All 2 branches covered.">        for (var i = 1; i &lt;= count; i++) {</span>
+<span class="fc" id="L647">            final var next = (int) (((long) frame + i) % frameOffsets.length);</span>
+<span class="fc" id="L648">            final var page = (frameOffsets[next] + relative) / PAGE_SIZE;</span>
+<span class="fc bfc" id="L649" title="All 2 branches covered.">            if (find(page) == NONE) {</span>
+<span class="fc" id="L650">                load(page);</span>
+            }
+        }
+<span class="fc" id="L653">    }</span>
+
+    /**
+     * Finds the slot of a page.
+     *
+     * @param page number of the page.
+     * @return the slot, or {@link #NONE}.
+     */
+    private int find(final long page) {
+<span class="fc" id="L662">        var slot = buckets[bucket(page)];</span>
+<span class="fc bfc" id="L663" title="All 4 branches covered.">        while (slot != NONE &amp;&amp; slotPages[slot] != page) {</span>
+<span class="fc" id="L664">            slot = chain[slot];</span>
+        }
+<span class="fc" id="L666">        return slot;</span>
+    }
+
+    /**
+     * Reads a page that is not in the cache into a new slot, or into the least recently used one.
+     *
+     * @param page number of the page.
+     * @return the slot, which becomes the most recently used one.
+     * @throws UncheckedIOException if the file cannot be read.
+     */
+    private int load(final long page) {
+        final int slot;
+<span class="fc bfc" id="L678" title="All 2 branches covered.">        if (slots &lt; buffers.length) {</span>
+<span class="fc" id="L679">            buffers[slots] = ByteBuffer.allocate(PAGE_SIZE).order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L680">            slot = slots++;</span>
+<span class="fc" id="L681">            slotPages[slot] = NONE;</span>
+<span class="fc" id="L682">            addAsNewest(slot);</span>
+        } else {
+<span class="fc" id="L684">            slot = oldest;</span>
+<span class="fc" id="L685">            evict(slot);</span>
+<span class="fc" id="L686">            moveToNewest(slot);</span>
+        }
+
+        // the slot has no page until it has been read, so a failure leaves nothing wrong in the cache
+        final int length;
+        try {
+<span class="fc" id="L692">            length = readPage(page * PAGE_SIZE, buffers[slot]);</span>
+<span class="nc" id="L693">        } catch (final IOException e) {</span>
+<span class="nc" id="L694">            throw new UncheckedIOException(e);</span>
+<span class="fc" id="L695">        }</span>
+<span class="fc" id="L696">        readCount++;</span>
+<span class="fc" id="L697">        lengths[slot] = length;</span>
+<span class="fc" id="L698">        slotPages[slot] = page;</span>
+<span class="fc" id="L699">        final var bucket = bucket(page);</span>
+<span class="fc" id="L700">        chain[slot] = buckets[bucket];</span>
+<span class="fc" id="L701">        buckets[bucket] = slot;</span>
+<span class="fc" id="L702">        return slot;</span>
+    }
+
+    /**
+     * Reads a page of the file without creating objects. If the thread is interrupted, which closes the channel, the
+     * file is opened again and the page is read, and the thread is left interrupted.
+     *
+     * @param position position of the page in the file.
+     * @param buffer   buffer of the page.
+     * @return number of bytes read, which is less than a page at the end of the file.
+     * @throws IOException if the file cannot be read or opened again.
+     */
+    private int readPage(final long position, final ByteBuffer buffer) throws IOException {
+<span class="fc" id="L715">        var interrupted = false;</span>
+        try {
+            while (true) {
+                try {
+<span class="fc" id="L719">                    buffer.clear();</span>
+<span class="fc bfc" id="L720" title="All 2 branches covered.">                    while (buffer.hasRemaining()) {</span>
+<span class="fc bfc" id="L721" title="All 2 branches covered.">                        if (file.read(buffer, position + buffer.position()) &lt; 0) {</span>
+<span class="fc" id="L722">                            break;</span>
+                        }
+                    }
+<span class="fc" id="L725">                    return buffer.position();</span>
+<span class="fc" id="L726">                } catch (final ClosedByInterruptException e) {</span>
+<span class="fc" id="L727">                    interrupted |= reopen();</span>
+<span class="fc" id="L728">                }</span>
+            }
+        } finally {
+<span class="fc bfc" id="L731" title="All 2 branches covered.">            if (interrupted) {</span>
+<span class="fc" id="L732">                Thread.currentThread().interrupt();</span>
+            }
+        }
+    }
+
+    /**
+     * Opens the file again after an interruption has closed its channel. The interruption is cleared, as it would close
+     * the new channel too, and the caller must restore it.
+     *
+     * @return true if the thread was interrupted.
+     * @throws IOException if the file cannot be opened, in which case the thread is left interrupted.
+     */
+    private boolean reopen() throws IOException {
+<span class="fc" id="L745">        final var interrupted = Thread.interrupted();</span>
+        try {
+<span class="fc" id="L747">            file = FileChannel.open(path, StandardOpenOption.READ);</span>
+<span class="nc" id="L748">        } catch (final IOException e) {</span>
+<span class="nc bnc" id="L749" title="All 2 branches missed.">            if (interrupted) {</span>
+<span class="nc" id="L750">                Thread.currentThread().interrupt();</span>
+            }
+<span class="nc" id="L752">            throw e;</span>
+<span class="fc" id="L753">        }</span>
+<span class="fc" id="L754">        return interrupted;</span>
+    }
+
+    /**
+     * Removes the page of a slot from the hash table.
+     *
+     * @param slot the slot.
+     */
+    private void evict(final int slot) {
+<span class="fc" id="L763">        final var page = slotPages[slot];</span>
+<span class="pc bpc" id="L764" title="1 of 2 branches missed.">        if (page == NONE) {</span>
+<span class="nc" id="L765">            return;</span>
+        }
+<span class="fc" id="L767">        final var bucket = bucket(page);</span>
+<span class="fc bfc" id="L768" title="All 2 branches covered.">        if (buckets[bucket] == slot) {</span>
+<span class="fc" id="L769">            buckets[bucket] = chain[slot];</span>
+        } else {
+<span class="fc" id="L771">            var previous = buckets[bucket];</span>
+<span class="fc bfc" id="L772" title="All 2 branches covered.">            while (chain[previous] != slot) {</span>
+<span class="fc" id="L773">                previous = chain[previous];</span>
+            }
+<span class="fc" id="L775">            chain[previous] = chain[slot];</span>
+        }
+<span class="fc" id="L777">        slotPages[slot] = NONE;</span>
+<span class="fc" id="L778">    }</span>
+
+    /**
+     * Gets the bucket of a page in the hash table.
+     *
+     * @param page number of the page.
+     * @return index of the bucket.
+     */
+    private int bucket(final long page) {
+<span class="fc" id="L787">        return (int) (page * HASH_MULTIPLIER &gt;&gt;&gt; (Long.SIZE - hashBits));</span>
+    }
+
+    /**
+     * Makes a slot of the list of use the most recently used one.
+     *
+     * @param slot the slot.
+     */
+    private void moveToNewest(final int slot) {
+<span class="fc bfc" id="L796" title="All 2 branches covered.">        if (slot == newest) {</span>
+<span class="fc" id="L797">            return;</span>
+        }
+        // it is not the newest one, so there is a newer slot
+<span class="fc" id="L800">        older[newer[slot]] = older[slot];</span>
+<span class="fc bfc" id="L801" title="All 2 branches covered.">        if (slot == oldest) {</span>
+<span class="fc" id="L802">            oldest = newer[slot];</span>
+        } else {
+<span class="fc" id="L804">            newer[older[slot]] = newer[slot];</span>
+        }
+<span class="fc" id="L806">        addAsNewest(slot);</span>
+<span class="fc" id="L807">    }</span>
+
+    /**
+     * Puts a slot that is not in the list of use at its most recently used end.
+     *
+     * @param slot the slot.
+     */
+    private void addAsNewest(final int slot) {
+<span class="fc" id="L815">        older[slot] = newest;</span>
+<span class="fc" id="L816">        newer[slot] = NONE;</span>
+<span class="fc bfc" id="L817" title="All 2 branches covered.">        if (newest == NONE) {</span>
+<span class="fc" id="L818">            oldest = slot;</span>
+        } else {
+<span class="fc" id="L820">            newer[newest] = slot;</span>
+        }
+<span class="fc" id="L822">        newest = slot;</span>
+<span class="fc" id="L823">    }</span>
+
+    /**
+     * Maps part of a file for reading. It is only replaced by tests.
+     */
+    @FunctionalInterface
+    interface SectionMapper {
+
+        /**
+         * Maps part of a file.
+         *
+         * @param channel  the file.
+         * @param position position of the part.
+         * @param size     number of bytes of the part.
+         * @return the map.
+         * @throws IOException if the file cannot be mapped.
+         */
+        MappedByteBuffer map(FileChannel channel, long position, long size) throws IOException;
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

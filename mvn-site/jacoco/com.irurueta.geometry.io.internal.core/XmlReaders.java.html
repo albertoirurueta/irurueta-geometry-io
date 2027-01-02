@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>XmlReaders.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">XmlReaders.java</span></div><h1>XmlReaders.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import java.io.InputStream;
+import javax.xml.stream.XMLInputFactory;
+import javax.xml.stream.XMLStreamException;
+import javax.xml.stream.XMLStreamReader;
+import javax.xml.stream.util.StreamReaderDelegate;
+
+/**
+ * Factory of hardened XML readers, shared by the formats that hold XML (3MF and E57).
+ * The readers reject DTDs and never resolve external entities.
+ */
+public final class XmlReaders {
+
+    /**
+     * Name of the XML stream property that disables external entities in the JDK.
+     */
+    private static final String ACCESS_EXTERNAL_DTD = &quot;javax.xml.accessExternalDTD&quot;;
+
+    /**
+     * Name of the XML stream property that disables external schemas in the JDK.
+     */
+    private static final String ACCESS_EXTERNAL_SCHEMA = &quot;javax.xml.accessExternalSchema&quot;;
+
+    /**
+     * Constructor.
+     */
+    private XmlReaders() {
+    }
+
+    /**
+     * Creates an XML reader that rejects DTDs and never resolves external entities.
+     *
+     * @param in stream with the XML data.
+     * @return XML reader, positioned before the first event.
+     * @throws XMLStreamException if the reader cannot be created. Reading a DTD later throws it too.
+     */
+    public static XMLStreamReader newReader(final InputStream in) throws XMLStreamException {
+<span class="fc" id="L54">        final var factory = XMLInputFactory.newFactory();</span>
+<span class="fc" id="L55">        factory.setProperty(XMLInputFactory.SUPPORT_DTD, true);</span>
+<span class="fc" id="L56">        factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);</span>
+<span class="fc" id="L57">        factory.setProperty(XMLInputFactory.IS_REPLACING_ENTITY_REFERENCES, false);</span>
+<span class="fc" id="L58">        setIfSupported(factory, ACCESS_EXTERNAL_DTD);</span>
+<span class="fc" id="L59">        setIfSupported(factory, ACCESS_EXTERNAL_SCHEMA);</span>
+<span class="fc" id="L60">        return new NoDtdReader(factory.createXMLStreamReader(in));</span>
+    }
+
+    /**
+     * Sets a property of the factory when the implementation supports it.
+     *
+     * @param factory factory to configure.
+     * @param name    name of the property, set to an empty string (no access).
+     */
+    private static void setIfSupported(final XMLInputFactory factory, final String name) {
+<span class="pc bpc" id="L70" title="1 of 2 branches missed.">        if (factory.isPropertySupported(name)) {</span>
+<span class="nc" id="L71">            factory.setProperty(name, &quot;&quot;);</span>
+        }
+<span class="fc" id="L73">    }</span>
+
+    /**
+     * XML reader that fails when it finds a DTD.
+     */
+    private static final class NoDtdReader extends StreamReaderDelegate {
+
+        /**
+         * Constructor.
+         *
+         * @param reader reader to wrap.
+         */
+        NoDtdReader(final XMLStreamReader reader) {
+<span class="fc" id="L86">            super(reader);</span>
+<span class="fc" id="L87">        }</span>
+
+        /**
+         * Gets the next event.
+         *
+         * @return next event.
+         * @throws XMLStreamException if there is a DTD or the data is malformed.
+         */
+        @Override
+        public int next() throws XMLStreamException {
+<span class="fc" id="L97">            return check(super.next());</span>
+        }
+
+        /**
+         * Gets the next start or end element, skipping whitespace, comments and instructions.
+         *
+         * @return next event.
+         * @throws XMLStreamException if there is a DTD or the data is malformed.
+         */
+        @Override
+        public int nextTag() throws XMLStreamException {
+<span class="fc" id="L108">            return check(super.nextTag());</span>
+        }
+
+        /**
+         * Fails if the event is a DTD.
+         *
+         * @param event event.
+         * @return the event.
+         * @throws XMLStreamException if the event is a DTD.
+         */
+        private static int check(final int event) throws XMLStreamException {
+<span class="fc bfc" id="L119" title="All 2 branches covered.">            if (event == DTD) {</span>
+<span class="fc" id="L120">                throw new XMLStreamException(&quot;DTDs are not allowed in XML files&quot;);</span>
+            }
+<span class="fc" id="L122">            return event;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

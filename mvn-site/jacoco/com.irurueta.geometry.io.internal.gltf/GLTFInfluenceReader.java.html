@@ -1,0 +1,245 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GLTFInfluenceReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.gltf</a> &gt; <span class="el_source">GLTFInfluenceReader.java</span></div><h1>GLTFInfluenceReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.gltf;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.internal.core.InfluenceSelector;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Reads the joints and weights of the vertices of a skinned primitive by blocks, from all its pairs of attributes
+ * {@code JOINTS_n} and {@code WEIGHTS_n}, and keeps the influences of each vertex with {@link InfluenceSelector}. The
+ * memory that it uses is that of a block, whatever the number of vertices of the primitive.
+ * &lt;p&gt;
+ * Joints are {@code VEC4} of unsigned bytes or unsigned shorts that are not normalised, and weights {@code VEC4} of
+ * floats or of normalised unsigned bytes or unsigned shorts.
+ * &lt;p&gt;
+ * Instances are not thread safe.
+ */
+final class GLTFInfluenceReader {
+
+    /**
+     * Maximum number of vertices of a block.
+     */
+    static final int BLOCK_ELEMENTS = 4096;
+
+    /**
+     * Number of influences of a vertex in each pair of attributes.
+     */
+    private static final int PAIR_INFLUENCES = 4;
+
+    /**
+     * Accessors of the joints, one for each pair.
+     */
+    private final List&lt;GLTFAccessorReader&gt; joints;
+
+    /**
+     * Accessors of the weights, one for each pair.
+     */
+    private final List&lt;GLTFAccessorReader&gt; weights;
+
+    /**
+     * Number of joints of the skin.
+     */
+    private final int jointCount;
+
+    /**
+     * Joints of a block of one pair.
+     */
+<span class="fc" id="L65">    private final int[] jointBlock = new int[BLOCK_ELEMENTS * PAIR_INFLUENCES];</span>
+
+    /**
+     * Weights of a block of one pair.
+     */
+<span class="fc" id="L70">    private final float[] weightBlock = new float[BLOCK_ELEMENTS * PAIR_INFLUENCES];</span>
+
+    /**
+     * Joints of a block of all the pairs, with those of each vertex together.
+     */
+    private final int[] candidateJoints;
+
+    /**
+     * Weights of a block of all the pairs, with those of each vertex together.
+     */
+    private final float[] candidateWeights;
+
+    /**
+     * Constructor.
+     *
+     * @param joints     accessors of the joints, one for each pair.
+     * @param weights    accessors of the weights, one for each pair.
+     * @param jointCount number of joints of the skin.
+     */
+    private GLTFInfluenceReader(final List&lt;GLTFAccessorReader&gt; joints, final List&lt;GLTFAccessorReader&gt; weights,
+<span class="fc" id="L90">                                final int jointCount) {</span>
+<span class="fc" id="L91">        this.joints = joints;</span>
+<span class="fc" id="L92">        this.weights = weights;</span>
+<span class="fc" id="L93">        this.jointCount = jointCount;</span>
+<span class="fc" id="L94">        candidateJoints = new int[BLOCK_ELEMENTS * PAIR_INFLUENCES * joints.size()];</span>
+<span class="fc" id="L95">        candidateWeights = new float[candidateJoints.length];</span>
+<span class="fc" id="L96">    }</span>
+
+    /**
+     * Opens every pair of attributes {@code JOINTS_n} and {@code WEIGHTS_n} of a primitive, from 0 until the first
+     * number for which both are absent.
+     *
+     * @param document   document that describes the accessors.
+     * @param accessors  opener of the accessors of the document.
+     * @param attributes accessor of each attribute of the primitive.
+     * @param count      number of vertices of the primitive.
+     * @param jointCount number of joints of the skin.
+     * @return reader of the influences, or null if the primitive has no pair 0.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a pair has only one of its attributes, or an accessor is not valid.
+     */
+    static GLTFInfluenceReader open(final GLTFDocument document, final GLTFAccessors accessors,
+                                    final Map&lt;String, Integer&gt; attributes, final long count, final int jointCount)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L114">        final var joints = new ArrayList&lt;GLTFAccessorReader&gt;();</span>
+<span class="fc" id="L115">        final var weights = new ArrayList&lt;GLTFAccessorReader&gt;();</span>
+<span class="fc" id="L116">        for (var set = 0; ; set++) {</span>
+<span class="fc" id="L117">            final var jointsName = GLTFFormat.ATTRIBUTE_JOINTS_PREFIX + set;</span>
+<span class="fc" id="L118">            final var weightsName = GLTFFormat.ATTRIBUTE_WEIGHTS_PREFIX + set;</span>
+<span class="fc" id="L119">            final var jointsIndex = attributes.get(jointsName);</span>
+<span class="fc" id="L120">            final var weightsIndex = attributes.get(weightsName);</span>
+<span class="fc bfc" id="L121" title="All 4 branches covered.">            if (jointsIndex == null &amp;&amp; weightsIndex == null) {</span>
+<span class="fc" id="L122">                break;</span>
+            }
+<span class="fc bfc" id="L124" title="All 4 branches covered.">            if (jointsIndex == null || weightsIndex == null) {</span>
+<span class="fc bfc" id="L125" title="All 2 branches covered.">                throw new GeometryDataException(&quot;A primitive has &quot; + (jointsIndex == null ? weightsName : jointsName)</span>
+<span class="fc bfc" id="L126" title="All 2 branches covered.">                        + &quot; without &quot; + (jointsIndex == null ? jointsName : weightsName));</span>
+            }
+<span class="fc" id="L128">            joints.add(openJoints(document, accessors, jointsName, jointsIndex, count));</span>
+<span class="fc" id="L129">            weights.add(openWeights(document, accessors, weightsName, weightsIndex, count));</span>
+        }
+<span class="fc bfc" id="L131" title="All 2 branches covered.">        return joints.isEmpty() ? null : new GLTFInfluenceReader(joints, weights, jointCount);</span>
+    }
+
+    /**
+     * Reads the influences of a block of vertices.
+     * &lt;p&gt;
+     * The influences of the vertex {@code start + i} of the primitive are written as those of the vertex {@code i} of
+     * the target, so the target only needs room for {@code n} vertices and each block overwrites the previous one. A
+     * joint that is not in the skin is ignored when its weight is not over 0.
+     *
+     * @param start  index of the first vertex of the block.
+     * @param n      number of vertices of the block, at most {@link #BLOCK_ELEMENTS}.
+     * @param target where the influences are written, from its first vertex.
+     * @throws IOException               if an I/O error occurs.
+     * @throws GeometryDataException     if the vertices are out of the accessors, the data is not valid, or a joint
+     *                                   with a weight over 0 is not in the skin.
+     * @throws IllegalArgumentException  if the block has more than {@link #BLOCK_ELEMENTS} vertices.
+     * @throws IndexOutOfBoundsException if the target has no room for the vertices.
+     */
+    void readBlock(final long start, final int n, final InfluenceSelector.Target target)
+            throws IOException, GeometryDataException {
+<span class="fc bfc" id="L152" title="All 2 branches covered.">        if (n &gt; BLOCK_ELEMENTS) {</span>
+<span class="fc" id="L153">            throw new IllegalArgumentException(&quot;A block has at most &quot; + BLOCK_ELEMENTS + &quot; vertices: &quot; + n);</span>
+        }
+<span class="fc" id="L155">        final var pairs = joints.size();</span>
+<span class="fc" id="L156">        final var candidates = pairs * PAIR_INFLUENCES;</span>
+<span class="fc bfc" id="L157" title="All 2 branches covered.">        for (var pair = 0; pair &lt; pairs; pair++) {</span>
+<span class="fc" id="L158">            joints.get(pair).readInts(start, n, jointBlock, 0);</span>
+<span class="fc" id="L159">            weights.get(pair).readFloats(start, n, weightBlock, 0);</span>
+<span class="fc" id="L160">            checkJoints(pair, n * PAIR_INFLUENCES);</span>
+<span class="fc bfc" id="L161" title="All 2 branches covered.">            for (var i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L162">                final var source = i * PAIR_INFLUENCES;</span>
+<span class="fc" id="L163">                final var destination = i * candidates + pair * PAIR_INFLUENCES;</span>
+<span class="fc" id="L164">                System.arraycopy(jointBlock, source, candidateJoints, destination, PAIR_INFLUENCES);</span>
+<span class="fc" id="L165">                System.arraycopy(weightBlock, source, candidateWeights, destination, PAIR_INFLUENCES);</span>
+            }
+        }
+<span class="fc bfc" id="L168" title="All 2 branches covered.">        for (var i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L169">            InfluenceSelector.select(candidateJoints, candidateWeights, i * candidates, candidates, target, i);</span>
+        }
+<span class="fc" id="L171">    }</span>
+
+    /**
+     * Opens an accessor of joints.
+     *
+     * @param document  document that describes the accessors.
+     * @param accessors opener of the accessors of the document.
+     * @param name      name of the attribute.
+     * @param index     index of the accessor.
+     * @param count     number of vertices.
+     * @return reader of the accessor.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the accessor is not valid.
+     */
+    private static GLTFAccessorReader openJoints(final GLTFDocument document, final GLTFAccessors accessors,
+                                                 final String name, final int index, final long count)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L188">        final var accessor = document.getAccessors().get(index);</span>
+<span class="fc bfc" id="L189" title="All 4 branches covered.">        if (accessor.normalized() || !isUnsignedByteOrShort(accessor.componentType())) {</span>
+<span class="fc" id="L190">            throw new GeometryDataException(name + &quot; must be unsigned bytes or shorts that are not normalised&quot;);</span>
+        }
+<span class="fc" id="L192">        return accessors.open(index, GLTFFormat.TYPE_VEC4, count);</span>
+    }
+
+    /**
+     * Opens an accessor of weights.
+     *
+     * @param document  document that describes the accessors.
+     * @param accessors opener of the accessors of the document.
+     * @param name      name of the attribute.
+     * @param index     index of the accessor.
+     * @param count     number of vertices.
+     * @return reader of the accessor.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the accessor is not valid.
+     */
+    private static GLTFAccessorReader openWeights(final GLTFDocument document, final GLTFAccessors accessors,
+                                                  final String name, final int index, final long count)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L210">        final var accessor = document.getAccessors().get(index);</span>
+<span class="fc bfc" id="L211" title="All 2 branches covered.">        if (accessor.componentType() != GLTFFormat.COMPONENT_TYPE_FLOAT</span>
+<span class="pc bpc" id="L212" title="1 of 4 branches missed.">                &amp;&amp; (!accessor.normalized() || !isUnsignedByteOrShort(accessor.componentType()))) {</span>
+<span class="fc" id="L213">            throw new GeometryDataException(name + &quot; must be float or normalised unsigned byte or short&quot;);</span>
+        }
+<span class="fc" id="L215">        return accessors.open(index, GLTFFormat.TYPE_VEC4, count);</span>
+    }
+
+    /**
+     * Indicates whether a component type is that of unsigned bytes or unsigned shorts.
+     *
+     * @param componentType component type.
+     * @return true if it is one of them.
+     */
+    private static boolean isUnsignedByteOrShort(final int componentType) {
+<span class="fc bfc" id="L225" title="All 4 branches covered.">        return componentType == GLTFFormat.COMPONENT_TYPE_UNSIGNED_BYTE</span>
+                || componentType == GLTFFormat.COMPONENT_TYPE_UNSIGNED_SHORT;
+    }
+
+    /**
+     * Checks that the joints with a weight over 0 of the block of a pair are in the skin.
+     *
+     * @param pair   number of the pair.
+     * @param length number of valid values of the block.
+     * @throws GeometryDataException if a joint is not in the skin.
+     */
+    private void checkJoints(final int pair, final int length) throws GeometryDataException {
+<span class="fc bfc" id="L237" title="All 2 branches covered.">        for (var i = 0; i &lt; length; i++) {</span>
+<span class="fc bfc" id="L238" title="All 4 branches covered.">            if (jointBlock[i] &gt;= jointCount &amp;&amp; weightBlock[i] &gt; 0.0f) {</span>
+<span class="fc" id="L239">                throw new GeometryDataException(GLTFFormat.ATTRIBUTE_JOINTS_PREFIX + pair + &quot; has the joint &quot;</span>
+                        + jointBlock[i] + &quot; and the skin has &quot; + jointCount + &quot; joints&quot;);
+            }
+        }
+<span class="fc" id="L243">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

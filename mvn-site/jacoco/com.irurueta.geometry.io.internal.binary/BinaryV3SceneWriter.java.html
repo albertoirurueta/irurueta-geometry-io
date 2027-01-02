@@ -1,0 +1,356 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>BinaryV3SceneWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.binary</a> &gt; <span class="el_source">BinaryV3SceneWriter.java</span></div><h1>BinaryV3SceneWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.binary;
+
+import com.irurueta.geometry.io.Animation;
+import com.irurueta.geometry.io.AnimationChannel;
+import com.irurueta.geometry.io.NodeTransform;
+import com.irurueta.geometry.io.Scene;
+import com.irurueta.geometry.io.SceneCamera;
+import com.irurueta.geometry.io.SceneNode;
+import com.irurueta.geometry.io.SceneSkin;
+import com.irurueta.geometry.io.TransformOperation;
+import com.irurueta.geometry.io.internal.core.SceneParts;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * Writes the content of the sections of a scene and of its animations (see {@link BinaryV3Format} and the
+ * specification in the documentation), through the helpers of a {@link BinaryV3Writer}, which starts and ends each
+ * section.
+ * &lt;p&gt;
+ * A string is its length in bytes of UTF-8 (32 bits, {@code 0xffffffff} when it is null) followed by its bytes, and
+ * zeros up to the next multiple of 8 bytes. Every array of doubles starts at a multiple of 8 bytes.
+ */
+final class BinaryV3SceneWriter {
+
+    /**
+     * Number of values of a matrix.
+     */
+    private static final int MATRIX_VALUES = 16;
+
+    /**
+     * Position of the start control times among the arrays of a B&amp;eacute;zier channel.
+     */
+    private static final int START_CONTROL_TIMES = 2;
+
+    /**
+     * Writer of the file.
+     */
+    private final BinaryV3Writer writer;
+
+    /**
+     * Constructor.
+     *
+     * @param writer writer of the file.
+     */
+<span class="fc" id="L60">    BinaryV3SceneWriter(final BinaryV3Writer writer) {</span>
+<span class="fc" id="L61">        this.writer = writer;</span>
+<span class="fc" id="L62">    }</span>
+
+    /**
+     * Writes the section of a scene: its header, cameras, nodes and skins. Materials are stored in their own sections
+     * and animations too.
+     *
+     * @param scene         scene to write.
+     * @param materialCount number of materials of the scene, which are the first ones of the file.
+     * @throws IOException if an I/O error occurs.
+     */
+    void writeScene(final Scene scene, final int materialCount) throws IOException {
+<span class="fc" id="L73">        final var cameras = scene.getCameras();</span>
+<span class="fc" id="L74">        final var skins = scene.getSkins();</span>
+<span class="fc" id="L75">        writer.putInt(BinaryV3Format.SCENE_HEADER_SIZE);</span>
+<span class="fc" id="L76">        writer.putInt(materialCount);</span>
+<span class="fc" id="L77">        writer.putInt(cameras.size());</span>
+<span class="fc" id="L78">        writer.putInt(scene.getNodeCount());</span>
+<span class="fc" id="L79">        writer.putInt(skins.size());</span>
+<span class="fc" id="L80">        writer.putInt(0);</span>
+<span class="fc bfc" id="L81" title="All 2 branches covered.">        for (final var camera : cameras) {</span>
+<span class="fc" id="L82">            writeCamera(camera);</span>
+<span class="fc" id="L83">        }</span>
+<span class="fc bfc" id="L84" title="All 2 branches covered.">        for (final var node : scene.getNodes()) {</span>
+<span class="fc" id="L85">            writeNode(node);</span>
+<span class="fc" id="L86">        }</span>
+<span class="fc bfc" id="L87" title="All 2 branches covered.">        for (final var skin : skins) {</span>
+<span class="fc" id="L88">            writeSkin(skin);</span>
+<span class="fc" id="L89">        }</span>
+<span class="fc" id="L90">    }</span>
+
+    /**
+     * Writes the section of an animation.
+     *
+     * @param animation animation to write.
+     * @throws IOException if an I/O error occurs.
+     */
+    void writeAnimation(final Animation animation) throws IOException {
+<span class="fc" id="L99">        final var channels = animation.getChannels();</span>
+<span class="fc" id="L100">        writer.putDouble(animation.getDuration());</span>
+<span class="fc" id="L101">        writer.putInt(channels.size());</span>
+<span class="fc" id="L102">        writeString(animation.getName());</span>
+<span class="fc bfc" id="L103" title="All 2 branches covered.">        for (final var channel : channels) {</span>
+<span class="fc" id="L104">            writeChannel(channel);</span>
+<span class="fc" id="L105">        }</span>
+<span class="fc" id="L106">    }</span>
+
+    /**
+     * Writes a camera.
+     *
+     * @param camera camera to write.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeCamera(final SceneCamera camera) throws IOException {
+<span class="fc bfc" id="L115" title="All 2 branches covered.">        final var perspective = camera.getType() == SceneCamera.Type.PERSPECTIVE;</span>
+<span class="fc" id="L116">        var flags = 0;</span>
+<span class="fc bfc" id="L117" title="All 2 branches covered.">        if (camera.isHorizontal()) {</span>
+<span class="fc" id="L118">            flags |= BinaryV3Format.CAMERA_FLAG_HORIZONTAL;</span>
+        }
+<span class="fc bfc" id="L120" title="All 2 branches covered.">        if (camera.isAspectRatioAvailable()) {</span>
+<span class="fc" id="L121">            flags |= BinaryV3Format.CAMERA_FLAG_ASPECT_RATIO;</span>
+        }
+<span class="fc bfc" id="L123" title="All 2 branches covered.">        writer.putInt(perspective ? BinaryV3Format.CAMERA_PERSPECTIVE : BinaryV3Format.CAMERA_ORTHOGRAPHIC);</span>
+<span class="fc" id="L124">        writer.putInt(flags);</span>
+<span class="fc" id="L125">        writeString(camera.getName());</span>
+<span class="fc bfc" id="L126" title="All 2 branches covered.">        if (perspective) {</span>
+<span class="fc bfc" id="L127" title="All 2 branches covered.">            writer.putDouble(camera.isHorizontal() ? camera.getHorizontalFieldOfView()</span>
+<span class="fc" id="L128">                    : camera.getVerticalFieldOfView());</span>
+<span class="fc" id="L129">            writer.putDouble(camera.getAspectRatio());</span>
+        } else {
+<span class="fc" id="L131">            writer.putDouble(camera.getHalfWidth());</span>
+<span class="fc" id="L132">            writer.putDouble(camera.getHalfHeight());</span>
+        }
+<span class="fc" id="L134">        writer.putDouble(camera.getNear());</span>
+<span class="fc" id="L135">        writer.putDouble(camera.getFar());</span>
+<span class="fc" id="L136">    }</span>
+
+    /**
+     * Writes a node.
+     *
+     * @param node node to write.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeNode(final SceneNode node) throws IOException {
+<span class="fc" id="L145">        final var parent = node.getParent();</span>
+<span class="fc" id="L146">        final var transform = node.getLocalTransform();</span>
+<span class="fc" id="L147">        final var weights = node.getMorphWeights();</span>
+<span class="fc bfc" id="L148" title="All 2 branches covered.">        writer.putInt(parent != null ? parent.getIndex() : Scene.NO_PARENT);</span>
+<span class="fc" id="L149">        writer.putInt(node.getCameraIndex());</span>
+<span class="fc" id="L150">        writer.putInt(code(transform.getType()));</span>
+<span class="fc bfc" id="L151" title="All 2 branches covered.">        writer.putInt(node.isVisible() ? BinaryV3Format.NODE_FLAG_VISIBLE : 0);</span>
+<span class="fc" id="L152">        writer.putInt(transform.getOperations().size());</span>
+<span class="fc" id="L153">        writer.putInt(weights.length);</span>
+<span class="fc" id="L154">        writeString(node.getName());</span>
+<span class="fc" id="L155">        writeTransform(transform);</span>
+<span class="fc" id="L156">        writeDoubles(weights);</span>
+<span class="fc" id="L157">    }</span>
+
+    /**
+     * Writes the values of the transform of a node.
+     *
+     * @param transform transform to write.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeTransform(final NodeTransform transform) throws IOException {
+<span class="fc bfc" id="L166" title="All 3 branches covered.">        switch (transform.getType()) {</span>
+            case TRANSLATION_ROTATION_SCALE -&gt; {
+<span class="fc" id="L168">                writeDoubles(transform.getTranslation());</span>
+<span class="fc" id="L169">                writeDoubles(transform.getRotation());</span>
+<span class="fc" id="L170">                writeDoubles(transform.getScale());</span>
+<span class="fc" id="L171">            }</span>
+            case MATRIX -&gt; {
+<span class="fc" id="L173">                final var matrix = new double[MATRIX_VALUES];</span>
+<span class="fc" id="L174">                transform.getMatrix(matrix, 0);</span>
+<span class="fc" id="L175">                writeDoubles(matrix);</span>
+<span class="fc" id="L176">            }</span>
+            default -&gt; {
+<span class="fc bfc" id="L178" title="All 2 branches covered.">                for (final var operation : transform.getOperations()) {</span>
+<span class="fc" id="L179">                    writeOperation(operation);</span>
+<span class="fc" id="L180">                }</span>
+            }
+        }
+<span class="fc" id="L183">    }</span>
+
+    /**
+     * Writes a transform operation.
+     *
+     * @param operation operation to write.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeOperation(final TransformOperation operation) throws IOException {
+<span class="fc" id="L192">        final var values = operation.getValues();</span>
+<span class="fc" id="L193">        writer.putInt(code(operation.getType()));</span>
+<span class="fc" id="L194">        writeString(operation.getName());</span>
+<span class="fc" id="L195">        writer.putInt(values.length);</span>
+<span class="fc" id="L196">        writer.writePadding();</span>
+<span class="fc" id="L197">        writeDoubles(values);</span>
+<span class="fc" id="L198">    }</span>
+
+    /**
+     * Writes a skin.
+     *
+     * @param skin skin to write.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeSkin(final SceneSkin skin) throws IOException {
+<span class="fc" id="L207">        final var jointCount = skin.getJointCount();</span>
+<span class="fc" id="L208">        writer.putInt(jointCount);</span>
+<span class="fc" id="L209">        writer.putInt(skin.getSkeletonRoot());</span>
+<span class="fc" id="L210">        writeString(skin.getName());</span>
+<span class="fc bfc" id="L211" title="All 2 branches covered.">        for (var i = 0; i &lt; jointCount; i++) {</span>
+<span class="fc" id="L212">            writer.putInt(skin.getJoint(i));</span>
+        }
+<span class="fc" id="L214">        writer.writePadding();</span>
+<span class="fc" id="L215">        final var matrix = new double[MATRIX_VALUES];</span>
+<span class="fc bfc" id="L216" title="All 2 branches covered.">        for (var i = 0; i &lt; jointCount; i++) {</span>
+<span class="fc" id="L217">            skin.getInverseBindMatrix(i, matrix, 0);</span>
+<span class="fc" id="L218">            writeDoubles(matrix);</span>
+        }
+<span class="fc" id="L220">    }</span>
+
+    /**
+     * Writes a channel of an animation. A B&amp;eacute;zier channel also has the number of its control times, which can be
+     * one per segment or one per segment and component.
+     *
+     * @param channel channel to write.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeChannel(final AnimationChannel channel) throws IOException {
+<span class="fc" id="L230">        final var target = channel.getTarget();</span>
+<span class="fc" id="L231">        final var arrays = SceneParts.channelArrays(channel);</span>
+<span class="fc" id="L232">        writer.putInt(code(target.getProperty()));</span>
+<span class="fc" id="L233">        writer.putInt(target.getIndex());</span>
+<span class="fc" id="L234">        writer.putInt(target.getOperation());</span>
+<span class="fc" id="L235">        writer.putInt(target.getFirstComponent());</span>
+<span class="fc" id="L236">        writer.putInt(target.getComponentCount());</span>
+<span class="fc" id="L237">        writer.putInt(code(channel.getInterpolation()));</span>
+<span class="fc" id="L238">        writer.putInt(arrays[0].length);</span>
+<span class="fc" id="L239">        writer.putInt(arrays[1].length);</span>
+<span class="fc bfc" id="L240" title="All 2 branches covered.">        if (channel.getInterpolation() == AnimationChannel.Interpolation.BEZIER) {</span>
+<span class="fc" id="L241">            writer.putInt(arrays[START_CONTROL_TIMES].length);</span>
+<span class="fc" id="L242">            writer.putInt(0);</span>
+        }
+<span class="fc bfc" id="L244" title="All 2 branches covered.">        for (final var array : arrays) {</span>
+<span class="fc" id="L245">            writeDoubles(array);</span>
+        }
+<span class="fc" id="L247">    }</span>
+
+    /**
+     * Writes a string, padded to 8 bytes.
+     *
+     * @param value string to write, which can be null.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeString(final String value) throws IOException {
+<span class="fc bfc" id="L256" title="All 2 branches covered.">        if (value == null) {</span>
+<span class="fc" id="L257">            writer.putInt(BinaryV3Format.NULL_STRING_LENGTH);</span>
+        } else {
+<span class="fc" id="L259">            final var bytes = value.getBytes(StandardCharsets.UTF_8);</span>
+<span class="fc" id="L260">            writer.putInt(bytes.length);</span>
+<span class="fc" id="L261">            writer.writeBytes(bytes);</span>
+        }
+<span class="fc" id="L263">        writer.writePadding();</span>
+<span class="fc" id="L264">    }</span>
+
+    /**
+     * Writes doubles.
+     *
+     * @param values values to write.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeDoubles(final double[] values) throws IOException {
+<span class="fc bfc" id="L273" title="All 2 branches covered.">        for (final var value : values) {</span>
+<span class="fc" id="L274">            writer.putDouble(value);</span>
+        }
+<span class="fc" id="L276">    }</span>
+
+    /**
+     * Gets the code of a type of transform.
+     *
+     * @param type type of transform.
+     * @return code stored in the file.
+     */
+    private static int code(final NodeTransform.Type type) {
+<span class="fc bfc" id="L285" title="All 3 branches covered.">        return switch (type) {</span>
+<span class="fc" id="L286">            case TRANSLATION_ROTATION_SCALE -&gt; BinaryV3Format.TRANSFORM_TRANSLATION_ROTATION_SCALE;</span>
+<span class="fc" id="L287">            case MATRIX -&gt; BinaryV3Format.TRANSFORM_MATRIX;</span>
+<span class="fc" id="L288">            case OPERATIONS -&gt; BinaryV3Format.TRANSFORM_OPERATIONS;</span>
+        };
+    }
+
+    /**
+     * Gets the code of a type of transform operation.
+     *
+     * @param type type of operation.
+     * @return code stored in the file.
+     */
+    private static int code(final TransformOperation.Type type) {
+<span class="fc bfc" id="L299" title="All 7 branches covered.">        return switch (type) {</span>
+<span class="fc" id="L300">            case TRANSLATION -&gt; BinaryV3Format.OPERATION_TRANSLATION;</span>
+<span class="fc" id="L301">            case AXIS_ROTATION -&gt; BinaryV3Format.OPERATION_AXIS_ROTATION;</span>
+<span class="fc" id="L302">            case QUATERNION_ROTATION -&gt; BinaryV3Format.OPERATION_QUATERNION_ROTATION;</span>
+<span class="fc" id="L303">            case SCALE -&gt; BinaryV3Format.OPERATION_SCALE;</span>
+<span class="fc" id="L304">            case MATRIX -&gt; BinaryV3Format.OPERATION_MATRIX;</span>
+<span class="fc" id="L305">            case SKEW -&gt; BinaryV3Format.OPERATION_SKEW;</span>
+<span class="fc" id="L306">            case LOOK_AT -&gt; BinaryV3Format.OPERATION_LOOK_AT;</span>
+        };
+    }
+
+    /**
+     * Gets the code of an animated property.
+     *
+     * @param property animated property.
+     * @return code stored in the file.
+     */
+    private static int code(final AnimationChannel.Property property) {
+<span class="fc bfc" id="L317" title="All 19 branches covered.">        return switch (property) {</span>
+<span class="fc" id="L318">            case TRANSLATION -&gt; BinaryV3Format.PROPERTY_CODE_TRANSLATION;</span>
+<span class="fc" id="L319">            case ROTATION -&gt; BinaryV3Format.PROPERTY_CODE_ROTATION;</span>
+<span class="fc" id="L320">            case SCALE -&gt; BinaryV3Format.PROPERTY_CODE_SCALE;</span>
+<span class="fc" id="L321">            case VISIBILITY -&gt; BinaryV3Format.PROPERTY_CODE_VISIBILITY;</span>
+<span class="fc" id="L322">            case BASE_COLOR -&gt; BinaryV3Format.PROPERTY_CODE_BASE_COLOR;</span>
+<span class="fc" id="L323">            case EMISSIVE_COLOR -&gt; BinaryV3Format.PROPERTY_CODE_EMISSIVE_COLOR;</span>
+<span class="fc" id="L324">            case AMBIENT_COLOR -&gt; BinaryV3Format.PROPERTY_CODE_AMBIENT_COLOR;</span>
+<span class="fc" id="L325">            case DIFFUSE_COLOR -&gt; BinaryV3Format.PROPERTY_CODE_DIFFUSE_COLOR;</span>
+<span class="fc" id="L326">            case SPECULAR_COLOR -&gt; BinaryV3Format.PROPERTY_CODE_SPECULAR_COLOR;</span>
+<span class="fc" id="L327">            case VERTICAL_FIELD_OF_VIEW -&gt; BinaryV3Format.PROPERTY_CODE_VERTICAL_FIELD_OF_VIEW;</span>
+<span class="fc" id="L328">            case ASPECT_RATIO -&gt; BinaryV3Format.PROPERTY_CODE_ASPECT_RATIO;</span>
+<span class="fc" id="L329">            case HALF_WIDTH -&gt; BinaryV3Format.PROPERTY_CODE_HALF_WIDTH;</span>
+<span class="fc" id="L330">            case HALF_HEIGHT -&gt; BinaryV3Format.PROPERTY_CODE_HALF_HEIGHT;</span>
+<span class="fc" id="L331">            case NEAR -&gt; BinaryV3Format.PROPERTY_CODE_NEAR;</span>
+<span class="fc" id="L332">            case FAR -&gt; BinaryV3Format.PROPERTY_CODE_FAR;</span>
+<span class="fc" id="L333">            case MORPH_WEIGHTS -&gt; BinaryV3Format.PROPERTY_CODE_MORPH_WEIGHTS;</span>
+<span class="fc" id="L334">            case OPERATION -&gt; BinaryV3Format.PROPERTY_CODE_OPERATION;</span>
+<span class="fc" id="L335">            case OPACITY -&gt; BinaryV3Format.PROPERTY_CODE_OPACITY;</span>
+<span class="fc" id="L336">            case HORIZONTAL_FIELD_OF_VIEW -&gt; BinaryV3Format.PROPERTY_CODE_HORIZONTAL_FIELD_OF_VIEW;</span>
+        };
+    }
+
+    /**
+     * Gets the code of an interpolation.
+     *
+     * @param interpolation interpolation.
+     * @return code stored in the file.
+     */
+    private static int code(final AnimationChannel.Interpolation interpolation) {
+<span class="fc bfc" id="L347" title="All 5 branches covered.">        return switch (interpolation) {</span>
+<span class="fc" id="L348">            case STEP -&gt; BinaryV3Format.INTERPOLATION_STEP;</span>
+<span class="fc" id="L349">            case LINEAR -&gt; BinaryV3Format.INTERPOLATION_LINEAR;</span>
+<span class="fc" id="L350">            case CUBICSPLINE -&gt; BinaryV3Format.INTERPOLATION_CUBICSPLINE;</span>
+<span class="fc" id="L351">            case BEZIER -&gt; BinaryV3Format.INTERPOLATION_BEZIER;</span>
+<span class="fc" id="L352">            case HERMITE -&gt; BinaryV3Format.INTERPOLATION_HERMITE;</span>
+        };
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

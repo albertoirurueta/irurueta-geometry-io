@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PlanarOutput.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">PlanarOutput.java</span></div><h1>PlanarOutput.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import java.io.BufferedOutputStream;
+import java.io.Closeable;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * Holds one temporary file for each named array of a format that stores its arrays one after another (e.g. SPZ or
+ * VTK), so arrays produced interleaved (vertex by vertex) can be written in planar order without keeping them in
+ * memory. Closing it deletes the temporary files.
+ */
+<span class="fc" id="L34">public final class PlanarOutput implements Closeable {</span>
+
+    /**
+     * Size of the blocks used to copy data.
+     */
+    private static final int BLOCK_SIZE = 64 * 1024;
+
+    /**
+     * Prefix of the temporary files.
+     */
+    private static final String PREFIX = &quot;planar-&quot;;
+
+    /**
+     * Suffix of the temporary files.
+     */
+    private static final String SUFFIX = &quot;.tmp&quot;;
+
+    /**
+     * Files of the arrays by name.
+     */
+<span class="fc" id="L54">    private final Map&lt;String, File&gt; files = new LinkedHashMap&lt;&gt;();</span>
+
+    /**
+     * Open streams of the arrays by name.
+     */
+<span class="fc" id="L59">    private final Map&lt;String, OutputStream&gt; streams = new LinkedHashMap&lt;&gt;();</span>
+
+    /**
+     * Closes all the streams and deletes all the temporary files.
+     *
+     * @throws IOException if a stream cannot be closed or a file cannot be deleted; all the files are tried anyway.
+     */
+    @Override
+    public void close() throws IOException {
+<span class="fc" id="L68">        IOException failure = null;</span>
+<span class="pc bpc" id="L69" title="1 of 2 branches missed.">        for (final var out : streams.values()) {</span>
+            try {
+<span class="nc" id="L71">                out.close();</span>
+<span class="nc" id="L72">            } catch (final IOException e) {</span>
+<span class="nc" id="L73">                failure = e;</span>
+<span class="nc" id="L74">            }</span>
+<span class="nc" id="L75">        }</span>
+<span class="fc" id="L76">        streams.clear();</span>
+<span class="fc bfc" id="L77" title="All 2 branches covered.">        for (final var file : files.values()) {</span>
+            try {
+<span class="fc" id="L79">                Files.deleteIfExists(file.toPath());</span>
+<span class="nc" id="L80">            } catch (final IOException e) {</span>
+<span class="nc" id="L81">                failure = e;</span>
+<span class="fc" id="L82">            }</span>
+<span class="fc" id="L83">        }</span>
+<span class="fc" id="L84">        files.clear();</span>
+<span class="pc bpc" id="L85" title="1 of 2 branches missed.">        if (failure != null) {</span>
+<span class="nc" id="L86">            throw failure;</span>
+        }
+<span class="fc" id="L88">    }</span>
+
+    /**
+     * Gets the stream where the bytes of an array are written, creating its temporary file the first time.
+     *
+     * @param name name of the array.
+     * @return stream of the array; it is closed by {@link #length(String)}, {@link #copyTo(String, OutputStream)}
+     * and {@link #close()}.
+     * @throws IOException if the temporary file cannot be created.
+     */
+    public OutputStream stream(final String name) throws IOException {
+<span class="fc" id="L99">        var out = streams.get(name);</span>
+<span class="fc bfc" id="L100" title="All 2 branches covered.">        if (out == null) {</span>
+<span class="fc" id="L101">            var file = files.get(name);</span>
+<span class="fc bfc" id="L102" title="All 2 branches covered.">            if (file != null) {</span>
+<span class="fc" id="L103">                throw new IOException(&quot;Array &quot; + name + &quot; is already finished&quot;);</span>
+            }
+<span class="fc" id="L105">            file = Files.createTempFile(PREFIX, SUFFIX).toFile();</span>
+<span class="fc" id="L106">            files.put(name, file);</span>
+<span class="fc" id="L107">            out = new BufferedOutputStream(Files.newOutputStream(file.toPath()), BLOCK_SIZE);</span>
+<span class="fc" id="L108">            streams.put(name, out);</span>
+        }
+<span class="fc" id="L110">        return out;</span>
+    }
+
+    /**
+     * Gets the number of bytes written to an array. No more bytes can be written afterwards.
+     *
+     * @param name name of the array.
+     * @return number of bytes (0 if the array was never written).
+     * @throws IOException if the file cannot be flushed.
+     */
+    public long length(final String name) throws IOException {
+<span class="fc" id="L121">        finish(name);</span>
+<span class="fc" id="L122">        final var file = files.get(name);</span>
+<span class="fc bfc" id="L123" title="All 2 branches covered.">        return file != null ? file.length() : 0L;</span>
+    }
+
+    /**
+     * Copies the bytes of an array to a destination, in blocks. The destination is not closed.
+     *
+     * @param name        name of the array.
+     * @param destination destination of the bytes.
+     * @throws IOException if reading or writing fails.
+     */
+    public void copyTo(final String name, final OutputStream destination) throws IOException {
+<span class="fc" id="L134">        finish(name);</span>
+<span class="fc" id="L135">        final var file = files.get(name);</span>
+<span class="fc bfc" id="L136" title="All 2 branches covered.">        if (file == null) {</span>
+<span class="fc" id="L137">            return;</span>
+        }
+<span class="fc" id="L139">        try (InputStream in = new FileInputStream(file)) {</span>
+<span class="fc" id="L140">            final var buffer = new byte[BLOCK_SIZE];</span>
+            int n;
+<span class="fc bfc" id="L142" title="All 2 branches covered.">            while ((n = in.read(buffer)) &gt;= 0) {</span>
+<span class="fc" id="L143">                destination.write(buffer, 0, n);</span>
+            }
+        }
+<span class="fc" id="L146">    }</span>
+
+    /**
+     * Closes the stream of an array, if open.
+     *
+     * @param name name of the array.
+     * @throws IOException if it cannot be closed.
+     */
+    private void finish(final String name) throws IOException {
+<span class="fc" id="L155">        final var out = streams.remove(name);</span>
+<span class="fc bfc" id="L156" title="All 2 branches covered.">        if (out != null) {</span>
+<span class="fc" id="L157">            out.close();</span>
+        }
+<span class="fc" id="L159">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

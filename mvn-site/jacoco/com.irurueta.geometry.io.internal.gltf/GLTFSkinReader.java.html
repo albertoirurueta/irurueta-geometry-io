@@ -1,0 +1,196 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GLTFSkinReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.gltf</a> &gt; <span class="el_source">GLTFSkinReader.java</span></div><h1>GLTFSkinReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.gltf;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.SceneSkin;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * Reads the skins of a glTF document that the meshes of a scene use, as {@link SceneSkin} instances of that scene.
+ * &lt;p&gt;
+ * A skin is used when a node that the scene reaches has a mesh and refers to it. The other skins are not converted nor
+ * checked beyond what {@link GLTFDocument#readSkins()} checks, because a file can have several scenes and their joints
+ * may not exist in the one that is read.
+ * &lt;p&gt;
+ * The inverse bind matrices go from the space of the mesh to the space of each joint in the bind pose. They are read by
+ * blocks, and only one for each joint.
+ * &lt;p&gt;
+ * Instances are not thread safe.
+ */
+public final class GLTFSkinReader {
+
+    /**
+     * Number of values of a 4x4 matrix.
+     */
+    private static final int MATRIX_LENGTH = 16;
+
+    /**
+     * Number of matrices read at a time from an accessor.
+     */
+    private static final int BLOCK_SIZE = 1024;
+
+    /**
+     * Start of the messages about an accessor, after the skin that uses it.
+     */
+    private static final String ACCESSOR = &quot;: the accessor &quot;;
+
+    /**
+     * Unit of the number of joints in the messages.
+     */
+    private static final String JOINTS = &quot; joints&quot;;
+
+    /**
+     * Document that describes the skins.
+     */
+    private final GLTFDocument document;
+
+    /**
+     * Opens the accessors of the inverse bind matrices.
+     */
+    private final GLTFAccessors accessors;
+
+    /**
+     * Scene of the document and position of each of its nodes in it.
+     */
+    private final GLTFScene.Hierarchy hierarchy;
+
+    /**
+     * Constructor.
+     *
+     * @param document  document that describes the skins.
+     * @param buffers   source of the data of the buffers.
+     * @param hierarchy scene of the document and position of each of its nodes in it.
+     * @throws IllegalArgumentException if an argument is null.
+     */
+    public GLTFSkinReader(final GLTFDocument document, final GLTFBuffers buffers,
+<span class="fc" id="L83">                          final GLTFScene.Hierarchy hierarchy) {</span>
+<span class="fc bfc" id="L84" title="All 6 branches covered.">        if (document == null || buffers == null || hierarchy == null) {</span>
+<span class="fc" id="L85">            throw new IllegalArgumentException(&quot;document, buffers and hierarchy must not be null&quot;);</span>
+        }
+<span class="fc" id="L87">        this.document = document;</span>
+<span class="fc" id="L88">        accessors = new GLTFAccessors(document, buffers);</span>
+<span class="fc" id="L89">        this.hierarchy = hierarchy;</span>
+<span class="fc" id="L90">    }</span>
+
+    /**
+     * Reads the skins of the document. It moves the file accesses of the document and its buffers.
+     *
+     * @param attributes attributes of the nodes of the asset, in the order of the document; empty when the asset has no
+     *                   nodes.
+     * @return one element for each skin of the document, null for those that no reached node with a mesh uses. Its
+     * joints and skeleton root are indices of nodes of the scene; a root that the scene does not reach is
+     * {@link SceneSkin#NO_SKELETON_ROOT}.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the skins are not valid, or a used skin has more than
+     *                               {@link SceneSkin#MAX_JOINTS} joints, a joint that the scene does not reach, or an
+     *                               accessor of inverse bind matrices that is not of type {@code MAT4} of floats, has
+     *                               fewer elements than joints or values that are not finite, or cannot be read.
+     */
+    public List&lt;SceneSkin&gt; read(final List&lt;GLTFDocument.NodeAttributes&gt; attributes)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L108">        final var skins = document.readSkins();</span>
+<span class="fc" id="L109">        final var used = new boolean[skins.size()];</span>
+<span class="fc" id="L110">        final var nodes = document.getNodes();</span>
+<span class="fc" id="L111">        final var sceneNodes = hierarchy.sceneNodes();</span>
+<span class="fc bfc" id="L112" title="All 2 branches covered.">        for (var i = 0; i &lt; attributes.size(); i++) {</span>
+<span class="fc" id="L113">            final var skin = attributes.get(i).skin();</span>
+<span class="fc bfc" id="L114" title="All 6 branches covered.">            if (skin &gt;= 0 &amp;&amp; sceneNodes[i] != GLTFScene.NONE &amp;&amp; nodes.get(i).mesh() &gt;= 0) {</span>
+<span class="fc" id="L115">                used[skin] = true;</span>
+            }
+        }
+
+<span class="fc" id="L119">        final var result = new ArrayList&lt;SceneSkin&gt;(skins.size());</span>
+<span class="fc bfc" id="L120" title="All 2 branches covered.">        for (var i = 0; i &lt; used.length; i++) {</span>
+<span class="fc bfc" id="L121" title="All 2 branches covered.">            result.add(used[i] ? convert(skins.get(i), &quot;skins[&quot; + i + &quot;]&quot;) : null);</span>
+        }
+<span class="fc" id="L123">        return Collections.unmodifiableList(result);</span>
+    }
+
+    /**
+     * Converts a skin of the document into a skin of the scene.
+     *
+     * @param skin  skin of the document.
+     * @param owner description of the skin for the messages.
+     * @return skin of the scene.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the skin is not valid.
+     */
+    private SceneSkin convert(final GLTFDocument.Skin skin, final String owner)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L137">        final var nodes = skin.joints();</span>
+<span class="fc bfc" id="L138" title="All 2 branches covered.">        if (nodes.length &gt; SceneSkin.MAX_JOINTS) {</span>
+<span class="fc" id="L139">            throw new GeometryDataException(owner + &quot; has more than &quot; + SceneSkin.MAX_JOINTS + JOINTS);</span>
+        }
+<span class="fc" id="L141">        final var sceneNodes = hierarchy.sceneNodes();</span>
+<span class="fc" id="L142">        final var joints = new int[nodes.length];</span>
+<span class="fc bfc" id="L143" title="All 2 branches covered.">        for (var i = 0; i &lt; nodes.length; i++) {</span>
+<span class="fc" id="L144">            joints[i] = sceneNodes[nodes[i]];</span>
+<span class="fc bfc" id="L145" title="All 2 branches covered.">            if (joints[i] == GLTFScene.NONE) {</span>
+<span class="fc" id="L146">                throw new GeometryDataException(owner + &quot;: the joint node &quot; + nodes[i] + &quot; is not in the scene&quot;);</span>
+            }
+        }
+        // a node that is not reached is -1, which is also the value of a skin without skeleton root
+<span class="fc bfc" id="L150" title="All 4 branches covered.">        final var root = skin.skeleton() &lt; 0 || sceneNodes[skin.skeleton()] == GLTFScene.NONE</span>
+<span class="fc" id="L151">                ? SceneSkin.NO_SKELETON_ROOT : sceneNodes[skin.skeleton()];</span>
+<span class="fc bfc" id="L152" title="All 2 branches covered.">        final var matrices = skin.inverseBindMatrices() &lt; 0</span>
+<span class="fc" id="L153">                ? null : readMatrices(skin.inverseBindMatrices(), joints.length, owner);</span>
+<span class="fc" id="L154">        return new SceneSkin(skin.name(), joints, matrices, root);</span>
+    }
+
+    /**
+     * Reads the inverse bind matrices of the joints of a skin.
+     *
+     * @param index  index of the accessor.
+     * @param joints number of joints.
+     * @param owner  description of the skin for the messages.
+     * @return 16 values for each joint, in column-major order.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the accessor is not valid.
+     */
+    private double[] readMatrices(final int index, final int joints, final String owner)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L169">        final var accessor = document.getAccessors().get(index);</span>
+<span class="fc bfc" id="L170" title="All 2 branches covered.">        if (!GLTFFormat.TYPE_MAT4.equals(accessor.type())</span>
+<span class="fc bfc" id="L171" title="All 2 branches covered.">                || accessor.componentType() != GLTFFormat.COMPONENT_TYPE_FLOAT) {</span>
+<span class="fc" id="L172">            throw new GeometryDataException(owner + ACCESSOR + index</span>
+                    + &quot; of inverse bind matrices must be of type MAT4 of floats&quot;);
+        }
+<span class="fc bfc" id="L175" title="All 2 branches covered.">        if (accessor.count() &lt; joints) {</span>
+<span class="fc" id="L176">            throw new GeometryDataException(owner + ACCESSOR + index + &quot; has &quot; + accessor.count()</span>
+                    + &quot; inverse bind matrices for &quot; + joints + JOINTS);
+        }
+
+<span class="fc" id="L180">        final var reader = accessors.open(index, GLTFFormat.TYPE_MAT4, accessor.count());</span>
+<span class="fc" id="L181">        final var result = new double[joints * MATRIX_LENGTH];</span>
+<span class="fc" id="L182">        final var block = new float[Math.min(joints, BLOCK_SIZE) * MATRIX_LENGTH];</span>
+<span class="fc bfc" id="L183" title="All 2 branches covered.">        for (var start = 0; start &lt; joints; start += BLOCK_SIZE) {</span>
+<span class="fc" id="L184">            final var n = Math.min(BLOCK_SIZE, joints - start);</span>
+<span class="fc" id="L185">            reader.readFloats(start, n, block, 0);</span>
+<span class="fc bfc" id="L186" title="All 2 branches covered.">            for (var i = 0; i &lt; n * MATRIX_LENGTH; i++) {</span>
+<span class="fc bfc" id="L187" title="All 2 branches covered.">                if (!Float.isFinite(block[i])) {</span>
+<span class="fc" id="L188">                    throw new GeometryDataException(owner + ACCESSOR + index + &quot; has values that are not finite&quot;);</span>
+                }
+<span class="fc" id="L190">                result[start * MATRIX_LENGTH + i] = block[i];</span>
+            }
+        }
+<span class="fc" id="L193">        return result;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

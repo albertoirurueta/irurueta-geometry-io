@@ -1,0 +1,459 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>USDZPackageWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.usd</a> &gt; <span class="el_source">USDZPackageWriter.java</span></div><h1>USDZPackageWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.usd;
+
+import java.io.Closeable;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.zip.CRC32;
+
+/**
+ * Writes a USDZ package: an uncompressed ZIP archive whose entries are stored (method 0, no data descriptor and no
+ * encryption) and whose data starts at a multiple of 64 bytes, as the USDZ specification requires.
+ * &lt;p&gt;
+ * It is written here instead of using {@link java.util.zip.ZipOutputStream} because that class cannot guarantee
+ * stored entries with aligned data. Alignment is obtained, as OpenUSD's {@code zipFile.cpp} does, with a padding
+ * extra field in the local header of each entry. Like OpenUSD, ZIP64 is not supported: a package is limited to
+ * 4 GiB and 65535 files, and anything over that is an {@link IOException} that tells to write a plain layer.
+ * &lt;p&gt;
+ * The date of every entry is fixed, so the same input always produces the same bytes. Names are encoded as UTF-8.
+ * The memory used grows with the number of files (name, CRC, size and offset of each one), never with their size.
+ */
+public class USDZPackageWriter implements Closeable {
+
+    /**
+     * Largest value that a 32 bit field of a ZIP file holds.
+     */
+    public static final long MAX_UINT32 = 0xFFFFFFFFL;
+
+    /**
+     * Largest number of files that the end record of a ZIP file counts without ZIP64.
+     */
+    public static final int MAX_FILES = 0xFFFF;
+
+    /**
+     * Alignment in bytes of the data of every entry.
+     */
+    static final int DATA_ALIGNMENT = 64;
+
+    /**
+     * Estimated bytes that each entry adds to its data (local header, padding and central directory header) used
+     * by {@link #checkZipLimits(int, long)}, which does not know the names.
+     */
+    private static final int ESTIMATED_OVERHEAD_PER_FILE = 512;
+
+    /**
+     * Size in bytes of a local file header, without name and extra field.
+     */
+    private static final int LOCAL_HEADER_SIZE = 30;
+
+    /**
+     * Size in bytes of a central directory header, without name.
+     */
+    private static final int CENTRAL_HEADER_SIZE = 46;
+
+    /**
+     * Size in bytes of the end of central directory record.
+     */
+    private static final int END_RECORD_SIZE = 22;
+
+    /**
+     * Size in bytes of the header of an extra field.
+     */
+    private static final int EXTRA_HEADER_SIZE = 4;
+
+    /**
+     * Identifier of the padding extra field (arbitrary, unreserved, the one that OpenUSD uses).
+     */
+    private static final int PADDING_HEADER_ID = 0x1986;
+
+    /**
+     * Signature of a local file header.
+     */
+    private static final int LOCAL_SIGNATURE = 0x04034b50;
+
+    /**
+     * Signature of a central directory header.
+     */
+    private static final int CENTRAL_SIGNATURE = 0x02014b50;
+
+    /**
+     * Signature of the end of central directory record.
+     */
+    private static final int END_SIGNATURE = 0x06054b50;
+
+    /**
+     * Version needed to extract and version made by (2.0).
+     */
+    private static final short VERSION = 20;
+
+    /**
+     * General purpose flags: bit 11 states that names are UTF-8.
+     */
+    private static final short FLAGS_UTF8 = 0x0800;
+
+    /**
+     * Fixed modification time (00:00:00) in MS-DOS format.
+     */
+    private static final short DOS_TIME = 0;
+
+    /**
+     * Fixed modification date (1980-01-01) in MS-DOS format.
+     */
+    private static final short DOS_DATE = 0x0021;
+
+    /**
+     * Size in bytes of the block used to copy data.
+     */
+    private static final int COPY_BLOCK_SIZE = 64 * 1024;
+
+    /**
+     * Largest length in bytes of a name.
+     */
+    private static final int MAX_NAME_BYTES = 0xFFFF;
+
+    /**
+     * Largest padding in bytes that an entry needs (alignment minus one, plus one alignment when it is under the
+     * size of an extra field header).
+     */
+    private static final int MAX_PADDING = 2 * DATA_ALIGNMENT;
+
+    /**
+     * Output where the package is written. It is never closed.
+     */
+    private final OutputStream out;
+
+    /**
+     * Largest size or offset accepted.
+     */
+    private final long maxSize;
+
+    /**
+     * Largest number of files accepted.
+     */
+    private final int maxFiles;
+
+    /**
+     * Names already added.
+     */
+<span class="fc" id="L158">    private final HashSet&lt;String&gt; names = new HashSet&lt;&gt;();</span>
+
+    /**
+     * Central directory entries of the files added.
+     */
+<span class="fc" id="L163">    private final ArrayList&lt;Entry&gt; entries = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Padding bytes (all zero) written after the header of the extra field.
+     */
+<span class="fc" id="L168">    private final byte[] zeros = new byte[MAX_PADDING];</span>
+
+    /**
+     * Block used to copy data.
+     */
+<span class="fc" id="L173">    private final byte[] block = new byte[COPY_BLOCK_SIZE];</span>
+
+    /**
+     * Number of bytes written so far.
+     */
+    private long position;
+
+    /**
+     * Indicates that the package has been completed.
+     */
+    private boolean closed;
+
+    /**
+     * Constructor with lower limits, for tests.
+     *
+     * @param out      output where the package is written.
+     * @param maxSize  largest size or offset accepted.
+     * @param maxFiles largest number of files accepted.
+     */
+<span class="fc" id="L192">    public USDZPackageWriter(final OutputStream out, final long maxSize, final int maxFiles) {</span>
+<span class="fc bfc" id="L193" title="All 2 branches covered.">        if (out == null) {</span>
+<span class="fc" id="L194">            throw new IllegalArgumentException(&quot;out must not be null&quot;);</span>
+        }
+<span class="fc" id="L196">        this.out = out;</span>
+<span class="fc" id="L197">        this.maxSize = maxSize;</span>
+<span class="fc" id="L198">        this.maxFiles = maxFiles;</span>
+<span class="fc" id="L199">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param out output where the package is written. It is flushed but never closed by this class.
+     */
+    USDZPackageWriter(final OutputStream out) {
+<span class="fc" id="L207">        this(out, MAX_UINT32, MAX_FILES);</span>
+<span class="fc" id="L208">    }</span>
+
+    /**
+     * Writes the central directory and the end record. The output is flushed but not closed. Calling it again has
+     * no effect. The directory always starts within the limit, because {@code add} rejects data that would end
+     * beyond it.
+     *
+     * @throws IOException if writing fails.
+     */
+    @Override
+    public void close() throws IOException {
+<span class="fc bfc" id="L219" title="All 2 branches covered.">        if (closed) {</span>
+<span class="fc" id="L220">            return;</span>
+        }
+<span class="fc" id="L222">        closed = true;</span>
+
+<span class="fc" id="L224">        final var directoryOffset = position;</span>
+<span class="fc bfc" id="L225" title="All 2 branches covered.">        for (final var entry : entries) {</span>
+<span class="fc" id="L226">            final var buffer = ByteBuffer.allocate(CENTRAL_HEADER_SIZE + entry.name.length)</span>
+<span class="fc" id="L227">                    .order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L228">            buffer.putInt(CENTRAL_SIGNATURE);</span>
+<span class="fc" id="L229">            buffer.putShort(VERSION);</span>
+<span class="fc" id="L230">            buffer.putShort(VERSION);</span>
+<span class="fc" id="L231">            buffer.putShort(FLAGS_UTF8);</span>
+<span class="fc" id="L232">            buffer.putShort((short) 0);</span>
+<span class="fc" id="L233">            buffer.putShort(DOS_TIME);</span>
+<span class="fc" id="L234">            buffer.putShort(DOS_DATE);</span>
+<span class="fc" id="L235">            buffer.putInt((int) entry.crc);</span>
+<span class="fc" id="L236">            buffer.putInt((int) entry.size);</span>
+<span class="fc" id="L237">            buffer.putInt((int) entry.size);</span>
+<span class="fc" id="L238">            buffer.putShort((short) entry.name.length);</span>
+<span class="fc" id="L239">            buffer.putShort((short) 0);</span>
+<span class="fc" id="L240">            buffer.putShort((short) 0);</span>
+<span class="fc" id="L241">            buffer.putShort((short) 0);</span>
+<span class="fc" id="L242">            buffer.putShort((short) 0);</span>
+<span class="fc" id="L243">            buffer.putInt(0);</span>
+<span class="fc" id="L244">            buffer.putInt((int) entry.offset);</span>
+<span class="fc" id="L245">            buffer.put(entry.name);</span>
+<span class="fc" id="L246">            write(buffer.array(), 0, buffer.position());</span>
+<span class="fc" id="L247">        }</span>
+<span class="fc" id="L248">        final var directorySize = position - directoryOffset;</span>
+
+<span class="fc" id="L250">        final var end = ByteBuffer.allocate(END_RECORD_SIZE).order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L251">        end.putInt(END_SIGNATURE);</span>
+<span class="fc" id="L252">        end.putShort((short) 0);</span>
+<span class="fc" id="L253">        end.putShort((short) 0);</span>
+<span class="fc" id="L254">        end.putShort((short) entries.size());</span>
+<span class="fc" id="L255">        end.putShort((short) entries.size());</span>
+<span class="fc" id="L256">        end.putInt((int) directorySize);</span>
+<span class="fc" id="L257">        end.putInt((int) directoryOffset);</span>
+<span class="fc" id="L258">        end.putShort((short) 0);</span>
+<span class="fc" id="L259">        write(end.array(), 0, END_RECORD_SIZE);</span>
+<span class="fc" id="L260">        out.flush();</span>
+<span class="fc" id="L261">    }</span>
+
+    /**
+     * Same as {@link #checkZipLimits(int, long)} with explicit limits, for tests.
+     *
+     * @param fileCount     number of files of the package.
+     * @param totalDataSize sum of the sizes in bytes of the data of all files.
+     * @param maxSize       largest size or offset accepted.
+     * @param maxFiles      largest number of files accepted.
+     * @throws IOException if there are more files or more bytes than accepted.
+     */
+    public static void checkLimits(final int fileCount, final long totalDataSize, final long maxSize,
+            final int maxFiles) throws IOException {
+<span class="fc bfc" id="L274" title="All 2 branches covered.">        if (fileCount &gt; maxFiles) {</span>
+<span class="fc" id="L275">            throw new IOException(tooManyFilesMessage(fileCount, maxFiles));</span>
+        }
+<span class="fc bfc" id="L277" title="All 2 branches covered.">        if (totalDataSize + (long) fileCount * ESTIMATED_OVERHEAD_PER_FILE &gt; maxSize) {</span>
+<span class="fc" id="L278">            throw new IOException(tooLargeMessage(maxSize));</span>
+        }
+<span class="fc" id="L280">    }</span>
+
+    /**
+     * Adds a file to the package. Its data is copied and must have exactly the given size and CRC.
+     *
+     * @param name file name inside the package, using {@code /} as separator.
+     * @param size number of bytes of the data.
+     * @param crc  CRC-32 of the data.
+     * @param data data of the file. It is read and not closed.
+     * @throws IOException              if the package is closed, a limit is exceeded, the data does not have the
+     *                                  given size or CRC, or writing fails.
+     * @throws IllegalArgumentException if the name is null, empty, too long or repeated, or the size is negative.
+     */
+    public void add(final String name, final long size, final long crc, final InputStream data) throws IOException {
+<span class="fc bfc" id="L294" title="All 2 branches covered.">        if (closed) {</span>
+<span class="fc" id="L295">            throw new IOException(&quot;package is closed&quot;);</span>
+        }
+<span class="fc bfc" id="L297" title="All 4 branches covered.">        if (name == null || name.isEmpty()) {</span>
+<span class="fc" id="L298">            throw new IllegalArgumentException(&quot;name must not be empty&quot;);</span>
+        }
+<span class="fc bfc" id="L300" title="All 4 branches covered.">        if (size &lt; 0 || data == null) {</span>
+<span class="fc" id="L301">            throw new IllegalArgumentException(&quot;size must not be negative and data must not be null&quot;);</span>
+        }
+<span class="fc" id="L303">        final var nameBytes = name.getBytes(StandardCharsets.UTF_8);</span>
+<span class="fc bfc" id="L304" title="All 2 branches covered.">        if (nameBytes.length &gt; MAX_NAME_BYTES) {</span>
+<span class="fc" id="L305">            throw new IllegalArgumentException(&quot;name is too long&quot;);</span>
+        }
+<span class="fc bfc" id="L307" title="All 2 branches covered.">        if (names.contains(name)) {</span>
+<span class="fc" id="L308">            throw new IllegalArgumentException(&quot;repeated name: &quot; + name);</span>
+        }
+<span class="fc bfc" id="L310" title="All 2 branches covered.">        if (entries.size() &gt;= maxFiles) {</span>
+<span class="fc" id="L311">            throw new IOException(tooManyFilesMessage(entries.size() + 1, maxFiles));</span>
+        }
+<span class="pc bpc" id="L313" title="1 of 4 branches missed.">        if (size &gt; maxSize || position &gt; maxSize) {</span>
+<span class="fc" id="L314">            throw new IOException(tooLargeMessage(maxSize));</span>
+        }
+
+<span class="fc" id="L317">        final var dataStart = position + LOCAL_HEADER_SIZE + nameBytes.length;</span>
+<span class="fc" id="L318">        final var padding = paddingFor(dataStart);</span>
+<span class="fc bfc" id="L319" title="All 2 branches covered.">        if (dataStart + padding + size &gt; maxSize) {</span>
+<span class="fc" id="L320">            throw new IOException(tooLargeMessage(maxSize));</span>
+        }
+
+<span class="pc bpc" id="L323" title="1 of 2 branches missed.">        final var extraLength = padding &gt; 0 ? EXTRA_HEADER_SIZE : 0;</span>
+<span class="fc" id="L324">        final var header = ByteBuffer.allocate(LOCAL_HEADER_SIZE + nameBytes.length + extraLength)</span>
+<span class="fc" id="L325">                .order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L326">        header.putInt(LOCAL_SIGNATURE);</span>
+<span class="fc" id="L327">        header.putShort(VERSION);</span>
+<span class="fc" id="L328">        header.putShort(FLAGS_UTF8);</span>
+<span class="fc" id="L329">        header.putShort((short) 0);</span>
+<span class="fc" id="L330">        header.putShort(DOS_TIME);</span>
+<span class="fc" id="L331">        header.putShort(DOS_DATE);</span>
+<span class="fc" id="L332">        header.putInt((int) crc);</span>
+<span class="fc" id="L333">        header.putInt((int) size);</span>
+<span class="fc" id="L334">        header.putInt((int) size);</span>
+<span class="fc" id="L335">        header.putShort((short) nameBytes.length);</span>
+<span class="fc" id="L336">        header.putShort((short) padding);</span>
+<span class="fc" id="L337">        header.put(nameBytes);</span>
+<span class="pc bpc" id="L338" title="1 of 2 branches missed.">        if (padding &gt; 0) {</span>
+<span class="fc" id="L339">            header.putShort((short) PADDING_HEADER_ID);</span>
+<span class="fc" id="L340">            header.putShort((short) (padding - EXTRA_HEADER_SIZE));</span>
+        }
+<span class="fc" id="L342">        final var localOffset = position;</span>
+<span class="fc" id="L343">        write(header.array(), 0, header.position());</span>
+<span class="fc bfc" id="L344" title="All 2 branches covered.">        if (padding &gt; EXTRA_HEADER_SIZE) {</span>
+<span class="fc" id="L345">            write(zeros, 0, padding - EXTRA_HEADER_SIZE);</span>
+        }
+
+<span class="fc" id="L348">        copy(size, crc, data);</span>
+
+<span class="fc" id="L350">        names.add(name);</span>
+<span class="fc" id="L351">        entries.add(new Entry(nameBytes, crc, size, localOffset));</span>
+<span class="fc" id="L352">    }</span>
+
+    /**
+     * Checks, before the output is opened, that a package with the given files can be written. It is an estimation
+     * of the offsets, because names are not known: {@link #add(String, long, long, InputStream)} checks the exact
+     * values.
+     *
+     * @param fileCount     number of files of the package.
+     * @param totalDataSize sum of the sizes in bytes of the data of all files.
+     * @throws IOException if there are more than 65535 files or the package would be over 4 GiB.
+     */
+    static void checkZipLimits(final int fileCount, final long totalDataSize) throws IOException {
+<span class="fc" id="L364">        checkLimits(fileCount, totalDataSize, MAX_UINT32, MAX_FILES);</span>
+<span class="fc" id="L365">    }</span>
+
+    /**
+     * Gets the padding needed so that data starting after the given position, once the extra field is written, is
+     * a multiple of the alignment.
+     *
+     * @param dataStart position where data would start without padding.
+     * @return number of bytes of the extra field (header included), or 0 if none is needed.
+     */
+    private static int paddingFor(final long dataStart) {
+<span class="fc" id="L375">        var padding = (int) (DATA_ALIGNMENT - (dataStart % DATA_ALIGNMENT));</span>
+<span class="pc bpc" id="L376" title="1 of 2 branches missed.">        if (padding == DATA_ALIGNMENT) {</span>
+<span class="nc" id="L377">            padding = 0;</span>
+<span class="fc bfc" id="L378" title="All 2 branches covered.">        } else if (padding &lt; EXTRA_HEADER_SIZE) {</span>
+<span class="fc" id="L379">            padding += DATA_ALIGNMENT;</span>
+        }
+<span class="fc" id="L381">        return padding;</span>
+    }
+
+    /**
+     * Builds the message of too many files.
+     *
+     * @param count    number of files.
+     * @param maxFiles limit.
+     * @return message.
+     */
+    private static String tooManyFilesMessage(final int count, final int maxFiles) {
+<span class="fc" id="L392">        return &quot;A USDZ package cannot have more than &quot; + maxFiles + &quot; files (&quot; + count</span>
+                + &quot;). Write a plain USDC or USDA layer instead.&quot;;
+    }
+
+    /**
+     * Builds the message of a package that is too large.
+     *
+     * @param maxSize limit.
+     * @return message.
+     */
+    private static String tooLargeMessage(final long maxSize) {
+<span class="fc" id="L403">        return &quot;A USDZ package cannot be larger than &quot; + maxSize</span>
+                + &quot; bytes (ZIP64 is not supported by USD). Write a plain USDC or USDA layer instead.&quot;;
+    }
+
+    /**
+     * Copies the data of a file, checking its size and CRC.
+     *
+     * @param size expected size.
+     * @param crc  expected CRC-32.
+     * @param data source.
+     * @throws IOException if the data does not match or writing fails.
+     */
+    private void copy(final long size, final long crc, final InputStream data) throws IOException {
+<span class="fc" id="L416">        final var checksum = new CRC32();</span>
+<span class="fc" id="L417">        var remaining = size;</span>
+<span class="fc bfc" id="L418" title="All 2 branches covered.">        while (remaining &gt; 0) {</span>
+<span class="fc" id="L419">            final var read = data.read(block, 0, (int) Math.min(block.length, remaining));</span>
+<span class="fc bfc" id="L420" title="All 2 branches covered.">            if (read &lt; 0) {</span>
+<span class="fc" id="L421">                throw new IOException(&quot;data is shorter than the declared size &quot; + size);</span>
+            }
+<span class="fc" id="L423">            checksum.update(block, 0, read);</span>
+<span class="fc" id="L424">            write(block, 0, read);</span>
+<span class="fc" id="L425">            remaining -= read;</span>
+<span class="fc" id="L426">        }</span>
+<span class="fc bfc" id="L427" title="All 2 branches covered.">        if (data.read() &gt;= 0) {</span>
+<span class="fc" id="L428">            throw new IOException(&quot;data is longer than the declared size &quot; + size);</span>
+        }
+<span class="fc bfc" id="L430" title="All 2 branches covered.">        if (checksum.getValue() != (crc &amp; MAX_UINT32)) {</span>
+<span class="fc" id="L431">            throw new IOException(&quot;data does not match the declared CRC&quot;);</span>
+        }
+<span class="fc" id="L433">    }</span>
+
+    /**
+     * Writes bytes and counts them.
+     *
+     * @param bytes  source.
+     * @param offset first byte.
+     * @param length number of bytes.
+     * @throws IOException if writing fails.
+     */
+    private void write(final byte[] bytes, final int offset, final int length) throws IOException {
+<span class="fc" id="L444">        out.write(bytes, offset, length);</span>
+<span class="fc" id="L445">        position += length;</span>
+<span class="fc" id="L446">    }</span>
+
+    /**
+     * Central directory data of a file.
+     *
+     * @param name   UTF-8 name.
+     * @param crc    CRC-32.
+     * @param size   size in bytes.
+     * @param offset offset of the local header.
+     */
+<span class="fc" id="L456">    private record Entry(byte[] name, long crc, long size, long offset) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

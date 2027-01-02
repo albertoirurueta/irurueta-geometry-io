@@ -1,0 +1,692 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ThreeMFModelReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.threemf</a> &gt; <span class="el_source">ThreeMFModelReader.java</span></div><h1>ThreeMFModelReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.threemf;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.GeometryFeature;
+import com.irurueta.geometry.io.ThreeMFUnit;
+import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import com.irurueta.geometry.io.internal.core.TriangleBlocks;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFModel.Component;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFModel.Item;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFModel.MeshData;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFModel.ObjectKey;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFStagedModel.BaseMaterials;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFStagedModel.ColorGroup;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFStagedModel.CompositeMaterials;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFStagedModel.MultiProperties;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFStagedModel.Stagings;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFStagedModel.TextureGroup;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFStagedModel.TriangleGroup;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Reads the model of a 3MF package, and the parts that it refers to with the production extension ({@code p:path}),
+ * with StAX. Each part is read once, and nothing that grows with the mesh stays in the heap: positions, colors, texture
+ * coordinates, multiproperties and triangles are staged in temporary files with {@link ChunkStaging} (see
+ * {@link ThreeMFStagedModel} for the formats), and the triangles are distributed by material while they are read, by
+ * {@link TriangleBlocks}.
+ * &lt;p&gt;
+ * Rules:
+ * &lt;ul&gt;
+ *     &lt;li&gt;A triangle uses its {@code pid}, or that of its object. {@code p2} and {@code p3} default to {@code p1}, and
+ *     {@code p1} to the {@code pindex} of the object. A base material uses {@code p1}.&lt;/li&gt;
+ *     &lt;li&gt;Multiproperties give the base material, the first texture and the first colors. Other layers are ignored
+ *     and reported in {@link ThreeMFStagedModel#getRepairedFeatures()}: {@link GeometryFeature#MATERIALS},
+ *     {@link GeometryFeature#TEXTURES} or {@link GeometryFeature#VERTEX_COLORS}. Composite materials use the first of
+ *     their base materials.&lt;/li&gt;
+ *     &lt;li&gt;{@code requiredextensions} can name the materials, production and triangle sets extensions. Any other is an
+ *     error. Elements of other namespaces (beam lattices, slices, triangle sets...) are skipped.&lt;/li&gt;
+ *     &lt;li&gt;Errors are {@link GeometryDataException}s with the line of the file and the part: an index out of range, a
+ *         value
+ *     that is not finite, a repeated identifier, a missing resource, an unknown unit and malformed XML.&lt;/li&gt;
+ * &lt;/ul&gt;
+ * Coordinates are never scaled: the unit is given in {@link ThreeMFStagedModel#getUnit()}. Only the build of the
+ * root model is read. An object without mesh or components (for example one with only a beam lattice) is an empty mesh.
+ * Instances are single use.
+ */
+public final class ThreeMFModelReader {
+
+    /**
+     * Default limit of the memory of the blocks of triangles of a mesh, in integers (4 MiB).
+     */
+    static final long DEFAULT_MAX_BUFFERED_INTS = 1_048_576L;
+
+    /**
+     * Namespace of the triangle sets extension, which is accepted and ignored.
+     */
+    static final String NS_TRIANGLE_SETS = &quot;http://schemas.microsoft.com/3dmanufacturing/trianglesets/2021/07&quot;;
+
+    /**
+     * Namespaces that {@code requiredextensions} can name.
+     */
+<span class="fc" id="L84">    private static final Set&lt;String&gt; SUPPORTED_EXTENSIONS = Set.of(ThreeMFFormat.NS_CORE,</span>
+            ThreeMFFormat.NS_MATERIALS, ThreeMFFormat.NS_PRODUCTION, NS_TRIANGLE_SETS);
+
+    /**
+     * Separator of the values of a list.
+     */
+    private static final String SPACES = &quot;\\s+&quot;;
+
+    /**
+     * Start of the messages of a triangle that refers to a resource.
+     */
+    private static final String TRIANGLE_REFERS_TO = &quot;The triangle refers to &quot;;
+
+    /**
+     * Index in a staged triangle of the property of its first corner.
+     */
+    private static final int P1 = 3;
+
+    /**
+     * Index in a staged triangle of the property of its second corner.
+     */
+    private static final int P2 = 4;
+
+    /**
+     * Index in a staged triangle of the property of its third corner.
+     */
+    private static final int P3 = 5;
+
+    /**
+     * Package.
+     */
+    private final ThreeMFPackage pkg;
+
+    /**
+     * Stagings of the data.
+     */
+<span class="fc" id="L120">    private final Stagings stagings = new Stagings(new ChunkStaging(), new ChunkStaging(), new ChunkStaging(),</span>
+            new ChunkStaging());
+
+    /**
+     * Features whose data is ignored.
+     */
+<span class="fc" id="L126">    private final Set&lt;GeometryFeature&gt; repairedFeatures = EnumSet.noneOf(GeometryFeature.class);</span>
+
+    /**
+     * Reader of the property resources.
+     */
+    private final ThreeMFPropertyReader propertyReader;
+
+    /**
+     * Distribution of the triangles of the mesh being read.
+     */
+    private final TriangleBlocks&lt;GroupKey&gt; blocks;
+
+    /**
+     * Meshes by object.
+     */
+<span class="fc" id="L141">    private final Map&lt;ObjectKey, MeshData&gt; meshes = new LinkedHashMap&lt;&gt;();</span>
+
+    /**
+     * Groups of triangles by mesh.
+     */
+<span class="fc" id="L146">    private final Map&lt;ObjectKey, List&lt;TriangleGroup&gt;&gt; triangleGroups = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Components of the assemblies by object.
+     */
+<span class="fc" id="L151">    private final Map&lt;ObjectKey, List&lt;Component&gt;&gt; assemblies = new LinkedHashMap&lt;&gt;();</span>
+
+    /**
+     * Names of the assemblies.
+     */
+<span class="fc" id="L156">    private final Map&lt;ObjectKey, String&gt; assemblyNames = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Build items.
+     */
+<span class="fc" id="L161">    private final List&lt;Item&gt; items = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Parts known, by name in lower case. The value is the key of the part, which is the name of its entry as it was
+     * first found.
+     */
+<span class="fc" id="L167">    private final Map&lt;String, String&gt; knownParts = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Parts that have not been read, by key and with the name of their entry.
+     */
+<span class="fc" id="L172">    private final Map&lt;String, String&gt; pendingParts = new LinkedHashMap&lt;&gt;();</span>
+
+    /**
+     * Unit of the coordinates.
+     */
+<span class="fc" id="L177">    private ThreeMFUnit unit = ThreeMFUnit.MILLIMETER;</span>
+
+    /**
+     * Constructor.
+     *
+     * @param pkg             package.
+     * @param maxBufferedInts limit of the memory of the blocks of triangles, in integers.
+     */
+<span class="fc" id="L185">    private ThreeMFModelReader(final ThreeMFPackage pkg, final long maxBufferedInts) {</span>
+<span class="fc" id="L186">        this.pkg = pkg;</span>
+<span class="fc" id="L187">        propertyReader = new ThreeMFPropertyReader(pkg, stagings.colors(), stagings.textureCoordinates(),</span>
+                repairedFeatures);
+<span class="fc" id="L189">        blocks = new TriangleBlocks&lt;&gt;(stagings.triangles(), ThreeMFStagedModel.TRIANGLE_INTS, maxBufferedInts);</span>
+<span class="fc" id="L190">    }</span>
+
+    /**
+     * Reads the model of a package.
+     *
+     * @param pkg package, which is not closed.
+     * @return the staged model, whose {@link ThreeMFStagedModel#close()} deletes the temporary files.
+     * @throws IOException           if the data cannot be staged.
+     * @throws GeometryDataException if the package or any of its parts is invalid.
+     */
+    public static ThreeMFStagedModel read(final ThreeMFPackage pkg) throws IOException, GeometryDataException {
+<span class="fc" id="L201">        return read(pkg, DEFAULT_MAX_BUFFERED_INTS);</span>
+    }
+
+    /**
+     * Reads the model of a package.
+     *
+     * @param pkg             package, which is not closed.
+     * @param maxBufferedInts limit of the memory of the blocks of triangles of a mesh, in integers of 4 bytes.
+     * @return the staged model, whose {@link ThreeMFStagedModel#close()} deletes the temporary files.
+     * @throws IOException              if the data cannot be staged.
+     * @throws GeometryDataException    if the package or any of its parts is invalid.
+     * @throws IllegalArgumentException if the limit is not positive.
+     */
+    static ThreeMFStagedModel read(final ThreeMFPackage pkg, final long maxBufferedInts)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L216">        return new ThreeMFModelReader(pkg, maxBufferedInts).run();</span>
+    }
+
+    /**
+     * Reads all the parts.
+     *
+     * @return the staged model.
+     * @throws IOException           if the data cannot be staged.
+     * @throws GeometryDataException if the package or any of its parts is invalid.
+     */
+    private ThreeMFStagedModel run() throws IOException, GeometryDataException {
+        try {
+<span class="fc" id="L228">            stagings.vertices().begin();</span>
+<span class="fc" id="L229">            stagings.colors().begin();</span>
+<span class="fc" id="L230">            stagings.textureCoordinates().begin();</span>
+<span class="fc" id="L231">            stagings.triangles().begin();</span>
+
+<span class="fc" id="L233">            final var root = pkg.getModelEntryName();</span>
+<span class="fc" id="L234">            knownParts.put(root.toLowerCase(Locale.ROOT), root);</span>
+<span class="fc" id="L235">            pendingParts.put(root, root);</span>
+<span class="fc bfc" id="L236" title="All 2 branches covered.">            while (!pendingParts.isEmpty()) {</span>
+<span class="fc" id="L237">                final var next = pendingParts.entrySet().iterator().next();</span>
+<span class="fc" id="L238">                pendingParts.remove(next.getKey());</span>
+<span class="fc" id="L239">                readPart(next.getValue(), next.getKey(), next.getKey().equals(root));</span>
+<span class="fc" id="L240">            }</span>
+
+<span class="fc" id="L242">            stagings.vertices().end();</span>
+<span class="fc" id="L243">            stagings.colors().end();</span>
+<span class="fc" id="L244">            stagings.textureCoordinates().end();</span>
+<span class="fc" id="L245">            stagings.triangles().end();</span>
+<span class="fc" id="L246">            final var scene = new ThreeMFScene(meshes, assemblies, assemblyNames, items);</span>
+<span class="fc" id="L247">            return new ThreeMFStagedModel(scene, unit, propertyReader.getProperties(), triangleGroups, stagings,</span>
+                    repairedFeatures);
+<span class="fc" id="L249">        } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L250">            stagings.close();</span>
+<span class="fc bfc" id="L251" title="All 2 branches covered.">            for (final var property : propertyReader.getProperties().values()) {</span>
+<span class="pc bpc" id="L252" title="1 of 2 branches missed.">                if (property instanceof MultiProperties multi) {</span>
+<span class="nc" id="L253">                    multi.staging().close();</span>
+                }
+<span class="fc" id="L255">            }</span>
+<span class="fc" id="L256">            throw e;</span>
+        }
+    }
+
+    /**
+     * Reads a part.
+     *
+     * @param entryName name of the entry of the part.
+     * @param partKey   key of the part.
+     * @param root      whether it is the root model, which has the unit and the build.
+     * @throws IOException           if the data cannot be staged.
+     * @throws GeometryDataException if the part is invalid.
+     */
+    private void readPart(final String entryName, final String partKey, final boolean root)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L271">        try (var xml = ThreeMFXml.open(pkg, entryName, partKey)) {</span>
+<span class="fc" id="L272">            xml.nextRoot();</span>
+<span class="fc bfc" id="L273" title="All 2 branches covered.">            if (!xml.is(ThreeMFFormat.NS_CORE, ThreeMFFormat.ELEMENT_MODEL)) {</span>
+<span class="fc" id="L274">                throw xml.fail(&quot;The root element is not a 3MF model&quot;);</span>
+            }
+<span class="fc" id="L276">            checkRequiredExtensions(xml);</span>
+<span class="fc bfc" id="L277" title="All 2 branches covered.">            if (root) {</span>
+<span class="fc" id="L278">                readUnit(xml);</span>
+            }
+<span class="fc bfc" id="L280" title="All 2 branches covered.">            while (xml.nextChild()) {</span>
+<span class="fc bfc" id="L281" title="All 2 branches covered.">                if (xml.is(ThreeMFFormat.NS_CORE, ThreeMFFormat.ELEMENT_RESOURCES)) {</span>
+<span class="fc" id="L282">                    readResources(xml);</span>
+<span class="fc bfc" id="L283" title="All 4 branches covered.">                } else if (root &amp;&amp; xml.is(ThreeMFFormat.NS_CORE, ThreeMFFormat.ELEMENT_BUILD)) {</span>
+<span class="fc" id="L284">                    readBuild(xml);</span>
+                } else {
+<span class="fc" id="L286">                    xml.skip();</span>
+                }
+            }
+        }
+<span class="fc" id="L290">    }</span>
+
+    /**
+     * Checks that the required extensions are supported.
+     *
+     * @param xml cursor, at the model element.
+     * @throws GeometryDataException if an extension is not supported.
+     */
+    private static void checkRequiredExtensions(final ThreeMFXml xml) throws GeometryDataException {
+<span class="fc" id="L299">        final var required = xml.attribute(ThreeMFFormat.ATTR_REQUIRED_EXTENSIONS);</span>
+<span class="fc bfc" id="L300" title="All 2 branches covered.">        if (required == null) {</span>
+<span class="fc" id="L301">            return;</span>
+        }
+<span class="fc bfc" id="L303" title="All 2 branches covered.">        for (final var prefix : required.strip().split(SPACES)) {</span>
+<span class="pc bpc" id="L304" title="1 of 2 branches missed.">            if (prefix.isEmpty()) {</span>
+<span class="nc" id="L305">                continue;</span>
+            }
+<span class="fc" id="L307">            final var namespace = xml.namespaceOf(prefix);</span>
+<span class="fc bfc" id="L308" title="All 4 branches covered.">            if (namespace == null || !SUPPORTED_EXTENSIONS.contains(namespace)) {</span>
+<span class="fc" id="L309">                throw xml.fail(&quot;The required extension '&quot; + prefix + &quot;' (namespace &quot;</span>
+<span class="fc bfc" id="L310" title="All 2 branches covered.">                        + (namespace == null ? &quot;not declared&quot; : namespace) + &quot;) is not supported&quot;);</span>
+            }
+        }
+<span class="fc" id="L313">    }</span>
+
+    /**
+     * Reads the unit.
+     *
+     * @param xml cursor, at the model element.
+     * @throws GeometryDataException if the unit is unknown.
+     */
+    private void readUnit(final ThreeMFXml xml) throws GeometryDataException {
+<span class="fc" id="L322">        final var name = xml.attribute(ThreeMFFormat.ATTR_UNIT);</span>
+<span class="fc bfc" id="L323" title="All 2 branches covered.">        if (name != null) {</span>
+<span class="fc" id="L324">            final var found = ThreeMFFormat.unitOf(name.strip());</span>
+<span class="fc bfc" id="L325" title="All 2 branches covered.">            if (found == null) {</span>
+<span class="fc" id="L326">                throw xml.fail(&quot;Unknown unit '&quot; + name + &quot;'&quot;);</span>
+            }
+<span class="fc" id="L328">            unit = found;</span>
+        }
+<span class="fc" id="L330">    }</span>
+
+    /**
+     * Reads the resources.
+     *
+     * @param xml cursor, at the {@code resources} element.
+     * @throws IOException           if the data cannot be staged.
+     * @throws GeometryDataException if a resource is invalid.
+     */
+    private void readResources(final ThreeMFXml xml) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L340" title="All 2 branches covered.">        while (xml.nextChild()) {</span>
+<span class="fc bfc" id="L341" title="All 2 branches covered.">            if (xml.is(ThreeMFFormat.NS_CORE, ThreeMFFormat.ELEMENT_OBJECT)) {</span>
+<span class="fc" id="L342">                readObject(xml);</span>
+<span class="fc bfc" id="L343" title="All 2 branches covered.">            } else if (!propertyReader.parse(xml)) {</span>
+<span class="fc" id="L344">                xml.skip();</span>
+            }
+        }
+<span class="fc" id="L347">    }</span>
+
+    /**
+     * Reads an object.
+     *
+     * @param xml cursor, at the {@code object} element.
+     * @throws IOException           if the data cannot be staged.
+     * @throws GeometryDataException if the object is invalid.
+     */
+    private void readObject(final ThreeMFXml xml) throws IOException, GeometryDataException {
+<span class="fc" id="L357">        final var id = xml.requiredId(ThreeMFFormat.ATTR_ID);</span>
+<span class="fc" id="L358">        xml.registerId(id);</span>
+<span class="fc" id="L359">        final var key = new ObjectKey(xml.getPartKey(), id);</span>
+<span class="fc" id="L360">        final var name = xml.attribute(ThreeMFFormat.ATTR_NAME);</span>
+<span class="fc" id="L361">        final var pid = xml.optionalInt(ThreeMFFormat.ATTR_PID, ThreeMFModel.NO_PROPERTY);</span>
+<span class="fc" id="L362">        final var pindex = xml.optionalInt(ThreeMFFormat.ATTR_PINDEX, ThreeMFModel.NO_PROPERTY);</span>
+
+<span class="fc" id="L364">        MeshData mesh = null;</span>
+<span class="fc" id="L365">        List&lt;Component&gt; components = null;</span>
+<span class="fc bfc" id="L366" title="All 2 branches covered.">        while (xml.nextChild()) {</span>
+<span class="fc bfc" id="L367" title="All 4 branches covered.">            if (mesh == null &amp;&amp; xml.is(ThreeMFFormat.NS_CORE, ThreeMFFormat.ELEMENT_MESH)) {</span>
+<span class="fc" id="L368">                mesh = readMesh(xml, key, name, pid, pindex);</span>
+<span class="fc bfc" id="L369" title="All 4 branches covered.">            } else if (components == null &amp;&amp; xml.is(ThreeMFFormat.NS_CORE, ThreeMFFormat.ELEMENT_COMPONENTS)) {</span>
+<span class="fc" id="L370">                components = readComponents(xml);</span>
+            } else {
+<span class="fc" id="L372">                xml.skip();</span>
+            }
+        }
+
+<span class="pc bpc" id="L376" title="1 of 4 branches missed.">        if (components != null &amp;&amp; !components.isEmpty()) {</span>
+<span class="fc bfc" id="L377" title="All 2 branches covered.">            if (mesh != null) {</span>
+<span class="fc" id="L378">                throw xml.fail(&quot;The object &quot; + id + &quot; has a mesh and components&quot;);</span>
+            }
+<span class="fc" id="L380">            assemblies.put(key, components);</span>
+<span class="fc bfc" id="L381" title="All 2 branches covered.">            if (name != null) {</span>
+<span class="fc" id="L382">                assemblyNames.put(key, name);</span>
+            }
+<span class="fc bfc" id="L384" title="All 2 branches covered.">        } else if (mesh != null) {</span>
+<span class="fc" id="L385">            meshes.put(key, mesh);</span>
+        } else {
+<span class="fc" id="L387">            meshes.put(key, new MeshData(name, 0, stagings.vertices().position(), 0,</span>
+<span class="fc" id="L388">                    stagings.triangles().position(), pid, pindex));</span>
+        }
+<span class="fc" id="L390">    }</span>
+
+    /**
+     * Reads a mesh.
+     *
+     * @param xml    cursor, at the {@code mesh} element.
+     * @param key    key of its object.
+     * @param name   name of its object.
+     * @param pid    default property resource of its object.
+     * @param pindex default property index of its object.
+     * @return the mesh.
+     * @throws IOException           if the data cannot be staged.
+     * @throws GeometryDataException if the mesh is invalid.
+     */
+    private MeshData readMesh(final ThreeMFXml xml, final ObjectKey key, final String name, final int pid,
+                              final int pindex) throws IOException, GeometryDataException {
+<span class="fc" id="L406">        final var vertexPosition = stagings.vertices().position();</span>
+<span class="fc" id="L407">        final var trianglePosition = stagings.triangles().position();</span>
+<span class="fc" id="L408">        var vertexCount = 0L;</span>
+<span class="fc" id="L409">        var triangleCount = 0L;</span>
+<span class="fc bfc" id="L410" title="All 2 branches covered.">        while (xml.nextChild()) {</span>
+<span class="fc bfc" id="L411" title="All 2 branches covered.">            if (xml.is(ThreeMFFormat.NS_CORE, ThreeMFFormat.ELEMENT_VERTICES)) {</span>
+<span class="fc" id="L412">                vertexCount += readVertices(xml);</span>
+<span class="fc bfc" id="L413" title="All 2 branches covered.">            } else if (xml.is(ThreeMFFormat.NS_CORE, ThreeMFFormat.ELEMENT_TRIANGLES)) {</span>
+<span class="fc" id="L414">                triangleCount += readTriangles(xml, vertexCount, pid, pindex);</span>
+            } else {
+<span class="fc" id="L416">                xml.skip();</span>
+            }
+        }
+<span class="fc" id="L419">        triangleGroups.put(key, toTriangleGroups(blocks.finish()));</span>
+<span class="fc" id="L420">        return new MeshData(name, vertexCount, vertexPosition, triangleCount, trianglePosition, pid, pindex);</span>
+    }
+
+    /**
+     * Reads and stages the vertices.
+     *
+     * @param xml cursor, at the {@code vertices} element.
+     * @return number of vertices.
+     * @throws IOException           if the vertices cannot be staged.
+     * @throws GeometryDataException if a vertex is invalid.
+     */
+    private long readVertices(final ThreeMFXml xml) throws IOException, GeometryDataException {
+<span class="fc" id="L432">        var count = 0L;</span>
+<span class="fc bfc" id="L433" title="All 2 branches covered.">        while (xml.nextChild()) {</span>
+<span class="pc bpc" id="L434" title="1 of 2 branches missed.">            if (xml.is(ThreeMFFormat.NS_CORE, ThreeMFFormat.ELEMENT_VERTEX)) {</span>
+<span class="fc" id="L435">                stagings.vertices().putFloat(xml.requiredFloat(ThreeMFFormat.ATTR_X));</span>
+<span class="fc" id="L436">                stagings.vertices().putFloat(xml.requiredFloat(ThreeMFFormat.ATTR_Y));</span>
+<span class="fc" id="L437">                stagings.vertices().putFloat(xml.requiredFloat(ThreeMFFormat.ATTR_Z));</span>
+<span class="fc" id="L438">                count++;</span>
+            }
+<span class="fc" id="L440">            xml.skip();</span>
+        }
+<span class="fc" id="L442">        return count;</span>
+    }
+
+    /**
+     * Reads the triangles and distributes them by material.
+     *
+     * @param xml         cursor, at the {@code triangles} element.
+     * @param vertexCount number of vertices of the mesh.
+     * @param pid         default property resource of the object.
+     * @param pindex      default property index of the object.
+     * @return number of triangles.
+     * @throws IOException           if a block cannot be staged.
+     * @throws GeometryDataException if a triangle is invalid.
+     */
+    private long readTriangles(final ThreeMFXml xml, final long vertexCount, final int pid, final int pindex)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L458">        final var triangle = new int[ThreeMFStagedModel.TRIANGLE_INTS];</span>
+<span class="fc" id="L459">        var count = 0L;</span>
+<span class="fc bfc" id="L460" title="All 2 branches covered.">        while (xml.nextChild()) {</span>
+<span class="fc bfc" id="L461" title="All 2 branches covered.">            if (xml.is(ThreeMFFormat.NS_CORE, ThreeMFFormat.ELEMENT_TRIANGLE)) {</span>
+<span class="fc" id="L462">                triangle[0] = vertexIndex(xml, ThreeMFFormat.ATTR_V1, vertexCount);</span>
+<span class="fc" id="L463">                triangle[1] = vertexIndex(xml, ThreeMFFormat.ATTR_V2, vertexCount);</span>
+<span class="fc" id="L464">                triangle[2] = vertexIndex(xml, ThreeMFFormat.ATTR_V3, vertexCount);</span>
+<span class="fc" id="L465">                addTriangle(xml, triangle, pid, pindex);</span>
+<span class="fc" id="L466">                count++;</span>
+            }
+<span class="fc" id="L468">            xml.skip();</span>
+        }
+<span class="fc" id="L470">        return count;</span>
+    }
+
+    /**
+     * Reads the index of a vertex.
+     *
+     * @param xml         cursor, at a {@code triangle} element.
+     * @param name        name of the attribute.
+     * @param vertexCount number of vertices of the mesh.
+     * @return index.
+     * @throws GeometryDataException if it is missing or out of range.
+     */
+    private static int vertexIndex(final ThreeMFXml xml, final String name, final long vertexCount)
+            throws GeometryDataException {
+<span class="fc" id="L484">        final var index = xml.optionalInt(name, ThreeMFModel.NO_PROPERTY);</span>
+<span class="fc bfc" id="L485" title="All 4 branches covered.">        if (index &lt; 0 || index &gt;= vertexCount) {</span>
+<span class="fc" id="L486">            throw xml.fail(&quot;Vertex index &quot; + xml.required(name) + &quot; of the triangle is out of range, the mesh has &quot;</span>
+                    + vertexCount + &quot; vertices&quot;);
+        }
+<span class="fc" id="L489">        return index;</span>
+    }
+
+    /**
+     * Resolves the properties of a triangle and adds it to the block of its material.
+     *
+     * @param xml      cursor, at the {@code triangle} element.
+     * @param triangle the vertices of the triangle, in its first 3 values. The others are written.
+     * @param pid      default property resource of the object.
+     * @param pindex   default property index of the object.
+     * @throws IOException           if a block cannot be staged.
+     * @throws GeometryDataException if the properties are invalid.
+     */
+    private void addTriangle(final ThreeMFXml xml, final int[] triangle, final int pid, final int pindex)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L504">        final var ownPid = xml.optionalInt(ThreeMFFormat.ATTR_PID, ThreeMFModel.NO_PROPERTY);</span>
+        // a triangle without p1 has the default property of the object, even if it has a pid
+<span class="fc bfc" id="L506" title="All 2 branches covered.">        final var hasP1 = xml.attribute(ThreeMFFormat.ATTR_P1) != null;</span>
+<span class="fc bfc" id="L507" title="All 6 branches covered.">        final var usesObject = ownPid == ThreeMFModel.NO_PROPERTY || !hasP1 &amp;&amp; pid != ThreeMFModel.NO_PROPERTY;</span>
+<span class="fc bfc" id="L508" title="All 2 branches covered.">        final var usedPid = usesObject ? pid : ownPid;</span>
+<span class="fc bfc" id="L509" title="All 2 branches covered.">        if (usedPid == ThreeMFModel.NO_PROPERTY) {</span>
+<span class="fc" id="L510">            triangle[P1] = ThreeMFModel.NO_PROPERTY;</span>
+<span class="fc" id="L511">            triangle[P2] = ThreeMFModel.NO_PROPERTY;</span>
+<span class="fc" id="L512">            triangle[P3] = ThreeMFModel.NO_PROPERTY;</span>
+<span class="fc" id="L513">            blocks.add(new GroupKey(null, ThreeMFModel.NO_PROPERTY), triangle);</span>
+<span class="fc" id="L514">            return;</span>
+        }
+
+<span class="fc bfc" id="L517" title="All 4 branches covered.">        final var defaultIndex = usesObject &amp;&amp; pindex != ThreeMFModel.NO_PROPERTY ? pindex : 0;</span>
+<span class="fc" id="L518">        final var p1 = xml.optionalInt(ThreeMFFormat.ATTR_P1, defaultIndex);</span>
+        // p1 is used for the whole triangle unless the three corners have their own property
+<span class="fc bfc" id="L520" title="All 4 branches covered.">        final var hasAll = hasP1 &amp;&amp; xml.attribute(ThreeMFFormat.ATTR_P2) != null</span>
+<span class="fc bfc" id="L521" title="All 2 branches covered.">                &amp;&amp; xml.attribute(ThreeMFFormat.ATTR_P3) != null;</span>
+<span class="fc" id="L522">        triangle[P1] = p1;</span>
+<span class="fc bfc" id="L523" title="All 2 branches covered.">        triangle[P2] = hasAll ? xml.optionalInt(ThreeMFFormat.ATTR_P2, p1) : p1;</span>
+<span class="fc bfc" id="L524" title="All 2 branches covered.">        triangle[P3] = hasAll ? xml.optionalInt(ThreeMFFormat.ATTR_P3, p1) : p1;</span>
+
+<span class="fc" id="L526">        final var key = new ObjectKey(xml.getPartKey(), usedPid);</span>
+<span class="fc" id="L527">        final var property = propertyReader.getProperties().get(key);</span>
+<span class="fc bfc" id="L528" title="All 7 branches covered.">        switch (property) {</span>
+<span class="fc" id="L529">            case null -&gt; throw xml.fail(TRIANGLE_REFERS_TO + &quot;the missing resource &quot; + usedPid);</span>
+<span class="fc" id="L530">            case BaseMaterials base -&gt; {</span>
+<span class="fc" id="L531">                checkIndex(xml, p1, base.materials().size());</span>
+<span class="fc" id="L532">                triangle[P2] = p1;</span>
+<span class="fc" id="L533">                triangle[P3] = p1;</span>
+<span class="fc" id="L534">                blocks.add(new GroupKey(key, p1), triangle);</span>
+<span class="fc" id="L535">            }</span>
+<span class="fc" id="L536">            case CompositeMaterials composite -&gt; {</span>
+<span class="fc" id="L537">                checkIndex(xml, p1, composite.count());</span>
+<span class="fc" id="L538">                triangle[P2] = p1;</span>
+<span class="fc" id="L539">                triangle[P3] = p1;</span>
+<span class="fc" id="L540">                blocks.add(new GroupKey(composite.baseMaterials(), composite.baseIndex()), triangle);</span>
+<span class="fc" id="L541">            }</span>
+<span class="fc" id="L542">            case ColorGroup group -&gt; {</span>
+<span class="fc" id="L543">                checkIndices(xml, triangle, group.count());</span>
+<span class="fc" id="L544">                blocks.add(new GroupKey(key, ThreeMFModel.NO_PROPERTY), triangle);</span>
+<span class="fc" id="L545">            }</span>
+<span class="fc" id="L546">            case TextureGroup group -&gt; {</span>
+<span class="fc" id="L547">                checkIndices(xml, triangle, group.count());</span>
+<span class="fc" id="L548">                blocks.add(new GroupKey(key, ThreeMFModel.NO_PROPERTY), triangle);</span>
+<span class="fc" id="L549">            }</span>
+<span class="fc" id="L550">            case MultiProperties multi -&gt; {</span>
+<span class="fc" id="L551">                checkIndices(xml, triangle, multi.count());</span>
+<span class="fc" id="L552">                blocks.add(new GroupKey(key, propertyReader.getBaseIndex(multi, p1)), triangle);</span>
+<span class="fc" id="L553">            }</span>
+<span class="fc" id="L554">            default -&gt; throw xml.fail(TRIANGLE_REFERS_TO + &quot;the resource &quot; + usedPid</span>
+                    + &quot;, which is not a group of properties&quot;);
+        }
+<span class="fc" id="L557">    }</span>
+
+    /**
+     * Checks the 3 property indices of a triangle.
+     *
+     * @param xml      cursor, for the errors.
+     * @param triangle triangle, with the indices in its last 3 values.
+     * @param count    number of properties.
+     * @throws GeometryDataException if an index is out of range.
+     */
+    private static void checkIndices(final ThreeMFXml xml, final int[] triangle, final long count)
+            throws GeometryDataException {
+<span class="fc" id="L569">        checkIndex(xml, triangle[P1], count);</span>
+<span class="fc" id="L570">        checkIndex(xml, triangle[P2], count);</span>
+<span class="fc" id="L571">        checkIndex(xml, triangle[P3], count);</span>
+<span class="fc" id="L572">    }</span>
+
+    /**
+     * Checks a property index.
+     *
+     * @param xml   cursor, for the errors.
+     * @param index index.
+     * @param count number of properties.
+     * @throws GeometryDataException if the index is out of range.
+     */
+    private static void checkIndex(final ThreeMFXml xml, final int index, final long count)
+            throws GeometryDataException {
+<span class="pc bpc" id="L584" title="1 of 4 branches missed.">        if (index &lt; 0 || index &gt;= count) {</span>
+<span class="fc" id="L585">            throw xml.fail(&quot;Property index &quot; + index + &quot; of the triangle is out of range, the resource has &quot; + count</span>
+                    + &quot; properties&quot;);
+        }
+<span class="fc" id="L588">    }</span>
+
+    /**
+     * Reads the components of an assembly.
+     *
+     * @param xml cursor, at the {@code components} element.
+     * @return components.
+     * @throws GeometryDataException if a component is invalid.
+     */
+    private List&lt;Component&gt; readComponents(final ThreeMFXml xml) throws GeometryDataException {
+<span class="fc" id="L598">        final var result = new ArrayList&lt;Component&gt;();</span>
+<span class="fc bfc" id="L599" title="All 2 branches covered.">        while (xml.nextChild()) {</span>
+<span class="pc bpc" id="L600" title="1 of 2 branches missed.">            if (xml.is(ThreeMFFormat.NS_CORE, ThreeMFFormat.ELEMENT_COMPONENT)) {</span>
+<span class="fc" id="L601">                result.add(new Component(readReference(xml), readTransform(xml)));</span>
+            }
+<span class="fc" id="L603">            xml.skip();</span>
+        }
+<span class="fc" id="L605">        return result;</span>
+    }
+
+    /**
+     * Reads the build.
+     *
+     * @param xml cursor, at the {@code build} element.
+     * @throws GeometryDataException if an item is invalid.
+     */
+    private void readBuild(final ThreeMFXml xml) throws GeometryDataException {
+<span class="fc bfc" id="L615" title="All 2 branches covered.">        while (xml.nextChild()) {</span>
+<span class="fc bfc" id="L616" title="All 2 branches covered.">            if (xml.is(ThreeMFFormat.NS_CORE, ThreeMFFormat.ELEMENT_ITEM)) {</span>
+<span class="fc" id="L617">                items.add(new Item(readReference(xml), readTransform(xml)));</span>
+            }
+<span class="fc" id="L619">            xml.skip();</span>
+        }
+<span class="fc" id="L621">    }</span>
+
+    /**
+     * Reads the reference to an object of a component or an item, and queues its part if it has not been read.
+     *
+     * @param xml cursor, at a {@code component} or {@code item} element.
+     * @return key of the object.
+     * @throws GeometryDataException if the identifier is invalid or the part does not exist.
+     */
+    private ObjectKey readReference(final ThreeMFXml xml) throws GeometryDataException {
+<span class="fc" id="L631">        final var id = xml.requiredId(ThreeMFFormat.ATTR_OBJECT_ID);</span>
+<span class="fc" id="L632">        final var path = xml.attribute(ThreeMFFormat.NS_PRODUCTION, ThreeMFFormat.ATTR_PATH);</span>
+<span class="fc bfc" id="L633" title="All 2 branches covered.">        if (path == null) {</span>
+<span class="fc" id="L634">            return new ObjectKey(xml.getPartKey(), id);</span>
+        }
+<span class="fc" id="L636">        final var entry = pkg.resolve(xml.getEntryName(), path);</span>
+<span class="fc bfc" id="L637" title="All 2 branches covered.">        if (!pkg.hasPart(entry)) {</span>
+<span class="fc" id="L638">            throw xml.fail(&quot;Missing part &quot; + entry);</span>
+        }
+<span class="fc" id="L640">        final var known = knownParts.get(entry.toLowerCase(Locale.ROOT));</span>
+<span class="fc bfc" id="L641" title="All 2 branches covered.">        if (known != null) {</span>
+<span class="fc" id="L642">            return new ObjectKey(known, id);</span>
+        }
+<span class="fc" id="L644">        knownParts.put(entry.toLowerCase(Locale.ROOT), entry);</span>
+<span class="fc" id="L645">        pendingParts.put(entry, entry);</span>
+<span class="fc" id="L646">        return new ObjectKey(entry, id);</span>
+    }
+
+    /**
+     * Reads the transform of a component or an item.
+     *
+     * @param xml cursor, at a {@code component} or {@code item} element.
+     * @return transform, the identity if there is none.
+     * @throws GeometryDataException if it is invalid.
+     */
+    private static double[] readTransform(final ThreeMFXml xml) throws GeometryDataException {
+<span class="fc" id="L657">        final var text = xml.attribute(ThreeMFFormat.ATTR_TRANSFORM);</span>
+<span class="fc bfc" id="L658" title="All 2 branches covered.">        if (text == null) {</span>
+<span class="fc" id="L659">            return ThreeMFModel.identity();</span>
+        }
+        try {
+<span class="fc" id="L662">            return ThreeMFModel.parseTransform(text);</span>
+<span class="fc" id="L663">        } catch (final IllegalArgumentException e) {</span>
+<span class="fc" id="L664">            throw xml.fail(&quot;Invalid transform: &quot; + e.getMessage(), e);</span>
+        }
+    }
+
+    /**
+     * Converts the groups of blocks to groups of triangles.
+     *
+     * @param groups groups of blocks.
+     * @return groups of triangles, in the same order.
+     */
+    private static List&lt;TriangleGroup&gt; toTriangleGroups(final List&lt;TriangleBlocks.Group&lt;GroupKey&gt;&gt; groups) {
+<span class="fc" id="L675">        final var result = new ArrayList&lt;TriangleGroup&gt;(groups.size());</span>
+<span class="fc bfc" id="L676" title="All 2 branches covered.">        for (final var group : groups) {</span>
+<span class="fc" id="L677">            result.add(new TriangleGroup(group.key().property(), group.key().baseIndex(), group.positions(),</span>
+<span class="fc" id="L678">                    group.counts()));</span>
+<span class="fc" id="L679">        }</span>
+<span class="fc" id="L680">        return result;</span>
+    }
+
+    /**
+     * Material of a group of triangles.
+     *
+     * @param property  key of the property resource, or {@code null}.
+     * @param baseIndex index of the base material, or {@link ThreeMFModel#NO_PROPERTY}.
+     */
+<span class="fc" id="L689">    private record GroupKey(ObjectKey property, int baseIndex) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

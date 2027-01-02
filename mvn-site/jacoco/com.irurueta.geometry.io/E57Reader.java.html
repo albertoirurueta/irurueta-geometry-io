@@ -1,0 +1,1340 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>E57Reader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">E57Reader.java</span></div><h1>E57Reader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.InhomogeneousPoint3D;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.Quaternion;
+import com.irurueta.geometry.io.internal.e57.E57Document;
+import com.irurueta.geometry.io.internal.e57.E57Field;
+import com.irurueta.geometry.io.internal.e57.E57Format;
+import com.irurueta.geometry.io.internal.e57.E57Image;
+import com.irurueta.geometry.io.internal.e57.E57PagedReader;
+import com.irurueta.geometry.io.internal.e57.E57Scan;
+import com.irurueta.geometry.io.internal.e57.E57VectorDecoder;
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.NoSuchElementException;
+import java.util.Set;
+
+/**
+ * Reads point clouds from E57 files (ASTM E2807).
+ * &lt;p&gt;
+ * The header and the XML section are read with {@link E57PagedReader} and {@link E57Document}, and the CRC of every
+ * page that is read is verified. Each scan ({@code data3D} element) with points and coordinates gives its own chunks,
+ * named after the scan, in the order of the file. A scan without points, or without Cartesian or spherical
+ * coordinates, is skipped. Every chunk has {@link PrimitiveType#POINTS}, no indices and at most
+ * {@link #getEffectiveMaxVerticesInChunk()} points.
+ * &lt;p&gt;
+ * Mapping of the fields of the points of a scan:
+ * &lt;ul&gt;
+ *     &lt;li&gt;{@code cartesianX/Y/Z}, or {@code sphericalRange/Azimuth/Elevation} when there are no Cartesian
+ *     coordinates, are converted to Cartesian coordinates as {@code x = r cos(el) cos(az)},
+ *     {@code y = r cos(el) sin(az)} and {@code z = r sin(el)}.&lt;/li&gt;
+ *     &lt;li&gt;Points whose invalid state ({@code cartesianInvalidState} or {@code sphericalInvalidState}) is not 0, or
+ *     whose coordinates are not finite, are skipped.&lt;/li&gt;
+ *     &lt;li&gt;The pose of the scan (rotation and translation) is applied to coordinates and the rotation to normals when
+ *     {@link #isPoseApplied()} is true, so chunks have no transform.&lt;/li&gt;
+ *     &lt;li&gt;{@code nor:normalX/Y/Z} give the normals.&lt;/li&gt;
+ *     &lt;li&gt;{@code colorRed/Green/Blue} give the colours, scaled from the {@code colorLimits} of the scan to 0-255.
+ *     Without limits the range of an integer field is used, and 0 to 1 for a floating point field.&lt;/li&gt;
+ *     &lt;li&gt;{@code intensity} (raw) and any other numeric field, with the name of the file, are vertex attributes
+ *     when {@link #isExtraAttributesEnabled()} is true.&lt;/li&gt;
+ * &lt;/ul&gt;
+ * &lt;p&gt;
+ * Coordinates are computed in {@code double}, then the origin of {@link PointCloudReader} is subtracted before
+ * converting them to {@code float}. The origin is resolved from the first valid point of the first scan with points
+ * and is shared by all the scans, so that they stay registered.
+ * &lt;p&gt;
+ * The rotation of the pose is built once per scan from a {@link Quaternion} of {@code irurueta-geometry} and applied
+ * to each point with primitive arithmetic, because creating {@code Point3D} objects for every point would be too
+ * slow and memory hungry in a hot path that handles millions of points.
+ * &lt;p&gt;
+ * Memory does not depend on the number of points: records are decoded in batches. The iterator looks one chunk
+ * ahead, so that {@link DataChunkIterator#hasNext()} is exact even if the last records of a scan are invalid,
+ * which means that an error in the file can be reported by the call that returns the previous chunk.
+ * &lt;p&gt;
+ * This reader is also an {@link SfMReader}: the images of the {@code images2D} element give the cameras
+ * ({@link #getCameras()}) and the images ({@link #images()}), numbered from 0 in the order of the file (the
+ * identifier of an image is also the identifier of its camera). Image blobs (JPEG or PNG) are not decoded, and the
+ * size of an image is the {@code imageWidth} and {@code imageHeight} of its representation. There are no tracks
+ * and no observations.
+ * &lt;ul&gt;
+ *     &lt;li&gt;Pinhole representation: intrinsics {@code fx = focalLength / pixelWidth},
+ *     {@code fy = focalLength / pixelHeight} and the principal point, without distortion. The raw parameters are
+ *     {@code focalLength, pixelWidth, pixelHeight, principalPointX, principalPointY}. When a pixel size is not
+ *     positive the camera has no intrinsics.&lt;/li&gt;
+ *     &lt;li&gt;Spherical and cylindrical representations have no pinhole equivalent, so the camera has no intrinsics and
+ *     {@link SfMCamera#isRepresentable()} is false. The raw parameters are {@code pixelWidth, pixelHeight} for the
+ *     spherical one and {@code pixelWidth, pixelHeight, principalPointY, radius} for the cylindrical one.&lt;/li&gt;
+ *     &lt;li&gt;An image without a known representation gives a camera named {@code UNKNOWN} without parameters.&lt;/li&gt;
+ * &lt;/ul&gt;
+ * The pose of an image in the file is camera to world. As the E57 camera looks along -z, with x to the right and y
+ * up (assumed, as the OpenGL camera; it is not checked against a sample), it is converted to the convention of
+ * {@link SfMImage} (world to camera, looking along +z, y down) with the rotation {@code diag(1, -1, -1) R^T}, which
+ * is the quaternion {@code (x, w, z, -y)} of the file quaternion {@code (w, x, y, z)}. The center is the
+ * translation. An image without pose has the identity pose.
+ */
+public class E57Reader extends SfMReader {
+
+    /**
+     * Default value of whether the fields that are not coordinates, normals or colours are returned as attributes.
+     */
+    public static final boolean DEFAULT_EXTRA_ATTRIBUTES_ENABLED = true;
+
+    /**
+     * Default value of whether the pose of each scan is applied.
+     */
+    public static final boolean DEFAULT_POSE_APPLIED = true;
+
+    /**
+     * Fraction of the points that has to be read to notify a progress change.
+     */
+    public static final float PROGRESS_DELTA = 0.01f;
+
+    /**
+     * Number of coordinates and colour components of a point.
+     */
+    private static final int AXES = 3;
+
+    /**
+     * Number of records decoded at once.
+     */
+    private static final int BATCH_RECORDS = 8192;
+
+    /**
+     * Largest value of a colour component.
+     */
+    private static final double MAX_COLOR = 255.0;
+
+    /**
+     * Number of elements of a quaternion.
+     */
+    private static final int QUATERNION_LENGTH = 4;
+
+    /**
+     * Name of the camera model of the pinhole representation.
+     */
+    private static final String MODEL_PINHOLE = &quot;PINHOLE&quot;;
+
+    /**
+     * Name of the camera model of the spherical representation.
+     */
+    private static final String MODEL_SPHERICAL = &quot;SPHERICAL&quot;;
+
+    /**
+     * Name of the camera model of the cylindrical representation.
+     */
+    private static final String MODEL_CYLINDRICAL = &quot;CYLINDRICAL&quot;;
+
+    /**
+     * Name of the camera model of an image without a known representation.
+     */
+    private static final String MODEL_UNKNOWN = &quot;UNKNOWN&quot;;
+
+    /**
+     * Name of the radius of the cylindrical representation.
+     */
+    private static final String RADIUS = &quot;radius&quot;;
+
+    /**
+     * Prefix of the name of an image that has none.
+     */
+    private static final String DEFAULT_IMAGE_NAME = &quot;image_&quot;;
+
+    /**
+     * Prefix of the names of the normal fields.
+     */
+    private static final String NORMAL_PREFIX = E57Format.NORMALS_PREFIX + &quot;:&quot;;
+
+    /**
+     * Names of the fields that are not extra attributes.
+     */
+<span class="fc" id="L171">    private static final Set&lt;String&gt; RESERVED = Set.of(E57Format.CARTESIAN_X, E57Format.CARTESIAN_Y,</span>
+            E57Format.CARTESIAN_Z, E57Format.SPHERICAL_RANGE, E57Format.SPHERICAL_AZIMUTH,
+            E57Format.SPHERICAL_ELEVATION, E57Format.CARTESIAN_INVALID_STATE, E57Format.SPHERICAL_INVALID_STATE,
+            E57Format.INTENSITY_INVALID_STATE, E57Format.COLOR_INVALID_STATE, E57Format.COLOR_RED,
+            E57Format.COLOR_GREEN, E57Format.COLOR_BLUE, E57Format.INTENSITY,
+            NORMAL_PREFIX + E57Format.NORMAL_X, NORMAL_PREFIX + E57Format.NORMAL_Y,
+            NORMAL_PREFIX + E57Format.NORMAL_Z);
+
+    /**
+     * Indicates whether extra attributes are returned.
+     */
+<span class="fc" id="L182">    private boolean extraAttributesEnabled = DEFAULT_EXTRA_ATTRIBUTES_ENABLED;</span>
+
+    /**
+     * Indicates whether the pose of each scan is applied.
+     */
+<span class="fc" id="L187">    private boolean poseApplied = DEFAULT_POSE_APPLIED;</span>
+
+    /**
+     * Constructor.
+     */
+    public E57Reader() {
+<span class="fc" id="L193">        super();</span>
+<span class="fc" id="L194">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
+     * @throws IllegalArgumentException if provided value is lower than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
+     */
+    public E57Reader(final int maxVerticesInChunk) {
+<span class="fc" id="L203">        super();</span>
+<span class="fc" id="L204">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L205">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f file to be read.
+     * @throws IOException if the file cannot be opened.
+     */
+    public E57Reader(final File f) throws IOException {
+<span class="fc" id="L214">        super(f);</span>
+<span class="fc" id="L215">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                  file to be read.
+     * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
+     * @throws IOException              if the file cannot be opened.
+     * @throws IllegalArgumentException if provided value is lower than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
+     */
+    public E57Reader(final File f, final int maxVerticesInChunk) throws IOException {
+<span class="fc" id="L226">        super(f);</span>
+<span class="fc" id="L227">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L228">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener listener to be notified of reading events.
+     */
+    public E57Reader(final GeometryReaderListener listener) {
+<span class="fc" id="L236">        super(listener);</span>
+<span class="fc" id="L237">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener           listener to be notified of reading events.
+     * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
+     * @throws IllegalArgumentException if provided value is lower than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
+     */
+    public E57Reader(final GeometryReaderListener listener, final int maxVerticesInChunk) {
+<span class="fc" id="L247">        super(listener);</span>
+<span class="fc" id="L248">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L249">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading events.
+     * @throws IOException if the file cannot be opened.
+     */
+    public E57Reader(final File f, final GeometryReaderListener listener) throws IOException {
+<span class="fc" id="L259">        super(f, listener);</span>
+<span class="fc" id="L260">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                  file to be read.
+     * @param listener           listener to be notified of reading events.
+     * @param maxVerticesInChunk maximum number of vertices allowed in a chunk.
+     * @throws IOException              if the file cannot be opened.
+     * @throws IllegalArgumentException if provided value is lower than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
+     */
+    public E57Reader(final File f, final GeometryReaderListener listener, final int maxVerticesInChunk)
+            throws IOException {
+<span class="fc" id="L273">        super(f, listener);</span>
+<span class="fc" id="L274">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L275">    }</span>
+
+    /**
+     * Indicates whether the fields that are not coordinates, normals or colours (such as {@code intensity}) are
+     * returned as vertex attributes.
+     *
+     * @return true if attributes are returned (default), false otherwise.
+     */
+    public boolean isExtraAttributesEnabled() {
+<span class="fc" id="L284">        return extraAttributesEnabled;</span>
+    }
+
+    /**
+     * Sets whether the fields that are not coordinates, normals or colours (such as {@code intensity}) are
+     * returned as vertex attributes.
+     *
+     * @param extraAttributesEnabled true to return attributes, false to ignore them.
+     * @throws LockedException raised if this instance is already locked.
+     */
+    public void setExtraAttributesEnabled(final boolean extraAttributesEnabled) throws LockedException {
+<span class="fc bfc" id="L295" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L296">            throw new LockedException();</span>
+        }
+<span class="fc" id="L298">        this.extraAttributesEnabled = extraAttributesEnabled;</span>
+<span class="fc" id="L299">    }</span>
+
+    /**
+     * Indicates whether the pose of each scan is applied to its coordinates and normals.
+     *
+     * @return true if poses are applied (default), false if coordinates are kept in the frame of each scan.
+     */
+    public boolean isPoseApplied() {
+<span class="fc" id="L307">        return poseApplied;</span>
+    }
+
+    /**
+     * Sets whether the pose of each scan is applied to its coordinates and normals.
+     *
+     * @param poseApplied true to apply poses, false to keep the coordinates in the frame of each scan.
+     * @throws LockedException raised if this instance is already locked.
+     */
+    public void setPoseApplied(final boolean poseApplied) throws LockedException {
+<span class="fc bfc" id="L317" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L318">            throw new LockedException();</span>
+        }
+<span class="fc" id="L320">        this.poseApplied = poseApplied;</span>
+<span class="fc" id="L321">    }</span>
+
+    /**
+     * Indicates whether this reader is ready to read a file.
+     *
+     * @return true if a file has been set.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc" id="L330">        return hasFile();</span>
+    }
+
+    /**
+     * Gets the format handled by this reader.
+     *
+     * @return {@link GeometryFormat#E57}.
+     */
+    @Override
+    public GeometryFormat getGeometryFormat() {
+<span class="fc" id="L340">        return GeometryFormat.E57;</span>
+    }
+
+    /**
+     * Indicates whether the header and the XML section of the file are readable.
+     *
+     * @return true if the file can be read by this reader.
+     * @throws LockedException if this reader is locked.
+     * @throws IOException     if no file has been set or an I/O error occurs.
+     */
+    @Override
+    public boolean isValidFile() throws LockedException, IOException {
+<span class="fc" id="L352">        checkCanValidateFile();</span>
+        try {
+<span class="fc" id="L354">            readDocument(new E57PagedReader(fileAccess));</span>
+<span class="fc" id="L355">            return true;</span>
+<span class="fc" id="L356">        } catch (final GeometryDataException e) {</span>
+<span class="fc" id="L357">            return false;</span>
+        } finally {
+<span class="fc" id="L359">            fileAccess.seek(0);</span>
+        }
+    }
+
+    /**
+     * Starts reading the file.
+     *
+     * @return iterator that returns the chunks of the file.
+     * @throws LockedException       if this reader is locked.
+     * @throws NotReadyException     if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is not a valid E57 file or a page does not match its CRC.
+     */
+    @Override
+    public DataChunkIterator read() throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc" id="L374">        prepareReading();</span>
+
+<span class="fc" id="L376">        final var iterator = readReleasingLockOnFailure(() -&gt; new E57ReaderIterator(this));</span>
+<span class="fc" id="L377">        iterator.setListener(createRestartingIteratorListener());</span>
+<span class="fc bfc" id="L378" title="All 2 branches covered.">        if (!iterator.hasNext()) {</span>
+            // a file without points never calls next
+<span class="fc" id="L380">            createRestartingIteratorListener().onIteratorFinished(iterator);</span>
+        }
+<span class="fc" id="L382">        return iterator;</span>
+    }
+
+    /**
+     * Gets the number of images of the file ({@code images2D}).
+     *
+     * @return number of images.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is not a valid E57 file or a page does not match its CRC.
+     */
+    @Override
+    public long getImageCount()
+            throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc" id="L397">        return readDocumentLocked().getImages().size();</span>
+    }
+
+    /**
+     * Gets the number of records of the scans that give points, which is the number of points that {@link #read()}
+     * returns plus the ones that it skips because their invalid state is not 0 or their coordinates are not finite.
+     *
+     * @return number of records.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is not a valid E57 file or a page does not match its CRC.
+     */
+    @Override
+    public long getPointCount()
+            throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc" id="L413">        var total = 0L;</span>
+<span class="fc bfc" id="L414" title="All 2 branches covered.">        for (final var scan : readDocumentLocked().getScans()) {</span>
+<span class="pc bpc" id="L415" title="2 of 4 branches missed.">            if (scan.recordCount() &gt; 0 &amp;&amp; !scan.fields().isEmpty()</span>
+<span class="fc bfc" id="L416" title="All 2 branches covered.">                    &amp;&amp; E57ScanLayout.of(scan, extraAttributesEnabled) != null) {</span>
+<span class="fc" id="L417">                total += scan.recordCount();</span>
+            }
+<span class="fc" id="L419">        }</span>
+<span class="fc" id="L420">        return total;</span>
+    }
+
+    /**
+     * Indicates whether the images have observations.
+     *
+     * @return false, E57 images have no observations.
+     */
+    @Override
+    public boolean hasImageObservations() {
+<span class="fc" id="L430">        return false;</span>
+    }
+
+    /**
+     * Indicates whether the file has tracks.
+     *
+     * @return false, E57 files have no tracks.
+     */
+    @Override
+    public boolean hasTracks() {
+<span class="fc" id="L440">        return false;</span>
+    }
+
+    /**
+     * Reads the cameras from the images of the file, one per image.
+     *
+     * @return cameras of the file.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is not a valid E57 file or a page does not match its CRC.
+     */
+    @Override
+    protected List&lt;SfMCamera&gt; readCameras() throws IOException, GeometryDataException {
+<span class="fc" id="L452">        final var images = readCurrentDocument().getImages();</span>
+<span class="fc" id="L453">        final var result = new ArrayList&lt;SfMCamera&gt;(images.size());</span>
+<span class="fc bfc" id="L454" title="All 2 branches covered.">        for (var i = 0; i &lt; images.size(); i++) {</span>
+<span class="fc" id="L455">            result.add(toCamera(i, images.get(i)));</span>
+        }
+<span class="fc" id="L457">        return result;</span>
+    }
+
+    /**
+     * Opens an iterator over the images of the file. The XML section is small and read at once.
+     *
+     * @return iterator over the images.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is not a valid E57 file or a page does not match its CRC.
+     */
+    @Override
+    protected SfMImageIterator openImages() throws IOException, GeometryDataException {
+<span class="fc" id="L469">        return new E57ImageIterator(readCurrentDocument().getImages());</span>
+    }
+
+    /**
+     * Opens an iterator over the tracks, which is always empty.
+     *
+     * @return empty iterator.
+     */
+    @Override
+    protected SfMTrackIterator openTracks() {
+<span class="fc" id="L479">        return new SfMTrackIterator() {</span>
+            /**
+             * {@inheritDoc}
+             */
+            @Override
+            public boolean hasNext() {
+<span class="fc" id="L485">                return false;</span>
+            }
+
+            /**
+             * {@inheritDoc}
+             */
+            @Override
+            public SfMTrack next() {
+<span class="fc" id="L493">                throw new NoSuchElementException();</span>
+            }
+
+            /**
+             * {@inheritDoc}
+             */
+            @Override
+            public void close() {
+                // nothing to release
+<span class="fc" id="L502">            }</span>
+        };
+    }
+
+    /**
+     * Reads the XML section of the file while this reader is not locked, and locks it meanwhile.
+     *
+     * @return document with the scans and the images.
+     * @throws LockedException       if this reader is locked.
+     * @throws NotReadyException     if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the XML cannot be read or a page does not match its CRC.
+     */
+    private E57Document readDocumentLocked()
+            throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc bfc" id="L517" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L518">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L520" title="All 2 branches covered.">        if (!isReady()) {</span>
+<span class="fc" id="L521">            throw new NotReadyException();</span>
+        }
+<span class="fc" id="L523">        setLocked(true);</span>
+        try {
+<span class="fc" id="L525">            return readCurrentDocument();</span>
+        } finally {
+<span class="fc" id="L527">            setLocked(false);</span>
+        }
+    }
+
+    /**
+     * Reads the XML section of the file and leaves the file access at the start. This reader must be locked.
+     *
+     * @return document with the scans and the images.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the XML cannot be read or a page does not match its CRC.
+     */
+    private E57Document readCurrentDocument() throws IOException, GeometryDataException {
+        try {
+<span class="fc" id="L540">            return readDocument(new E57PagedReader(fileAccess));</span>
+        } finally {
+<span class="fc" id="L542">            fileAccess.seek(0);</span>
+        }
+    }
+
+    /**
+     * Creates the camera of an image.
+     *
+     * @param index index of the image, which is the identifier of the camera.
+     * @param image image of the file.
+     * @return camera.
+     */
+    private static SfMCamera toCamera(final int index, final E57Image image) {
+<span class="fc" id="L554">        final var width = Math.max(0, image.width());</span>
+<span class="fc" id="L555">        final var height = Math.max(0, image.height());</span>
+<span class="fc bfc" id="L556" title="All 2 branches covered.">        if (image.kind() == null) {</span>
+<span class="fc" id="L557">            return new SfMCamera(index, MODEL_UNKNOWN, width, height, null, null, new double[0]);</span>
+        }
+<span class="fc bfc" id="L559" title="All 3 branches covered.">        return switch (image.kind()) {</span>
+            case PINHOLE -&gt; {
+                final PinholeCameraIntrinsicParameters intrinsics;
+<span class="pc bpc" id="L562" title="2 of 6 branches missed.">                if (image.pixelWidth() &gt; 0.0 &amp;&amp; image.pixelHeight() &gt; 0.0 &amp;&amp; image.focalLength() &gt; 0.0) {</span>
+<span class="fc" id="L563">                    intrinsics = new PinholeCameraIntrinsicParameters(image.focalLength() / image.pixelWidth(),</span>
+<span class="fc" id="L564">                            image.focalLength() / image.pixelHeight(), image.principalPointX(),</span>
+<span class="fc" id="L565">                            image.principalPointY(), 0.0);</span>
+                } else {
+<span class="fc" id="L567">                    intrinsics = null;</span>
+                }
+<span class="fc" id="L569">                yield new SfMCamera(index, MODEL_PINHOLE, width, height, intrinsics, null,</span>
+<span class="fc" id="L570">                        new double[]{image.focalLength(), image.pixelWidth(), image.pixelHeight(),</span>
+<span class="fc" id="L571">                                image.principalPointX(), image.principalPointY()});</span>
+            }
+<span class="fc" id="L573">            case SPHERICAL -&gt; new SfMCamera(index, MODEL_SPHERICAL, width, height, null, null,</span>
+<span class="fc" id="L574">                    new double[]{image.pixelWidth(), image.pixelHeight()});</span>
+<span class="fc" id="L575">            case CYLINDRICAL -&gt; new SfMCamera(index, MODEL_CYLINDRICAL, width, height, null, null,</span>
+<span class="fc" id="L576">                    new double[]{image.pixelWidth(), image.pixelHeight(), image.principalPointY(),</span>
+<span class="fc" id="L577">                            image.rawValues().getOrDefault(RADIUS, 0.0)});</span>
+        };
+    }
+
+    /**
+     * Creates the image of the file, converting its pose to the convention of {@link SfMImage}.
+     *
+     * @param index index of the image, which is also the identifier of its camera.
+     * @param image image of the file.
+     * @return image without observations.
+     */
+    private static SfMImage toImage(final int index, final E57Image image) {
+<span class="fc" id="L589">        var w = 1.0;</span>
+<span class="fc" id="L590">        var x = 0.0;</span>
+<span class="fc" id="L591">        var y = 0.0;</span>
+<span class="fc" id="L592">        var z = 0.0;</span>
+<span class="fc" id="L593">        final var q = image.rotation();</span>
+<span class="pc bpc" id="L594" title="1 of 4 branches missed.">        if (q != null &amp;&amp; q.length &gt;= QUATERNION_LENGTH) {</span>
+<span class="fc" id="L595">            var sum = 0.0;</span>
+<span class="fc bfc" id="L596" title="All 2 branches covered.">            for (var i = 0; i &lt; QUATERNION_LENGTH; i++) {</span>
+<span class="fc" id="L597">                sum += q[i] * q[i];</span>
+            }
+<span class="fc" id="L599">            final var norm = Math.sqrt(sum);</span>
+<span class="pc bpc" id="L600" title="1 of 4 branches missed.">            if (norm &gt; 0.0 &amp;&amp; Double.isFinite(norm)) {</span>
+<span class="fc" id="L601">                w = q[0] / norm;</span>
+<span class="fc" id="L602">                x = q[1] / norm;</span>
+<span class="fc" id="L603">                y = q[2] / norm;</span>
+<span class="fc" id="L604">                z = q[QUATERNION_LENGTH - 1] / norm;</span>
+            }
+        }
+<span class="fc" id="L607">        final var t = image.translation();</span>
+<span class="pc bpc" id="L608" title="1 of 4 branches missed.">        final var center = t != null &amp;&amp; t.length &gt;= AXES ? new InhomogeneousPoint3D(t[0], t[1], t[2])</span>
+<span class="fc" id="L609">                : new InhomogeneousPoint3D();</span>
+<span class="fc bfc" id="L610" title="All 2 branches covered.">        final var name = image.name() != null ? image.name() : DEFAULT_IMAGE_NAME + index;</span>
+<span class="fc" id="L611">        return new SfMImage.Builder().id(index).name(name).cameraId(index)</span>
+<span class="fc" id="L612">                .pose(new Quaternion(x, w, z, -y), center)</span>
+<span class="fc" id="L613">                .observations(new double[0], new double[0], new long[0]).build();</span>
+    }
+
+    /**
+     * Reads the XML section of the file.
+     *
+     * @param paged reader of the pages of the file.
+     * @return document with the scans.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the XML cannot be read or a page does not match its CRC.
+     */
+    private static E57Document readDocument(final E57PagedReader paged) throws IOException, GeometryDataException {
+<span class="fc" id="L625">        try (var xml = paged.newInputStream(paged.toLogical(paged.getXmlOffset()), paged.getXmlLength())) {</span>
+<span class="fc" id="L626">            return E57Document.read(xml);</span>
+<span class="nc" id="L627">        } catch (final IOException e) {</span>
+<span class="nc bnc" id="L628" title="All 2 branches missed.">            if (e.getCause() instanceof GeometryDataException geometryDataException) {</span>
+<span class="nc" id="L629">                throw geometryDataException;</span>
+            }
+<span class="nc" id="L631">            throw e;</span>
+        }
+    }
+
+    /**
+     * Iterator over the images of the file, already read.
+     */
+    private static final class E57ImageIterator implements SfMImageIterator {
+
+        /**
+         * Images of the file.
+         */
+        private final List&lt;E57Image&gt; images;
+
+        /**
+         * Index of the next image.
+         */
+        private int next;
+
+        /**
+         * Constructor.
+         *
+         * @param images images of the file.
+         */
+<span class="fc" id="L655">        private E57ImageIterator(final List&lt;E57Image&gt; images) {</span>
+<span class="fc" id="L656">            this.images = images;</span>
+<span class="fc" id="L657">        }</span>
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public boolean hasNext() {
+<span class="fc bfc" id="L664" title="All 2 branches covered.">            return next &lt; images.size();</span>
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public SfMImage next() {
+<span class="fc bfc" id="L672" title="All 2 branches covered.">            if (!hasNext()) {</span>
+<span class="fc" id="L673">                throw new NoSuchElementException();</span>
+            }
+<span class="fc" id="L675">            final var index = next++;</span>
+<span class="fc" id="L676">            return toImage(index, images.get(index));</span>
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void close() {
+            // nothing to release
+<span class="fc" id="L685">        }</span>
+    }
+
+    /**
+     * Layout of the fields of the points of a scan: index of each used field, or -1 when it is missing.
+     */
+<span class="fc" id="L691">    private static final class E57ScanLayout {</span>
+
+        /**
+         * Index of the X, Y and Z fields, or of the range, azimuth and elevation fields.
+         */
+<span class="fc" id="L696">        private final int[] position = {-1, -1, -1};</span>
+
+        /**
+         * Index of the normal fields.
+         */
+<span class="fc" id="L701">        private final int[] normal = {-1, -1, -1};</span>
+
+        /**
+         * Index of the colour fields.
+         */
+<span class="fc" id="L706">        private final int[] color = {-1, -1, -1};</span>
+
+        /**
+         * Minimum of each colour channel.
+         */
+<span class="fc" id="L711">        private final double[] colorMin = new double[AXES];</span>
+
+        /**
+         * Factor that scales each colour channel to 0-255.
+         */
+<span class="fc" id="L716">        private final double[] colorFactor = new double[AXES];</span>
+
+        /**
+         * True while the range of float colours without limits has not been decided from the data.
+         */
+        private boolean colorRangeUndecided;
+
+        /**
+         * Indicates whether the coordinates are spherical.
+         */
+        private boolean spherical;
+
+        /**
+         * Index of the invalid state field, or -1.
+         */
+<span class="fc" id="L731">        private int invalid = -1;</span>
+
+        /**
+         * Index of the intensity field, or -1.
+         */
+<span class="fc" id="L736">        private int intensity = -1;</span>
+
+        /**
+         * Indices of the fields returned as attributes, intensity first.
+         */
+<span class="fc" id="L741">        private int[] attributes = new int[0];</span>
+
+        /**
+         * Names of the attributes.
+         */
+<span class="fc" id="L746">        private String[] attributeNames = new String[0];</span>
+
+        /**
+         * Analyses the fields of a scan.
+         *
+         * @param scan       scan.
+         * @param attributes true to return attributes.
+         * @return layout, or null if the scan has no coordinates.
+         */
+        static E57ScanLayout of(final E57Scan scan, final boolean attributes) {
+<span class="fc" id="L756">            final var layout = new E57ScanLayout();</span>
+<span class="fc" id="L757">            final var fields = scan.fields();</span>
+<span class="fc" id="L758">            final var index = new HashMap&lt;String, Integer&gt;();</span>
+<span class="fc bfc" id="L759" title="All 2 branches covered.">            for (var i = 0; i &lt; fields.size(); i++) {</span>
+<span class="fc" id="L760">                index.putIfAbsent(fields.get(i).name(), i);</span>
+            }
+<span class="fc bfc" id="L762" title="All 2 branches covered.">            if (!layout.findAll(index, layout.position, E57Format.CARTESIAN_X, E57Format.CARTESIAN_Y,</span>
+                    E57Format.CARTESIAN_Z)) {
+<span class="fc bfc" id="L764" title="All 2 branches covered.">                if (!layout.findAll(index, layout.position, E57Format.SPHERICAL_RANGE, E57Format.SPHERICAL_AZIMUTH,</span>
+                        E57Format.SPHERICAL_ELEVATION)) {
+<span class="fc" id="L766">                    return null;</span>
+                }
+<span class="fc" id="L768">                layout.spherical = true;</span>
+            }
+<span class="fc bfc" id="L770" title="All 2 branches covered.">            layout.invalid = index.getOrDefault(layout.spherical ? E57Format.SPHERICAL_INVALID_STATE</span>
+<span class="fc" id="L771">                    : E57Format.CARTESIAN_INVALID_STATE, -1);</span>
+<span class="fc" id="L772">            layout.findAll(index, layout.normal, NORMAL_PREFIX + E57Format.NORMAL_X,</span>
+                    NORMAL_PREFIX + E57Format.NORMAL_Y, NORMAL_PREFIX + E57Format.NORMAL_Z);
+<span class="fc bfc" id="L774" title="All 2 branches covered.">            if (layout.findAll(index, layout.color, E57Format.COLOR_RED, E57Format.COLOR_GREEN,</span>
+                    E57Format.COLOR_BLUE)) {
+<span class="fc" id="L776">                layout.setColorScale(scan);</span>
+            }
+<span class="fc" id="L778">            layout.intensity = index.getOrDefault(E57Format.INTENSITY, -1);</span>
+<span class="fc bfc" id="L779" title="All 2 branches covered.">            if (attributes) {</span>
+<span class="fc" id="L780">                layout.selectAttributes(fields);</span>
+            }
+<span class="fc" id="L782">            return layout;</span>
+        }
+
+        /**
+         * Finds three fields.
+         *
+         * @param index  index of the fields by name.
+         * @param target array where the indices are stored. It is left untouched when a field is missing.
+         * @param names  names of the fields.
+         * @return true if the three fields exist.
+         */
+        private boolean findAll(final Map&lt;String, Integer&gt; index, final int[] target,
+                                final String... names) {
+<span class="fc bfc" id="L795" title="All 2 branches covered.">            for (final var name : names) {</span>
+<span class="fc bfc" id="L796" title="All 2 branches covered.">                if (!index.containsKey(name)) {</span>
+<span class="fc" id="L797">                    return false;</span>
+                }
+            }
+<span class="fc bfc" id="L800" title="All 2 branches covered.">            for (var i = 0; i &lt; AXES; i++) {</span>
+<span class="fc" id="L801">                target[i] = index.get(names[i]);</span>
+            }
+<span class="fc" id="L803">            return true;</span>
+        }
+
+        /**
+         * Computes the scale of each colour channel from the limits of the scan or the range of the fields.
+         *
+         * @param scan scan.
+         */
+        private void setColorScale(final E57Scan scan) {
+<span class="fc" id="L812">            final var limits = scan.colorLimits();</span>
+<span class="fc bfc" id="L813" title="All 2 branches covered.">            for (var c = 0; c &lt; AXES; c++) {</span>
+                double min;
+                double max;
+<span class="pc bpc" id="L816" title="1 of 4 branches missed.">                if (limits != null &amp;&amp; limits.length &gt;= 2 * AXES) {</span>
+<span class="fc" id="L817">                    min = limits[2 * c];</span>
+<span class="fc" id="L818">                    max = limits[2 * c + 1];</span>
+                } else {
+<span class="fc" id="L820">                    final var field = scan.fields().get(color[c]);</span>
+<span class="fc bfc" id="L821" title="All 3 branches covered.">                    switch (field.kind()) {</span>
+                        case INTEGER -&gt; {
+<span class="fc" id="L823">                            min = field.minimum();</span>
+<span class="fc" id="L824">                            max = field.maximum();</span>
+<span class="fc" id="L825">                        }</span>
+                        case SCALED_INTEGER -&gt; {
+<span class="fc" id="L827">                            min = field.minimum() * field.scale() + field.offset();</span>
+<span class="fc" id="L828">                            max = field.maximum() * field.scale() + field.offset();</span>
+<span class="fc" id="L829">                        }</span>
+                        default -&gt; {
+                            // a float field without limits: 0 to 1 until the data shows larger values
+<span class="fc" id="L832">                            min = 0.0;</span>
+<span class="fc" id="L833">                            max = 1.0;</span>
+<span class="fc" id="L834">                            colorRangeUndecided = true;</span>
+                        }
+                    }
+                }
+<span class="fc" id="L838">                colorMin[c] = min;</span>
+<span class="fc bfc" id="L839" title="All 2 branches covered.">                colorFactor[c] = max &gt; min ? MAX_COLOR / (max - min) : 0.0;</span>
+            }
+<span class="fc" id="L841">        }</span>
+
+        /**
+         * Selects the intensity and the fields that are not mapped as attributes.
+         *
+         * @param fields fields of the scan.
+         */
+        private void selectAttributes(final List&lt;E57Field&gt; fields) {
+<span class="fc" id="L849">            final var indices = new ArrayList&lt;Integer&gt;();</span>
+<span class="fc" id="L850">            final var names = new ArrayList&lt;String&gt;();</span>
+<span class="fc bfc" id="L851" title="All 2 branches covered.">            if (intensity &gt;= 0) {</span>
+<span class="fc" id="L852">                indices.add(intensity);</span>
+<span class="fc" id="L853">                names.add(ATTRIBUTE_INTENSITY);</span>
+            }
+<span class="fc bfc" id="L855" title="All 2 branches covered.">            for (var i = 0; i &lt; fields.size(); i++) {</span>
+<span class="fc" id="L856">                final var name = fields.get(i).name();</span>
+<span class="pc bpc" id="L857" title="1 of 4 branches missed.">                if (!RESERVED.contains(name) &amp;&amp; !names.contains(name)) {</span>
+<span class="fc" id="L858">                    indices.add(i);</span>
+<span class="fc" id="L859">                    names.add(name);</span>
+                }
+            }
+<span class="fc" id="L862">            attributes = indices.stream().mapToInt(Integer::intValue).toArray();</span>
+<span class="fc" id="L863">            attributeNames = names.toArray(new String[0]);</span>
+<span class="fc" id="L864">        }</span>
+    }
+
+    /**
+     * Scan to be read with its layout.
+     *
+     * @param scan   scan.
+     * @param layout layout of its fields.
+     */
+<span class="fc" id="L873">    private record ScanEntry(E57Scan scan, E57ScanLayout layout) {</span>
+    }
+
+    /**
+     * Iterator that reads the points of the scans of an E57 file in chunks.
+     */
+    private final class E57ReaderIterator implements DataChunkIterator {
+
+        /**
+         * Reader of the pages.
+         */
+        private final E57PagedReader paged;
+
+        /**
+         * Scans that have points and coordinates.
+         */
+<span class="fc" id="L889">        private final List&lt;ScanEntry&gt; entries = new ArrayList&lt;&gt;();</span>
+
+        /**
+         * Total number of records of the scans to be read.
+         */
+        private final long totalRecords;
+
+        /**
+         * Origin subtracted from the coordinates.
+         */
+<span class="fc" id="L899">        private final double[] origin = new double[AXES];</span>
+
+        /**
+         * Rotation of the pose of the current scan, row by row.
+         */
+<span class="fc" id="L904">        private final double[][] rotation = new double[AXES][AXES];</span>
+
+        /**
+         * Translation of the pose of the current scan.
+         */
+<span class="fc" id="L909">        private final double[] translation = new double[AXES];</span>
+
+        /**
+         * Minimum of each axis of the chunk being built.
+         */
+<span class="fc" id="L914">        private final float[] min = new float[AXES];</span>
+
+        /**
+         * Maximum of each axis of the chunk being built.
+         */
+<span class="fc" id="L919">        private final float[] max = new float[AXES];</span>
+
+        /**
+         * Index of the next scan to be opened.
+         */
+        private int nextScan;
+
+        /**
+         * Scan being read, or null.
+         */
+        private ScanEntry current;
+
+        /**
+         * Decoder of the scan being read, or null.
+         */
+        private E57VectorDecoder decoder;
+
+        /**
+         * Decoded values of a batch, one array per field.
+         */
+        private double[][] batch;
+
+        /**
+         * Number of records of the current scan not read yet.
+         */
+        private long scanRemaining;
+
+        /**
+         * Number of records read in all the scans.
+         */
+        private long recordsDone;
+
+        /**
+         * Fraction at which the progress was last notified.
+         */
+        private float previousProgress;
+
+        /**
+         * Indicates whether the origin has been resolved.
+         */
+        private boolean originResolved;
+
+        /**
+         * Chunk that will be returned by the next call, or null when there are no more.
+         */
+        private DataChunk pending;
+
+        /**
+         * Listener notified when this iterator finishes.
+         */
+        private DataChunkIteratorListener listener;
+
+        /**
+         * Coordinates of the chunk being built.
+         */
+        private float[] coords;
+
+        /**
+         * Colours of the chunk being built, or null.
+         */
+        private short[] colors;
+
+        /**
+         * Normals of the chunk being built, or null.
+         */
+        private float[] normals;
+
+        /**
+         * Attribute values of the chunk being built.
+         */
+        private float[][] values;
+
+        /**
+         * Number of points of the chunk being built.
+         */
+        private int count;
+
+        /**
+         * Constructor. Reads the header and the XML, and prepares the first chunk.
+         *
+         * @param reader reader that creates this iterator.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is not valid or a page does not match its CRC.
+         */
+<span class="fc" id="L1003">        E57ReaderIterator(final E57Reader reader) throws IOException, GeometryDataException {</span>
+<span class="fc" id="L1004">            paged = new E57PagedReader(fileAccess);</span>
+<span class="fc" id="L1005">            var total = 0L;</span>
+<span class="fc bfc" id="L1006" title="All 2 branches covered.">            for (final var scan : readDocument(paged).getScans()) {</span>
+<span class="pc bpc" id="L1007" title="1 of 4 branches missed.">                if (scan.recordCount() &gt; 0 &amp;&amp; !scan.fields().isEmpty()) {</span>
+<span class="fc" id="L1008">                    final var layout = E57ScanLayout.of(scan, reader.extraAttributesEnabled);</span>
+<span class="fc bfc" id="L1009" title="All 2 branches covered.">                    if (layout != null) {</span>
+<span class="fc" id="L1010">                        entries.add(new ScanEntry(scan, layout));</span>
+<span class="fc" id="L1011">                        total += scan.recordCount();</span>
+                    }
+                }
+<span class="fc" id="L1014">            }</span>
+<span class="fc" id="L1015">            totalRecords = total;</span>
+<span class="fc" id="L1016">            resolveOrigin(0.0, 0.0, 0.0);</span>
+<span class="fc" id="L1017">            pending = fetch();</span>
+<span class="fc" id="L1018">        }</span>
+
+        /**
+         * Indicates whether more chunks can be read.
+         *
+         * @return true if a chunk is available.
+         */
+        @Override
+        public boolean hasNext() {
+<span class="fc bfc" id="L1027" title="All 2 branches covered.">            return pending != null;</span>
+        }
+
+        /**
+         * Reads the next chunk.
+         *
+         * @return chunk of points.
+         * @throws NotAvailableException if no more chunks are available.
+         * @throws GeometryDataException if the file is corrupted.
+         * @throws IOException           if an I/O error occurs.
+         */
+        @Override
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
+<span class="fc bfc" id="L1040" title="All 2 branches covered.">            if (fileAccess == null) {</span>
+<span class="fc" id="L1041">                throw new IOException();</span>
+            }
+<span class="fc bfc" id="L1043" title="All 2 branches covered.">            if (!hasNext()) {</span>
+<span class="fc" id="L1044">                throw new NotAvailableException();</span>
+            }
+<span class="fc" id="L1046">            return readChunkReleasingLockOnFailure(() -&gt; {</span>
+<span class="fc" id="L1047">                final var chunk = pending;</span>
+<span class="fc" id="L1048">                pending = fetch();</span>
+<span class="pc bpc" id="L1049" title="1 of 4 branches missed.">                if (pending == null &amp;&amp; listener != null) {</span>
+<span class="fc" id="L1050">                    listener.onIteratorFinished(this);</span>
+                }
+<span class="fc" id="L1052">                return chunk;</span>
+            });
+        }
+
+        /**
+         * Sets the listener notified when this iterator finishes.
+         *
+         * @param listener listener to be set.
+         */
+        void setListener(final DataChunkIteratorListener listener) {
+<span class="fc" id="L1062">            this.listener = listener;</span>
+<span class="fc" id="L1063">        }</span>
+
+        /**
+         * Reads the next chunk with points, moving to the following scans when needed.
+         *
+         * @return chunk, or null when there are no more.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is corrupted.
+         */
+        private DataChunk fetch() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1073" title="All 4 branches covered.">            while (decoder != null || openNextScan()) {</span>
+<span class="fc" id="L1074">                final var chunk = readChunk();</span>
+<span class="fc bfc" id="L1075" title="All 2 branches covered.">                if (chunk != null) {</span>
+<span class="fc" id="L1076">                    return chunk;</span>
+                }
+<span class="fc" id="L1078">            }</span>
+<span class="fc" id="L1079">            return null;</span>
+        }
+
+        /**
+         * Opens the next scan, if any.
+         *
+         * @return true if a scan has been opened.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the binary section is not valid.
+         */
+        private boolean openNextScan() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1090" title="All 2 branches covered.">            if (nextScan &gt;= entries.size()) {</span>
+<span class="fc" id="L1091">                return false;</span>
+            }
+<span class="fc" id="L1093">            current = entries.get(nextScan++);</span>
+<span class="fc" id="L1094">            final var scan = current.scan();</span>
+<span class="fc" id="L1095">            decoder = new E57VectorDecoder(paged, scan);</span>
+<span class="fc" id="L1096">            scanRemaining = scan.recordCount();</span>
+<span class="fc" id="L1097">            final var size = (int) Math.min(BATCH_RECORDS, scanRemaining);</span>
+<span class="fc" id="L1098">            batch = new double[scan.fields().size()][size];</span>
+<span class="fc" id="L1099">            buildPose(scan);</span>
+<span class="fc" id="L1100">            return true;</span>
+        }
+
+        /**
+         * Builds the rotation matrix of the pose of a scan, once, from its quaternion.
+         *
+         * @param scan scan.
+         */
+        private void buildPose(final E57Scan scan) {
+<span class="fc" id="L1109">            Arrays.fill(translation, 0.0);</span>
+<span class="fc bfc" id="L1110" title="All 2 branches covered.">            for (var r = 0; r &lt; AXES; r++) {</span>
+<span class="fc" id="L1111">                Arrays.fill(rotation[r], 0.0);</span>
+<span class="fc" id="L1112">                rotation[r][r] = 1.0;</span>
+            }
+<span class="fc bfc" id="L1114" title="All 2 branches covered.">            if (!poseApplied) {</span>
+<span class="fc" id="L1115">                return;</span>
+            }
+<span class="fc" id="L1117">            final var q = scan.rotation();</span>
+<span class="pc bpc" id="L1118" title="1 of 4 branches missed.">            if (q != null &amp;&amp; q.length &gt;= QUATERNION_LENGTH) {</span>
+<span class="fc" id="L1119">                var sum = 0.0;</span>
+<span class="fc bfc" id="L1120" title="All 2 branches covered.">                for (var i = 0; i &lt; QUATERNION_LENGTH; i++) {</span>
+<span class="fc" id="L1121">                    sum += q[i] * q[i];</span>
+                }
+<span class="fc" id="L1123">                final var norm = Math.sqrt(sum);</span>
+<span class="pc bpc" id="L1124" title="1 of 4 branches missed.">                if (norm &gt; 0.0 &amp;&amp; Double.isFinite(norm)) {</span>
+<span class="fc" id="L1125">                    final var quaternion = new Quaternion(q[0] / norm, q[1] / norm, q[2] / norm,</span>
+                            q[QUATERNION_LENGTH - 1] / norm);
+<span class="fc" id="L1127">                    final var matrix = quaternion.toMatrixRotation().getInternalMatrix();</span>
+<span class="fc bfc" id="L1128" title="All 2 branches covered.">                    for (var r = 0; r &lt; AXES; r++) {</span>
+<span class="fc bfc" id="L1129" title="All 2 branches covered.">                        for (var c = 0; c &lt; AXES; c++) {</span>
+<span class="fc" id="L1130">                            rotation[r][c] = matrix.getElementAt(r, c);</span>
+                        }
+                    }
+                }
+            }
+<span class="fc" id="L1135">            final var t = scan.translation();</span>
+<span class="pc bpc" id="L1136" title="1 of 4 branches missed.">            if (t != null &amp;&amp; t.length &gt;= AXES) {</span>
+<span class="fc" id="L1137">                System.arraycopy(t, 0, translation, 0, AXES);</span>
+            }
+<span class="fc" id="L1139">        }</span>
+
+        /**
+         * Reads the points of the current scan into a chunk, until the chunk is full or the scan ends.
+         *
+         * @return chunk, or null if the rest of the scan has no valid points.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is corrupted.
+         */
+        private DataChunk readChunk() throws IOException, GeometryDataException {
+<span class="fc" id="L1149">            final var layout = current.layout();</span>
+<span class="fc" id="L1150">            final var capacity = (int) Math.min(getEffectiveMaxVerticesInChunk(), scanRemaining);</span>
+<span class="fc" id="L1151">            coords = new float[AXES * capacity];</span>
+<span class="fc bfc" id="L1152" title="All 2 branches covered.">            colors = layout.color[0] &gt;= 0 ? new short[AXES * capacity] : null;</span>
+<span class="fc bfc" id="L1153" title="All 2 branches covered.">            normals = layout.normal[0] &gt;= 0 ? new float[AXES * capacity] : null;</span>
+<span class="fc" id="L1154">            values = new float[layout.attributes.length][capacity];</span>
+<span class="fc" id="L1155">            count = 0;</span>
+<span class="fc" id="L1156">            Arrays.fill(min, Float.MAX_VALUE);</span>
+<span class="fc" id="L1157">            Arrays.fill(max, -Float.MAX_VALUE);</span>
+
+<span class="fc bfc" id="L1159" title="All 4 branches covered.">            while (count &lt; capacity &amp;&amp; scanRemaining &gt; 0) {</span>
+<span class="fc" id="L1160">                final var wanted = (int) Math.min(Math.min(capacity - count, batch[0].length), scanRemaining);</span>
+<span class="fc" id="L1161">                final var read = decoder.read(batch, wanted);</span>
+<span class="pc bpc" id="L1162" title="1 of 2 branches missed.">                if (read == 0) {</span>
+<span class="nc" id="L1163">                    scanRemaining = 0;</span>
+<span class="nc" id="L1164">                    break;</span>
+                }
+<span class="fc" id="L1166">                scanRemaining -= read;</span>
+<span class="fc" id="L1167">                recordsDone += read;</span>
+<span class="fc" id="L1168">                appendPoints(layout, read);</span>
+<span class="fc" id="L1169">                notifyProgress();</span>
+<span class="fc" id="L1170">            }</span>
+<span class="fc bfc" id="L1171" title="All 2 branches covered.">            if (scanRemaining == 0) {</span>
+<span class="fc" id="L1172">                decoder = null;</span>
+            }
+<span class="fc bfc" id="L1174" title="All 2 branches covered.">            return count == 0 ? null : buildChunk(layout);</span>
+        }
+
+        /**
+         * Decides the range of float colours that have no limits from the records of the batch: 0 to 255 when
+         * a value is above 1, and 0 to 1 otherwise. A batch with no colour above 0 decides nothing.
+         *
+         * @param layout layout of the fields.
+         * @param read   number of records of the batch.
+         */
+        private void decideColorRange(final E57ScanLayout layout, final int read) {
+<span class="fc" id="L1185">            var largest = 0.0;</span>
+<span class="fc bfc" id="L1186" title="All 2 branches covered.">            for (var c = 0; c &lt; AXES; c++) {</span>
+<span class="fc" id="L1187">                final var channel = batch[layout.color[c]];</span>
+<span class="fc bfc" id="L1188" title="All 2 branches covered.">                for (var r = 0; r &lt; read; r++) {</span>
+<span class="fc" id="L1189">                    largest = Math.max(largest, channel[r]);</span>
+                }
+            }
+<span class="fc bfc" id="L1192" title="All 2 branches covered.">            if (largest &gt; 0.0) {</span>
+<span class="fc" id="L1193">                layout.colorRangeUndecided = false;</span>
+<span class="fc bfc" id="L1194" title="All 2 branches covered.">                if (largest &gt; 1.0) {</span>
+<span class="fc" id="L1195">                    Arrays.fill(layout.colorFactor, 1.0);</span>
+                }
+            }
+<span class="fc" id="L1198">        }</span>
+
+        /**
+         * Converts the decoded records of the batch and appends the valid ones to the chunk being built.
+         *
+         * @param layout layout of the fields.
+         * @param read   number of records of the batch.
+         */
+        private void appendPoints(final E57ScanLayout layout, final int read) {
+<span class="fc bfc" id="L1207" title="All 2 branches covered.">            if (layout.colorRangeUndecided) {</span>
+<span class="fc" id="L1208">                decideColorRange(layout, read);</span>
+            }
+<span class="fc" id="L1210">            final var p = layout.position;</span>
+<span class="fc bfc" id="L1211" title="All 2 branches covered.">            for (var r = 0; r &lt; read; r++) {</span>
+<span class="fc bfc" id="L1212" title="All 4 branches covered.">                if (layout.invalid &gt;= 0 &amp;&amp; batch[layout.invalid][r] != 0.0) {</span>
+<span class="fc" id="L1213">                    continue;</span>
+                }
+<span class="fc" id="L1215">                var x = batch[p[0]][r];</span>
+<span class="fc" id="L1216">                var y = batch[p[1]][r];</span>
+<span class="fc" id="L1217">                var z = batch[p[2]][r];</span>
+<span class="fc bfc" id="L1218" title="All 2 branches covered.">                if (layout.spherical) {</span>
+<span class="fc" id="L1219">                    final var cosEl = Math.cos(z);</span>
+<span class="fc" id="L1220">                    final var range = x;</span>
+<span class="fc" id="L1221">                    x = range * cosEl * Math.cos(y);</span>
+<span class="fc" id="L1222">                    y = range * cosEl * Math.sin(y);</span>
+<span class="fc" id="L1223">                    z = range * Math.sin(z);</span>
+                }
+<span class="pc bpc" id="L1225" title="2 of 6 branches missed.">                if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) {</span>
+<span class="nc" id="L1226">                    continue;</span>
+                }
+<span class="fc" id="L1228">                final var wx = rotation[0][0] * x + rotation[0][1] * y + rotation[0][2] * z + translation[0];</span>
+<span class="fc" id="L1229">                final var wy = rotation[1][0] * x + rotation[1][1] * y + rotation[1][2] * z + translation[1];</span>
+<span class="fc" id="L1230">                final var wz = rotation[2][0] * x + rotation[2][1] * y + rotation[2][2] * z + translation[2];</span>
+<span class="fc bfc" id="L1231" title="All 2 branches covered.">                if (!originResolved) {</span>
+<span class="fc" id="L1232">                    resolveOrigin(wx, wy, wz);</span>
+<span class="fc" id="L1233">                    origin[0] = originX();</span>
+<span class="fc" id="L1234">                    origin[1] = originY();</span>
+<span class="fc" id="L1235">                    origin[2] = originZ();</span>
+<span class="fc" id="L1236">                    originResolved = true;</span>
+                }
+<span class="fc" id="L1238">                store(count * AXES, (float) (wx - origin[0]), (float) (wy - origin[1]), (float) (wz - origin[2]));</span>
+<span class="fc" id="L1239">                storeOthers(layout, r);</span>
+<span class="fc" id="L1240">                count++;</span>
+            }
+<span class="fc" id="L1242">        }</span>
+
+        /**
+         * Stores the coordinates of a point and updates the bounds.
+         *
+         * @param at the index in the coordinates array.
+         * @param x  X coordinate.
+         * @param y  Y coordinate.
+         * @param z  Z coordinate.
+         */
+        private void store(final int at, final float x, final float y, final float z) {
+<span class="fc" id="L1253">            coords[at] = x;</span>
+<span class="fc" id="L1254">            coords[at + 1] = y;</span>
+<span class="fc" id="L1255">            coords[at + 2] = z;</span>
+<span class="fc" id="L1256">            min[0] = Math.min(min[0], x);</span>
+<span class="fc" id="L1257">            min[1] = Math.min(min[1], y);</span>
+<span class="fc" id="L1258">            min[2] = Math.min(min[2], z);</span>
+<span class="fc" id="L1259">            max[0] = Math.max(max[0], x);</span>
+<span class="fc" id="L1260">            max[1] = Math.max(max[1], y);</span>
+<span class="fc" id="L1261">            max[2] = Math.max(max[2], z);</span>
+<span class="fc" id="L1262">        }</span>
+
+        /**
+         * Stores the colour, normal and attributes of a point of the batch.
+         *
+         * @param layout layout of the fields.
+         * @param r      index of the record in the batch.
+         */
+        private void storeOthers(final E57ScanLayout layout, final int r) {
+<span class="fc" id="L1271">            final var at = count * AXES;</span>
+<span class="fc bfc" id="L1272" title="All 2 branches covered.">            if (colors != null) {</span>
+<span class="fc bfc" id="L1273" title="All 2 branches covered.">                for (var c = 0; c &lt; AXES; c++) {</span>
+<span class="fc" id="L1274">                    final var scaled = (batch[layout.color[c]][r] - layout.colorMin[c]) * layout.colorFactor[c];</span>
+<span class="fc" id="L1275">                    colors[at + c] = (short) Math.max(0, Math.min((int) MAX_COLOR, Math.round(scaled)));</span>
+                }
+            }
+<span class="fc bfc" id="L1278" title="All 2 branches covered.">            if (normals != null) {</span>
+<span class="fc" id="L1279">                final var nx = batch[layout.normal[0]][r];</span>
+<span class="fc" id="L1280">                final var ny = batch[layout.normal[1]][r];</span>
+<span class="fc" id="L1281">                final var nz = batch[layout.normal[2]][r];</span>
+<span class="fc" id="L1282">                normals[at] = (float) (rotation[0][0] * nx + rotation[0][1] * ny + rotation[0][2] * nz);</span>
+<span class="fc" id="L1283">                normals[at + 1] = (float) (rotation[1][0] * nx + rotation[1][1] * ny + rotation[1][2] * nz);</span>
+<span class="fc" id="L1284">                normals[at + 2] = (float) (rotation[2][0] * nx + rotation[2][1] * ny + rotation[2][2] * nz);</span>
+            }
+<span class="fc bfc" id="L1286" title="All 2 branches covered.">            for (var a = 0; a &lt; values.length; a++) {</span>
+<span class="fc" id="L1287">                values[a][count] = (float) batch[layout.attributes[a]][r];</span>
+            }
+<span class="fc" id="L1289">        }</span>
+
+        /**
+         * Builds the chunk with the points read.
+         *
+         * @param layout layout of the fields.
+         * @return chunk.
+         */
+        private DataChunk buildChunk(final E57ScanLayout layout) {
+<span class="fc" id="L1298">            final var chunk = new DataChunk();</span>
+<span class="fc" id="L1299">            chunk.setPrimitiveType(PrimitiveType.POINTS);</span>
+<span class="fc" id="L1300">            final var name = current.scan().name();</span>
+<span class="pc bpc" id="L1301" title="1 of 2 branches missed.">            if (name != null) {</span>
+<span class="fc" id="L1302">                chunk.setName(name);</span>
+            }
+<span class="fc" id="L1304">            chunk.setVerticesCoordinatesData(Arrays.copyOf(coords, AXES * count));</span>
+<span class="fc" id="L1305">            chunk.setMinX(min[0]);</span>
+<span class="fc" id="L1306">            chunk.setMinY(min[1]);</span>
+<span class="fc" id="L1307">            chunk.setMinZ(min[2]);</span>
+<span class="fc" id="L1308">            chunk.setMaxX(max[0]);</span>
+<span class="fc" id="L1309">            chunk.setMaxY(max[1]);</span>
+<span class="fc" id="L1310">            chunk.setMaxZ(max[2]);</span>
+<span class="fc bfc" id="L1311" title="All 2 branches covered.">            if (colors != null) {</span>
+<span class="fc" id="L1312">                chunk.setColorData(Arrays.copyOf(colors, AXES * count));</span>
+<span class="fc" id="L1313">                chunk.setColorComponents(AXES);</span>
+            }
+<span class="fc bfc" id="L1315" title="All 2 branches covered.">            if (normals != null) {</span>
+<span class="fc" id="L1316">                chunk.setNormalsData(Arrays.copyOf(normals, AXES * count));</span>
+            }
+<span class="fc bfc" id="L1318" title="All 2 branches covered.">            for (var a = 0; a &lt; values.length; a++) {</span>
+<span class="fc" id="L1319">                chunk.addVertexAttribute(new VertexAttribute(layout.attributeNames[a], 1,</span>
+<span class="fc" id="L1320">                        Arrays.copyOf(values[a], count)));</span>
+            }
+<span class="fc" id="L1322">            return chunk;</span>
+        }
+
+        /**
+         * Notifies the progress, as the fraction of the points read, when it changed enough.
+         */
+        private void notifyProgress() {
+<span class="pc bpc" id="L1329" title="1 of 4 branches missed.">            if (E57Reader.this.listener == null || totalRecords == 0) {</span>
+<span class="fc" id="L1330">                return;</span>
+            }
+<span class="fc" id="L1332">            final var progress = (float) recordsDone / totalRecords;</span>
+<span class="pc bpc" id="L1333" title="1 of 2 branches missed.">            if (progress - previousProgress &gt;= PROGRESS_DELTA) {</span>
+<span class="fc" id="L1334">                previousProgress = progress;</span>
+<span class="fc" id="L1335">                E57Reader.this.listener.onReadProgressChange(E57Reader.this, progress);</span>
+            }
+<span class="fc" id="L1337">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

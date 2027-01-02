@@ -1,0 +1,233 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GLTFMorphReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.gltf</a> &gt; <span class="el_source">GLTFMorphReader.java</span></div><h1>GLTFMorphReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.gltf;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Gives the rest weights of the nodes of a glTF document and the morph targets of the primitives that they place,
+ * from the data parsed by {@link GLTFDocument#readMeshMorphs()} and {@link GLTFDocument#readNodeAttributes()}. Only
+ * the meshes that the scene reaches are validated. No binary data is read: the targets refer to accessors, which
+ * {@link GLTFPrimitiveReader} reads.
+ * &lt;p&gt;
+ * The rest weights of a node are its {@code weights}, else those of its mesh, else zeros, and they are the default
+ * weights of the targets of the primitives that the node places. Without nodes there is one element for each mesh.
+ */
+public final class GLTFMorphReader {
+
+    /**
+     * Start of the description of a mesh in the messages.
+     */
+    private static final String MESH_PREFIX = &quot;meshes[&quot;;
+
+    /**
+     * Document that describes the meshes and nodes.
+     */
+    private final GLTFDocument document;
+
+    /**
+     * Morph data of each mesh.
+     */
+    private final List&lt;GLTFDocument.MeshMorphs&gt; morphs;
+
+    /**
+     * Attributes of each node.
+     */
+    private final List&lt;GLTFDocument.NodeAttributes&gt; attributes;
+
+    /**
+     * Constructor.
+     *
+     * @param document   document that describes the meshes and nodes.
+     * @param morphs     morph data of each mesh, in the order of the document.
+     * @param attributes attributes of each node, in the order of the document; empty when there are no nodes.
+     * @throws IllegalArgumentException if an argument is null.
+     */
+    public GLTFMorphReader(final GLTFDocument document, final List&lt;GLTFDocument.MeshMorphs&gt; morphs,
+<span class="fc" id="L65">                           final List&lt;GLTFDocument.NodeAttributes&gt; attributes) {</span>
+<span class="pc bpc" id="L66" title="2 of 6 branches missed.">        if (document == null || morphs == null || attributes == null) {</span>
+<span class="fc" id="L67">            throw new IllegalArgumentException(&quot;document, morphs and attributes must not be null&quot;);</span>
+        }
+<span class="fc" id="L69">        this.document = document;</span>
+<span class="fc" id="L70">        this.morphs = morphs;</span>
+<span class="fc" id="L71">        this.attributes = attributes;</span>
+<span class="fc" id="L72">    }</span>
+
+    /**
+     * Gets the rest weights and the morph targets of each node.
+     *
+     * @param sceneNodes for each node (or each mesh when there are no nodes), its index in the scene, or
+     *                   {@link GLTFScene#NONE} if it is not reached, as {@link GLTFScene.Hierarchy#sceneNodes()}.
+     * @return rest weights and morph targets of each node.
+     * @throws GeometryDataException if the primitives of a reached mesh have different numbers of targets, or the
+     *                               number of weights of the mesh or of a node that places it is not that of the
+     *                               targets, or a weight is not finite.
+     */
+    public Result read(final int[] sceneNodes) throws GeometryDataException {
+<span class="fc" id="L85">        final var nodes = document.getNodes();</span>
+<span class="fc" id="L86">        final var weights = new ArrayList&lt;double[]&gt;(sceneNodes.length);</span>
+<span class="fc" id="L87">        final var morphings = new ArrayList&lt;List&lt;Morphing&gt;&gt;(sceneNodes.length);</span>
+<span class="fc bfc" id="L88" title="All 2 branches covered.">        for (var i = 0; i &lt; sceneNodes.length; i++) {</span>
+<span class="fc" id="L89">            var mesh = GLTFScene.NONE;</span>
+<span class="fc bfc" id="L90" title="All 2 branches covered.">            if (sceneNodes[i] != GLTFScene.NONE) {</span>
+<span class="fc bfc" id="L91" title="All 2 branches covered.">                mesh = nodes.isEmpty() ? i : nodes.get(i).mesh();</span>
+            }
+<span class="fc bfc" id="L93" title="All 2 branches covered.">            if (mesh &lt; 0) {</span>
+<span class="fc" id="L94">                weights.add(null);</span>
+<span class="fc" id="L95">                morphings.add(List.of());</span>
+<span class="fc" id="L96">                continue;</span>
+            }
+
+<span class="fc" id="L99">            final var count = targetCount(mesh);</span>
+<span class="fc" id="L100">            final var owner = MESH_PREFIX + mesh + &quot;]&quot;;</span>
+<span class="fc" id="L101">            final var data = morphs.get(mesh);</span>
+<span class="fc" id="L102">            final var meshWeights = weightsOf(data.weights(), count, owner);</span>
+<span class="fc bfc" id="L103" title="All 2 branches covered.">            final var nodeWeights = nodes.isEmpty() ? null</span>
+<span class="fc" id="L104">                    : weightsOf(attributes.get(i).weights(), count, &quot;nodes[&quot; + i + &quot;] of &quot; + owner);</span>
+<span class="fc bfc" id="L105" title="All 2 branches covered.">            if (count == 0) {</span>
+<span class="fc" id="L106">                weights.add(null);</span>
+<span class="fc" id="L107">                morphings.add(Collections.nCopies(data.targets().size(), null));</span>
+<span class="fc" id="L108">                continue;</span>
+            }
+<span class="fc bfc" id="L110" title="All 2 branches covered.">            var rest = nodeWeights != null ? nodeWeights : meshWeights;</span>
+<span class="fc bfc" id="L111" title="All 2 branches covered.">            if (rest == null) {</span>
+<span class="fc" id="L112">                rest = new double[count];</span>
+            }
+<span class="fc" id="L114">            weights.add(rest);</span>
+<span class="fc" id="L115">            morphings.add(morphingsOf(data, rest));</span>
+        }
+<span class="fc" id="L117">        return new Result(weights, morphings);</span>
+    }
+
+    /**
+     * Gets the number of targets of the primitives of a mesh.
+     *
+     * @param mesh index of the mesh.
+     * @return number of targets, which is 0 if it has none.
+     * @throws GeometryDataException if its primitives have different numbers of targets.
+     */
+    private int targetCount(final int mesh) throws GeometryDataException {
+<span class="fc" id="L128">        final var primitives = morphs.get(mesh).targets();</span>
+<span class="pc bpc" id="L129" title="1 of 2 branches missed.">        final var count = primitives.isEmpty() ? 0 : primitives.get(0).size();</span>
+<span class="fc bfc" id="L130" title="All 4 branches covered.">        if (primitives.stream().anyMatch(targets -&gt; targets.size() != count)) {</span>
+<span class="fc" id="L131">            throw new GeometryDataException(MESH_PREFIX + mesh + &quot;] has primitives with different numbers of targets&quot;);</span>
+        }
+<span class="fc" id="L133">        return count;</span>
+    }
+
+    /**
+     * Converts and checks the weights of a mesh or a node.
+     *
+     * @param values weights, or null if absent.
+     * @param count  number of targets.
+     * @param owner  description of the owner of the weights for the messages.
+     * @return the weights, or null if absent.
+     * @throws GeometryDataException if their number is not that of the targets or one of them is not finite.
+     */
+    private static double[] weightsOf(final List&lt;Double&gt; values, final int count, final String owner)
+            throws GeometryDataException {
+<span class="fc bfc" id="L147" title="All 2 branches covered.">        if (values == null) {</span>
+<span class="fc" id="L148">            return null;</span>
+        }
+<span class="fc bfc" id="L150" title="All 2 branches covered.">        if (values.size() != count) {</span>
+<span class="fc" id="L151">            throw new GeometryDataException(owner + &quot; has &quot; + values.size() + &quot; weights for &quot; + count + &quot; targets&quot;);</span>
+        }
+<span class="fc" id="L153">        final var result = values.stream().mapToDouble(Double::doubleValue).toArray();</span>
+<span class="pc bpc" id="L154" title="1 of 2 branches missed.">        if (!Arrays.stream(result).allMatch(Double::isFinite)) {</span>
+<span class="nc" id="L155">            throw new GeometryDataException(owner + &quot; has weights that are not finite&quot;);</span>
+        }
+<span class="fc" id="L157">        return result;</span>
+    }
+
+    /**
+     * Gets the morph targets of each primitive of a mesh.
+     *
+     * @param data    morph data of the mesh.
+     * @param weights weight of each target.
+     * @return morph targets of each primitive.
+     */
+    private static List&lt;Morphing&gt; morphingsOf(final GLTFDocument.MeshMorphs data, final double[] weights) {
+        // names are only meaningful if there is one for each target
+<span class="fc bfc" id="L169" title="All 4 branches covered.">        final var names = data.targetNames() != null &amp;&amp; data.targetNames().size() == weights.length</span>
+<span class="fc" id="L170">                ? data.targetNames() : null;</span>
+<span class="fc" id="L171">        final var result = new ArrayList&lt;Morphing&gt;(data.targets().size());</span>
+<span class="fc bfc" id="L172" title="All 2 branches covered.">        for (final var primitive : data.targets()) {</span>
+<span class="fc" id="L173">            final var targets = new ArrayList&lt;Target&gt;(primitive.size());</span>
+<span class="fc bfc" id="L174" title="All 2 branches covered.">            for (var i = 0; i &lt; weights.length; i++) {</span>
+<span class="fc" id="L175">                final Map&lt;String, Integer&gt; accessors = primitive.get(i);</span>
+<span class="fc bfc" id="L176" title="All 2 branches covered.">                targets.add(new Target(names == null ? null : names.get(i), weights[i],</span>
+<span class="fc" id="L177">                        accessors.getOrDefault(GLTFFormat.ATTRIBUTE_POSITION, GLTFScene.NONE),</span>
+<span class="fc" id="L178">                        accessors.getOrDefault(GLTFFormat.ATTRIBUTE_NORMAL, GLTFScene.NONE)));</span>
+            }
+<span class="fc" id="L180">            result.add(new Morphing(targets));</span>
+<span class="fc" id="L181">        }</span>
+<span class="fc" id="L182">        return result;</span>
+    }
+
+    /**
+     * Morph target of a primitive.
+     *
+     * @param name      name of the target, or null.
+     * @param weight    weight of the target in the rest pose.
+     * @param positions index of the accessor of the deltas of the positions, or -1.
+     * @param normals   index of the accessor of the deltas of the normals, or -1.
+     */
+<span class="fc" id="L193">    public record Target(String name, double weight, int positions, int normals) {</span>
+    }
+
+    /**
+     * Morph targets of a primitive placed by a node.
+     *
+     * @param targets targets, in the order of the weights. It is copied.
+     */
+    public record Morphing(List&lt;Target&gt; targets) {
+
+        /**
+         * Constructor. Collections are copied.
+         */
+<span class="fc" id="L206">        public Morphing {</span>
+<span class="fc" id="L207">            targets = List.copyOf(targets);</span>
+<span class="fc" id="L208">        }</span>
+    }
+
+    /**
+     * Rest weights and morph targets of the nodes. Its lists have one element for each node, or for each mesh when
+     * there are no nodes, so they can be indexed with {@link GLTFScene.Instance#node()}.
+     *
+     * @param weights   rest weights of each node, or null if it is not reached or has no morph targets.
+     * @param morphings for each node, the morph targets of each primitive of its mesh, null for a primitive without
+     *                  targets. It is empty for a node that is not reached or has no mesh.
+     */
+<span class="fc" id="L219">    public record Result(List&lt;double[]&gt; weights, List&lt;List&lt;Morphing&gt;&gt; morphings) {</span>
+
+        /**
+         * Gets the morph targets of a primitive placed by a node.
+         *
+         * @param node      index of the node, or of the mesh when there are no nodes.
+         * @param primitive index of the primitive in the mesh.
+         * @return morph targets, or null if it has none.
+         */
+        public Morphing morphing(final int node, final int primitive) {
+<span class="fc" id="L229">            return morphings.get(node).get(primitive);</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,702 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>JsonReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">JsonReader.java</span></div><h1>JsonReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.io.internal.core.AnimationSettings;
+import com.irurueta.geometry.io.internal.core.ChunkRestager;
+import com.irurueta.geometry.io.internal.core.ChunkSplitter;
+import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import com.irurueta.geometry.io.internal.core.SceneChunks;
+import com.irurueta.geometry.io.internal.core.StoredAnimation;
+import com.irurueta.geometry.io.internal.json.JsonGeometryParser;
+import com.irurueta.geometry.io.internal.json.JsonHeadScanner;
+import com.irurueta.geometry.io.internal.json.JsonV1Parser;
+import com.irurueta.geometry.io.internal.json.JsonV2Parser;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+
+/**
+ * Reads a JSON file written by {@link JsonWriter}, in the format version 2 (see {@code JsonV2Format}) or in the
+ * version 1 that it writes with {@link JsonWriter#VERSION_1}. The version is detected from the start of the file.
+ * &lt;p&gt;
+ * The structure of the document is read when {@link #read()} is called: textures are delivered to the listener (when
+ * it is a {@link JsonReaderListener}) and materials are read, so that chunks share their material instances (in
+ * version 1 each chunk has its own material). Each
+ * call to {@link DataChunkIterator#next()} reads a chunk, so memory depends on the largest chunk and not on the size of
+ * the file (by default chunks have no limit of vertices; set one with {@link #setMaxVerticesInChunk(int)} to bound the
+ * memory of large chunks). Progress is notified with the position reached in the file, and the end of the document
+ * (number of chunks and position of the materials in version 2, and the members that follow the chunks in version 1) is
+ * checked when the last chunk has been read.
+ * &lt;p&gt;
+ * When {@link #getMaxVerticesInChunk()} is not {@link #UNLIMITED_VERTICES}, a chunk with more vertices than the limit
+ * is returned in several chunks, as {@link BinaryReader} does: its arrays are copied by blocks from the document to a
+ * temporary file (so a chunk is never held in the heap, whatever its size), and a {@link ChunkSplitter} reads the
+ * pieces from it. The same file is reused by every chunk, and it is deleted when the reading ends, when it fails, and
+ * when {@link #close()} is called or the reading is abandoned. A chunk of a document that does not tell its number of
+ * vertices before its first array (version 1) is copied before it is compared with the limit. Using a limit lower
+ * than the vertices of a primitive fails with a {@link GeometryDataException}.
+ * &lt;p&gt;
+ * The reader is unlocked when the last chunk has been read or when any step fails, so {@link #read()} can be called
+ * again afterwards.
+ * &lt;p&gt;
+ * Version 2 documents written with a scene (see {@link GeometryWriter#setScene(Scene)}) can be read keeping their
+ * hierarchy when animated reading is enabled with {@link #setAnimationEnabled(boolean)}, as described in
+ * {@link AnimatableReader}: {@link #getScene()} gives the scene, with its nodes, skins, cameras, materials and
+ * animations, and each chunk has its node, skin, influences and morph targets. Version 1 documents and version 2
+ * documents without a scene give no scene. In a static reading of a document with a scene, which is the default, the
+ * scene is not parsed and chunks are returned without node, skin, joints nor morph targets, with the arrays and transform
+ * that are stored. The scene and its keyframes are held in the heap, so their memory grows with the number of keyframes.
+ * &lt;p&gt;
+ * The joint palettes of the document are not handed over: joint indices are first resolved to joints of the skin. Then
+ * the influences of each vertex are selected or padded if the document has a number other than
+ * {@link #getInfluencesPerVertex()}, and palettes are computed when the joints are limited. A chunk that fits in the
+ * limit of vertices but uses more joints than the limit is copied to the temporary file to be divided.
+ */
+public class JsonReader extends GeometryReader implements AnimatableReader {
+
+    /**
+     * Last progress notified while reading. Progress never goes back.
+     */
+    private float lastProgress;
+
+    /**
+     * Remote URL of the last texture delivered to the listener, or null if it has none.
+     */
+    private String textureRemoteUrl;
+
+    /**
+     * Remote identifier of the last texture delivered to the listener, or null if it has none.
+     */
+    private String textureRemoteId;
+
+    /**
+     * Temporary file where the chunks that exceed the limit of vertices are copied, or null if no reading has
+     * started.
+     */
+    private ChunkStaging staging;
+
+    /**
+     * Settings of animated reading.
+     */
+<span class="fc" id="L97">    private final AnimationSettings animationSettings = new AnimationSettings();</span>
+
+    /**
+     * Scene of the last reading, or null if there is none.
+     */
+    private Scene scene;
+
+    /**
+     * Constructor.
+     * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
+     * so chunks are returned as stored in the file.
+     */
+<span class="fc" id="L109">    public JsonReader() {</span>
+<span class="fc" id="L110">        internalSetMaxVerticesInChunk(UNLIMITED_VERTICES);</span>
+<span class="fc" id="L111">    }</span>
+
+    /**
+     * Constructor.
+     * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
+     * so chunks are returned as stored in the file.
+     *
+     * @param f file to be read.
+     * @throws IOException if an I/O error occurs.
+     */
+    public JsonReader(final File f) throws IOException {
+<span class="fc" id="L122">        super(f);</span>
+<span class="fc" id="L123">        internalSetMaxVerticesInChunk(UNLIMITED_VERTICES);</span>
+<span class="fc" id="L124">    }</span>
+
+    /**
+     * Constructor.
+     * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
+     * so chunks are returned as stored in the file.
+     *
+     * @param listener listener to be notified of reading progress.
+     */
+    public JsonReader(final GeometryReaderListener listener) {
+<span class="fc" id="L134">        super(listener);</span>
+<span class="fc" id="L135">        internalSetMaxVerticesInChunk(UNLIMITED_VERTICES);</span>
+<span class="fc" id="L136">    }</span>
+
+    /**
+     * Constructor.
+     * The maximum number of vertices in a chunk is {@link #UNLIMITED_VERTICES},
+     * so chunks are returned as stored in the file.
+     *
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading progress.
+     * @throws IOException if an I/O error occurs.
+     */
+    public JsonReader(final File f, final GeometryReaderListener listener) throws IOException {
+<span class="fc" id="L148">        super(f, listener);</span>
+<span class="fc" id="L149">        internalSetMaxVerticesInChunk(UNLIMITED_VERTICES);</span>
+<span class="fc" id="L150">    }</span>
+
+    /**
+     * If reader is ready to start reading a file.
+     * This is true once a file has been provided.
+     *
+     * @return true if ready to start reading a file, false otherwise.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc" id="L160">        return hasFile();</span>
+    }
+
+    /**
+     * Returns the mesh format of this reader.
+     *
+     * @return {@link GeometryFormat#JSON}.
+     */
+    @Override
+    public GeometryFormat getGeometryFormat() {
+<span class="fc" id="L170">        return GeometryFormat.JSON;</span>
+    }
+
+    /**
+     * Determines if the file looks like a JSON mesh written by this library: after white space and an optional byte
+     * order mark, there is an object with the member {@code &quot;format&quot;:&quot;irurueta-geometry-io&quot;} (version 2), or whose
+     * first key is {@code &quot;textures&quot;} with an empty array followed by {@code &quot;chunks&quot;} or with a first element that
+     * starts with {@code &quot;id&quot;} (version 1). Only the first {@value JsonHeadScanner#HEAD_SIZE} bytes are inspected, so
+     * the rest of the document is not validated until {@link #read()}.
+     * Reading starts at the beginning of the file, so this method can be followed by {@link #read()}.
+     *
+     * @return true if file looks like a JSON mesh, false otherwise.
+     * @throws LockedException raised if this instance is already locked.
+     * @throws IOException     if an I/O error occurs.
+     */
+    @Override
+    public boolean isValidFile() throws LockedException, IOException {
+<span class="fc" id="L187">        checkCanValidateFile();</span>
+
+<span class="fc" id="L189">        final var head = readHead();</span>
+<span class="fc bfc" id="L190" title="All 2 branches covered.">        return JsonHeadScanner.jsonVersion(head, head.length) != 0;</span>
+    }
+
+    // CPD-OFF: every animatable reader implements the settings of animated reading of AnimatableReader
+
+    /**
+     * Indicates whether animated reading is enabled. It is false by default.
+     *
+     * @return true if animated reading is enabled, false otherwise.
+     * @see AnimatableReader#isAnimationEnabled()
+     */
+    @Override
+    public boolean isAnimationEnabled() {
+<span class="fc" id="L203">        return animationSettings.isEnabled();</span>
+    }
+
+    /**
+     * Enables or disables animated reading. Disabling it also discards the scene of the last reading.
+     *
+     * @param animationEnabled true to keep the hierarchy of the file, false to flatten it.
+     * @throws LockedException if a reading is in progress.
+     * @see AnimatableReader#setAnimationEnabled(boolean)
+     */
+    @Override
+    public void setAnimationEnabled(final boolean animationEnabled) throws LockedException {
+<span class="fc bfc" id="L215" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L216">            throw new LockedException();</span>
+        }
+<span class="fc" id="L218">        animationSettings.setEnabled(animationEnabled);</span>
+<span class="fc bfc" id="L219" title="All 2 branches covered.">        if (!animationEnabled) {</span>
+<span class="fc" id="L220">            scene = null;</span>
+        }
+<span class="fc" id="L222">    }</span>
+
+    /**
+     * Gets the scene of the file, which is available when {@link #read()} returns.
+     *
+     * @return scene of the last file that has been read, or null if animated reading is not enabled, the file has no
+     * scene or no file has been read.
+     * @see AnimatableReader#getScene()
+     */
+    @Override
+    public Scene getScene() {
+<span class="fc" id="L233">        return scene;</span>
+    }
+
+    /**
+     * Gets the number of joint influences that each vertex of a skinned chunk has. It is 4 by default.
+     *
+     * @return number of influences of each vertex, at least 1.
+     * @see AnimatableReader#getInfluencesPerVertex()
+     */
+    @Override
+    public int getInfluencesPerVertex() {
+<span class="fc" id="L244">        return animationSettings.getInfluencesPerVertex();</span>
+    }
+
+    /**
+     * Sets the number of joint influences that each vertex of a skinned chunk has, which is only used in animated
+     * reading.
+     *
+     * @param influences number of influences of each vertex, at least 1.
+     * @throws LockedException          if a reading is in progress.
+     * @throws IllegalArgumentException if the number is less than 1, or if there is a limit of joints and it is less
+     *                                  than 3 times the number.
+     * @see AnimatableReader#setInfluencesPerVertex(int)
+     */
+    @Override
+    public void setInfluencesPerVertex(final int influences) throws LockedException {
+<span class="fc bfc" id="L259" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L260">            throw new LockedException();</span>
+        }
+<span class="fc" id="L262">        animationSettings.setInfluencesPerVertex(influences);</span>
+<span class="fc" id="L263">    }</span>
+
+    /**
+     * Gets the maximum number of joints that a skinned chunk uses.
+     *
+     * @return maximum number of joints of a chunk, or {@link #UNLIMITED_JOINTS}, which is the default.
+     * @see AnimatableReader#getMaxJointsInChunk()
+     */
+    @Override
+    public int getMaxJointsInChunk() {
+<span class="fc" id="L273">        return animationSettings.getMaxJointsInChunk();</span>
+    }
+
+    /**
+     * Sets the maximum number of joints that a skinned chunk uses, which is only used in animated reading.
+     *
+     * @param maxJoints maximum number of joints of a chunk, or {@link #UNLIMITED_JOINTS}.
+     * @throws LockedException          if a reading is in progress.
+     * @throws IllegalArgumentException if the limit is less than 3 times the number of influences of each vertex.
+     * @see AnimatableReader#setMaxJointsInChunk(int)
+     */
+    @Override
+    public void setMaxJointsInChunk(final int maxJoints) throws LockedException {
+<span class="fc bfc" id="L286" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L287">            throw new LockedException();</span>
+        }
+<span class="fc" id="L289">        animationSettings.setMaxJointsInChunk(maxJoints);</span>
+<span class="fc" id="L290">    }</span>
+
+    // CPD-ON
+
+    /**
+     * Starts the reading process of provided file.
+     * This method returns a DataChunkIterator to start the iterative process to
+     * read a file in small chunks of data.
+     *
+     * @return a reader iterator to read the file in a step-by-step process.
+     * @throws LockedException       raised if this instance is already locked.
+     * @throws NotReadyException     raised if this instance is not yet ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
+     */
+    @Override
+    public DataChunkIterator read() throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc" id="L307">        prepareReading();</span>
+        // the scene of a previous reading is discarded, also if this reading fails
+<span class="fc" id="L309">        scene = null;</span>
+<span class="fc" id="L310">        lastProgress = 0.0f;</span>
+
+        // do not leave this reader locked if file cannot be read
+<span class="fc" id="L313">        final var iterator = readReleasingLockOnFailure(this::startReading);</span>
+<span class="fc" id="L314">        scene = iterator.fileScene;</span>
+<span class="fc bfc" id="L315" title="All 2 branches covered.">        if (!iterator.hasNext()) {</span>
+            // a file without chunks ends at once
+<span class="fc" id="L317">            iterator.finish();</span>
+        }
+<span class="fc" id="L319">        return iterator;</span>
+    }
+
+    /**
+     * Closes the file provided to this reader, and deletes the temporary file used to divide chunks, if any.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void close() throws IOException {
+<span class="fc" id="L329">        releaseStaging();</span>
+<span class="fc" id="L330">        super.close();</span>
+<span class="fc" id="L331">    }</span>
+
+    /**
+     * Gets the remote URL of the texture that is being delivered to the listener, so that a writer knows it before the
+     * image is written.
+     *
+     * @return remote URL, or null if the texture has none.
+     */
+    String getTextureRemoteUrl() {
+<span class="fc" id="L340">        return textureRemoteUrl;</span>
+    }
+
+    /**
+     * Gets the remote identifier of the texture that is being delivered to the listener, so that a writer knows it
+     * before the image is written.
+     *
+     * @return remote identifier, or null if the texture has none.
+     */
+    String getTextureRemoteId() {
+<span class="fc" id="L350">        return textureRemoteId;</span>
+    }
+
+    /**
+     * Gets the temporary file used to divide chunks.
+     *
+     * @return path of the file, or null if it does not exist, which is the case when no chunk has been divided yet,
+     * and after the reading ends, fails, is abandoned or the reader is closed.
+     */
+    Path getStagingPath() {
+<span class="fc bfc" id="L360" title="All 2 branches covered.">        return staging == null ? null : staging.getPath();</span>
+    }
+
+    /**
+     * Abandons the reading process, if any, deleting the temporary file used to divide chunks.
+     */
+    @Override
+    void abandonReading() {
+<span class="fc" id="L368">        releaseStaging();</span>
+<span class="fc" id="L369">        super.abandonReading();</span>
+<span class="fc" id="L370">    }</span>
+
+    /**
+     * Reads the leading bytes of the file, so that its version can be detected. The file access is left at the start of
+     * the file.
+     *
+     * @return the first {@value JsonHeadScanner#HEAD_SIZE} bytes of the file, or all of them if it is shorter.
+     * @throws IOException if an I/O error occurs.
+     */
+    private byte[] readHead() throws IOException {
+<span class="fc" id="L380">        final var head = new byte[(int) Math.min(JsonHeadScanner.HEAD_SIZE, file.length())];</span>
+<span class="fc" id="L381">        fileAccess.seek(0);</span>
+<span class="fc" id="L382">        var length = 0;</span>
+<span class="fc bfc" id="L383" title="All 2 branches covered.">        while (length &lt; head.length) {</span>
+<span class="fc" id="L384">            final var n = fileAccess.read(head, length, head.length - length);</span>
+<span class="pc bpc" id="L385" title="1 of 2 branches missed.">            if (n &lt;= 0) {</span>
+<span class="nc" id="L386">                break;</span>
+            }
+<span class="fc" id="L388">            length += n;</span>
+<span class="fc" id="L389">        }</span>
+<span class="fc" id="L390">        fileAccess.seek(0);</span>
+<span class="pc bpc" id="L391" title="1 of 2 branches missed.">        return length == head.length ? head : Arrays.copyOf(head, length);</span>
+    }
+
+    /**
+     * Reads the structure, the textures, the materials and, in animated reading, the scene, and creates the iterator.
+     *
+     * @return iterator over the chunks.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
+     */
+    private JsonReaderIterator startReading() throws IOException, GeometryDataException {
+<span class="fc" id="L402">        final var meshParser = openMeshParser();</span>
+<span class="fc" id="L403">        meshParser.readTextures(this::processTexture);</span>
+<span class="fc" id="L404">        meshParser.readMaterials();</span>
+<span class="fc" id="L405">        meshParser.setAnimationEnabled(animationSettings.isEnabled());</span>
+<span class="fc bfc" id="L406" title="All 2 branches covered.">        final var fileScene = animationSettings.isEnabled() ? meshParser.readScene() : null;</span>
+<span class="fc" id="L407">        releaseStaging();</span>
+<span class="fc" id="L408">        staging = new ChunkStaging();</span>
+<span class="fc" id="L409">        return new JsonReaderIterator(meshParser, fileScene, createRestartingIteratorListener());</span>
+    }
+
+    /**
+     * Creates the parser for the version of the document, and reads its structure. The start of a document of version
+     * 2 whose first member is the textures looks like version 1, so the parser of version 1 checks it.
+     *
+     * @return parser with the structure already read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
+     */
+    private JsonGeometryParser openMeshParser() throws IOException, GeometryDataException {
+<span class="fc" id="L421">        final var head = readHead();</span>
+<span class="fc bfc" id="L422" title="All 2 branches covered.">        if (JsonHeadScanner.jsonVersion(head, head.length) == 1) {</span>
+<span class="fc" id="L423">            final var version1Parser = new JsonV1Parser(fileAccess, 0, file.length());</span>
+<span class="fc" id="L424">            version1Parser.readStructure();</span>
+<span class="fc bfc" id="L425" title="All 2 branches covered.">            if (!version1Parser.isVersion2()) {</span>
+<span class="fc" id="L426">                return version1Parser;</span>
+            }
+        }
+<span class="fc" id="L429">        final var version2Parser = new JsonV2Parser(fileAccess, 0, file.length());</span>
+<span class="fc" id="L430">        version2Parser.readStructure();</span>
+<span class="fc" id="L431">        return version2Parser;</span>
+    }
+
+    /**
+     * Delivers a texture to the listener, which must be a {@link JsonReaderListener} to receive it. If there is no
+     * suitable listener the texture is skipped. The image is only decoded when the listener provides a file.
+     *
+     * @param id        id of the texture.
+     * @param width     width of the texture, or -1 if it is not known.
+     * @param height    height of the texture, or -1 if it is not known.
+     * @param remoteUrl remote URL of the texture, or null.
+     * @param remoteId  remote id of the texture, or null.
+     * @param image     source of the embedded image, or null if the image is not embedded.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the image cannot be decoded or the listener rejects it.
+     */
+    private void processTexture(final int id, final int width, final int height, final String remoteUrl,
+                                final String remoteId, final JsonGeometryParser.ImageSource image)
+            throws IOException, GeometryDataException {
+<span class="fc bfc" id="L450" title="All 2 branches covered.">        if (!(listener instanceof final JsonReaderListener jsonListener)) {</span>
+<span class="fc" id="L451">            return;</span>
+        }
+
+<span class="fc" id="L454">        textureRemoteUrl = remoteUrl;</span>
+<span class="fc" id="L455">        textureRemoteId = remoteId;</span>
+<span class="fc bfc" id="L456" title="All 2 branches covered.">        if (image != null) {</span>
+            // request file where texture will be stored
+<span class="fc" id="L458">            final var texFile = jsonListener.onTextureReceived(this, id, width, height);</span>
+<span class="fc bfc" id="L459" title="All 2 branches covered.">            if (texFile != null) {</span>
+<span class="fc" id="L460">                try (var outStream = Files.newOutputStream(texFile.toPath())) {</span>
+<span class="fc" id="L461">                    image.copyTo((block, length) -&gt; outStream.write(block, 0, length));</span>
+                }
+
+                // texture could not be processed
+<span class="fc bfc" id="L465" title="All 2 branches covered.">                if (!jsonListener.onTextureDataAvailable(this, texFile, id, width, height)) {</span>
+<span class="fc" id="L466">                    throw new GeometryDataException();</span>
+                }
+            }
+        }
+
+<span class="fc bfc" id="L471" title="All 4 branches covered.">        if (remoteUrl != null || remoteId != null) {</span>
+<span class="fc" id="L472">            jsonListener.onRemoteTexture(this, id, width, height, remoteUrl, remoteId);</span>
+        }
+<span class="fc" id="L474">    }</span>
+
+    /**
+     * Deletes the temporary file where chunks are copied, if it exists.
+     */
+    private void releaseStaging() {
+<span class="fc bfc" id="L480" title="All 2 branches covered.">        if (staging != null) {</span>
+<span class="fc" id="L481">            staging.close();</span>
+<span class="fc" id="L482">            staging = null;</span>
+        }
+<span class="fc" id="L484">    }</span>
+
+    /**
+     * Notifies the listener of the progress of the reading, which never goes back.
+     *
+     * @param progress progress, between 0 and 1.
+     */
+    private void notifyProgress(final float progress) {
+<span class="fc" id="L492">        lastProgress = Math.max(lastProgress, progress);</span>
+<span class="fc bfc" id="L493" title="All 2 branches covered.">        if (listener != null) {</span>
+<span class="fc" id="L494">            listener.onReadProgressChange(this, lastProgress);</span>
+        }
+<span class="fc" id="L496">    }</span>
+
+    /**
+     * Reader iterator in charge of reading the chunks of a document, one by one and in order.
+     */
+    private class JsonReaderIterator implements DataChunkIterator {
+
+        /**
+         * Parser of the document.
+         */
+        private final JsonGeometryParser meshParser;
+
+        /**
+         * Listener to be notified when all chunks have been read.
+         */
+        private final DataChunkIteratorListener iteratorListener;
+
+        /**
+         * Indicates if there is another chunk. It is looked up after each chunk, so the end of the document is
+         * checked when the last chunk is returned.
+         */
+        private boolean more;
+
+        /**
+         * Splitter of the staged chunk that is being returned in several chunks, or null if the next chunk is read
+         * from the document.
+         */
+        private ChunkSplitter splitter;
+
+        /**
+         * Position of the document where the chunk being split starts.
+         */
+        private long splitStart;
+
+        /**
+         * Position of the document where the chunk being split ends.
+         */
+        private long splitEnd;
+
+        /**
+         * Node of the chunk being split, or null.
+         */
+        private SceneNode splitNode;
+
+        /**
+         * Skin of the chunk being split, or null.
+         */
+        private SceneSkin splitSkin;
+
+        /**
+         * Scene of the document, or null if it has none or it is not read.
+         */
+        private final Scene fileScene;
+
+        /**
+         * Constructor.
+         *
+         * @param meshParser             parser of the document, whose textures and materials have been read.
+         * @param fileScene              scene of the document, or null.
+         * @param iteratorListener       listener to be notified when all chunks have been read.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the chunks are not valid.
+         */
+        JsonReaderIterator(final JsonGeometryParser meshParser, final Scene fileScene,
+                           final DataChunkIteratorListener iteratorListener)
+<span class="fc" id="L561">                throws IOException, GeometryDataException {</span>
+<span class="fc" id="L562">            this.meshParser = meshParser;</span>
+<span class="fc" id="L563">            this.fileScene = fileScene;</span>
+<span class="fc" id="L564">            this.iteratorListener = iteratorListener;</span>
+<span class="fc" id="L565">            more = meshParser.hasNextChunk();</span>
+<span class="fc" id="L566">        }</span>
+
+        /**
+         * Indicates if there is another chunk of data to be read.
+         *
+         * @return true if there is another chunk of data, false otherwise.
+         */
+        @Override
+        public boolean hasNext() {
+<span class="fc bfc" id="L575" title="All 4 branches covered.">            return splitter != null || more;</span>
+        }
+
+        /**
+         * Reads and returns next chunk of data, if available.
+         *
+         * @return next chunk of data.
+         * @throws NotAvailableException thrown if no more data is available.
+         * @throws GeometryDataException if file data is corrupt or cannot be
+         *                               understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        @Override
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
+<span class="fc bfc" id="L589" title="All 2 branches covered.">            if (!hasNext()) {</span>
+<span class="fc" id="L590">                throw new NotAvailableException();</span>
+            }
+
+            // do not leave reader locked if file cannot be read
+<span class="fc" id="L594">            final var chunk = readChunkReleasingLockOnFailure(this::readNextChunk);</span>
+<span class="fc bfc" id="L595" title="All 2 branches covered.">            if (!hasNext()) {</span>
+<span class="fc" id="L596">                finish();</span>
+            }
+<span class="fc" id="L598">            return chunk;</span>
+        }
+
+        /**
+         * Notifies that the iterator has finished. Materials, counts and bounding box are stored after the chunks
+         * and have already been read, so progress is completed here.
+         */
+        void finish() {
+<span class="fc" id="L606">            releaseStaging();</span>
+<span class="fc" id="L607">            notifyProgress(1.0f);</span>
+<span class="fc" id="L608">            iteratorListener.onIteratorFinished(this);</span>
+<span class="fc" id="L609">        }</span>
+
+        /**
+         * Reads next chunk, which is a piece of a stored chunk when this one has more vertices or uses more joints than
+         * the limits. The temporary file is deleted if reading fails.
+         *
+         * @return next chunk.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private DataChunk readNextChunk() throws GeometryDataException, IOException {
+            try {
+<span class="fc bfc" id="L621" title="All 2 branches covered.">                return splitter != null ? nextPiece() : readFromDocument();</span>
+<span class="fc" id="L622">            } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L623">                splitter = null;</span>
+<span class="fc" id="L624">                releaseStaging();</span>
+<span class="fc" id="L625">                throw e;</span>
+            }
+        }
+
+        /**
+         * Reads a chunk from the document, and looks up the following one.
+         *
+         * @return the chunk, or the first piece of it if it has more vertices or uses more joints than the limits.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private DataChunk readFromDocument() throws GeometryDataException, IOException {
+            // the user does not want chunks to be divided by vertices when the limit is not set
+<span class="fc bfc" id="L638" title="All 2 branches covered.">            final var limited = getMaxVerticesInChunk() != UNLIMITED_VERTICES;</span>
+<span class="fc" id="L639">            splitStart = meshParser.getPosition();</span>
+<span class="fc bfc" id="L640" title="All 2 branches covered.">            final var result = meshParser.readChunk(getEffectiveMaxVerticesInChunk(), limited ? staging : null);</span>
+<span class="fc" id="L641">            more = meshParser.hasNextChunk();</span>
+<span class="fc" id="L642">            splitEnd = meshParser.getPosition();</span>
+            // null in a static reading and for chunks without animation data
+<span class="fc" id="L644">            final var animation = result.animation();</span>
+<span class="fc" id="L645">            splitNode = SceneChunks.nodeOf(fileScene, animation);</span>
+<span class="fc" id="L646">            splitSkin = SceneChunks.skinOf(fileScene, animation);</span>
+<span class="fc bfc" id="L647" title="All 2 branches covered.">            if (result.stored() != null) {</span>
+<span class="fc" id="L648">                return startSplitting(result.stored(), animation);</span>
+            }
+
+<span class="fc" id="L651">            final var chunk = result.chunk();</span>
+<span class="fc bfc" id="L652" title="All 4 branches covered.">            if (animation == null || SceneChunks.adapt(chunk, splitSkin, animationSettings)) {</span>
+<span class="fc" id="L653">                SceneChunks.place(chunk, splitNode, splitSkin);</span>
+<span class="fc" id="L654">                notifyProgress((float) ((double) splitEnd / file.length()));</span>
+<span class="fc" id="L655">                return chunk;</span>
+            }
+
+            // the chunk uses too many joints, and the document cannot be read again cheaply to divide it
+<span class="fc" id="L659">            final var restaged = ChunkRestager.restage(chunk, animation.node(), animation.skin(), staging);</span>
+<span class="fc" id="L660">            return startSplitting(restaged.chunk(), restaged.animation());</span>
+        }
+
+        /**
+         * Starts returning a chunk of the temporary file in several pieces.
+         *
+         * @param stored    description of the staged chunk.
+         * @param animation description of its animation data, or null.
+         * @return first piece.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private DataChunk startSplitting(final ChunkSplitter.StoredChunk stored, final StoredAnimation animation)
+                throws GeometryDataException, IOException {
+<span class="fc" id="L674">            splitter = new ChunkSplitter(staging.openFileAccess(), stored, getEffectiveMaxVerticesInChunk());</span>
+<span class="fc bfc" id="L675" title="All 2 branches covered.">            if (animation != null) {</span>
+<span class="fc" id="L676">                SceneChunks.configure(splitter, animation, animationSettings);</span>
+            }
+<span class="fc" id="L678">            return nextPiece();</span>
+        }
+
+        /**
+         * Reads the next piece of the staged chunk that is being divided.
+         *
+         * @return next piece.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private DataChunk nextPiece() throws GeometryDataException, IOException {
+<span class="fc" id="L689">            final var piece = splitter.next();</span>
+<span class="fc" id="L690">            SceneChunks.checkJoints(piece, splitSkin);</span>
+<span class="fc" id="L691">            SceneChunks.place(piece, splitNode, splitSkin);</span>
+<span class="fc" id="L692">            final var done = splitStart + (splitEnd - splitStart) * splitter.getProgress();</span>
+<span class="fc" id="L693">            notifyProgress((float) (done / file.length()));</span>
+<span class="fc bfc" id="L694" title="All 2 branches covered.">            if (!splitter.hasNext()) {</span>
+<span class="fc" id="L695">                splitter = null;</span>
+<span class="fc" id="L696">                staging.closeFileAccess();</span>
+            }
+<span class="fc" id="L698">            return piece;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

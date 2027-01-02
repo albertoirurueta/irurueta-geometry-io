@@ -1,0 +1,303 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>NodeTransform.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">NodeTransform.java</span></div><h1>NodeTransform.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.Transform4x4;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * Local transform of a node of a scene, relative to its parent, kept in the way it was defined: as a translation,
+ * a rotation and a scale, as a matrix or as a list of operations.
+ * &lt;p&gt;
+ * Instances are immutable, hence they can be shared by several threads.
+ * &lt;p&gt;
+ * Matrices are 4x4 with their 16 values in column-major order, and quaternions are (a, b, c, d), scalar first.
+ */
+public final class NodeTransform {
+
+    /**
+     * Transform that does nothing: no translation, no rotation and unit scale.
+     */
+<span class="fc" id="L35">    public static final NodeTransform IDENTITY = ofTranslationRotationScale(null, null, null);</span>
+
+    /**
+     * Number of values of a translation or a scale.
+     */
+    private static final int VECTOR_LENGTH = 3;
+
+    /**
+     * Number of values of a quaternion.
+     */
+    private static final int QUATERNION_LENGTH = 4;
+
+    /**
+     * Type of this transform.
+     */
+    private final Type type;
+
+    /**
+     * Translation, or null if the type is not {@link Type#TRANSLATION_ROTATION_SCALE}.
+     */
+    private final double[] translation;
+
+    /**
+     * Normalised rotation quaternion, or null if the type is not {@link Type#TRANSLATION_ROTATION_SCALE}.
+     */
+    private final double[] rotation;
+
+    /**
+     * Scale, or null if the type is not {@link Type#TRANSLATION_ROTATION_SCALE}.
+     */
+    private final double[] scale;
+
+    /**
+     * Operations, empty if the type is not {@link Type#OPERATIONS}.
+     */
+    private final List&lt;TransformOperation&gt; operations;
+
+    /**
+     * Local matrix, in column-major order.
+     */
+    private final double[] matrix;
+
+    /**
+     * Constructor. Arrays and the list are kept by reference.
+     *
+     * @param type        type of the transform.
+     * @param translation translation, or null.
+     * @param rotation    normalised quaternion (a, b, c, d), scalar first, or null.
+     * @param scale       scale, or null.
+     * @param operations  unmodifiable list of operations.
+     * @param matrix      local matrix, 16 values in column-major order.
+     */
+    private NodeTransform(final Type type, final double[] translation, final double[] rotation, final double[] scale,
+<span class="fc" id="L88">                          final List&lt;TransformOperation&gt; operations, final double[] matrix) {</span>
+<span class="fc" id="L89">        this.type = type;</span>
+<span class="fc" id="L90">        this.translation = translation;</span>
+<span class="fc" id="L91">        this.rotation = rotation;</span>
+<span class="fc" id="L92">        this.scale = scale;</span>
+<span class="fc" id="L93">        this.operations = operations;</span>
+<span class="fc" id="L94">        this.matrix = matrix;</span>
+<span class="fc" id="L95">    }</span>
+
+    /**
+     * Creates a transform that scales, then rotates and then translates: its matrix is {@code T * R * S}.
+     *
+     * @param translation translation (x, y, z), or null for no translation. It is copied.
+     * @param rotation    rotation quaternion (a, b, c, d), scalar first, or null for no rotation. It is copied and
+     *                    normalised.
+     * @param scale       scale factors (x, y, z), or null for unit scale. It is copied.
+     * @return the transform.
+     * @throws IllegalArgumentException if an array has a wrong length or the norm of the quaternion is zero or not
+     *                                  finite.
+     */
+    public static NodeTransform ofTranslationRotationScale(
+            final double[] translation, final double[] rotation, final double[] scale) {
+<span class="fc" id="L110">        final var t = copyOrDefault(translation, new double[VECTOR_LENGTH], &quot;translation&quot;);</span>
+<span class="fc" id="L111">        final var q = copyOrDefault(rotation, new double[]{1.0, 0.0, 0.0, 0.0}, &quot;rotation&quot;);</span>
+<span class="fc" id="L112">        final var s = copyOrDefault(scale, new double[]{1.0, 1.0, 1.0}, &quot;scale&quot;);</span>
+
+<span class="fc" id="L114">        var squaredNorm = 0.0;</span>
+<span class="fc bfc" id="L115" title="All 2 branches covered.">        for (final var value : q) {</span>
+<span class="fc" id="L116">            squaredNorm += value * value;</span>
+        }
+<span class="fc" id="L118">        final var norm = Math.sqrt(squaredNorm);</span>
+<span class="fc bfc" id="L119" title="All 4 branches covered.">        if (norm == 0.0 || !Double.isFinite(norm)) {</span>
+<span class="fc" id="L120">            throw new IllegalArgumentException(&quot;the norm of the rotation must be finite and not zero&quot;);</span>
+        }
+
+        // composed before normalising, so that the quaternion is normalised only once
+<span class="fc" id="L124">        final var matrix = new double[Transform4x4.MATRIX_LENGTH];</span>
+<span class="fc" id="L125">        Transform4x4.compose(t, 0, q, 0, s, 0, matrix, 0);</span>
+<span class="fc bfc" id="L126" title="All 2 branches covered.">        for (var i = 0; i &lt; QUATERNION_LENGTH; i++) {</span>
+<span class="fc" id="L127">            q[i] /= norm;</span>
+        }
+
+<span class="fc" id="L130">        return new NodeTransform(Type.TRANSLATION_ROTATION_SCALE, t, q, s, List.of(), matrix);</span>
+    }
+
+    /**
+     * Creates a transform given by its matrix.
+     *
+     * @param matrix 16 values of the matrix in column-major order. They are copied.
+     * @return the transform.
+     * @throws IllegalArgumentException if the array is null or does not have 16 values.
+     */
+    public static NodeTransform ofMatrix(final double[] matrix) {
+<span class="fc bfc" id="L141" title="All 4 branches covered.">        if (matrix == null || matrix.length != Transform4x4.MATRIX_LENGTH) {</span>
+<span class="fc" id="L142">            throw new IllegalArgumentException(&quot;matrix must have 16 elements&quot;);</span>
+        }
+<span class="fc" id="L144">        return new NodeTransform(Type.MATRIX, null, null, null, List.of(), matrix.clone());</span>
+    }
+
+    /**
+     * Creates a transform given by a list of operations, applied as in COLLADA and USD: the matrix is
+     * {@code op0 * op1 * ... * opN}, so the last operation is the first one that acts on the points. An empty list
+     * is the identity.
+     *
+     * @param operations operations. The list is copied.
+     * @return the transform.
+     * @throws IllegalArgumentException if the list or any of its elements is null.
+     */
+    public static NodeTransform ofOperations(final List&lt;TransformOperation&gt; operations) {
+<span class="fc bfc" id="L157" title="All 4 branches covered.">        if (operations == null || operations.stream().anyMatch(Objects::isNull)) {</span>
+<span class="fc" id="L158">            throw new IllegalArgumentException(&quot;operations and its elements must not be null&quot;);</span>
+        }
+<span class="fc" id="L160">        final var copy = List.copyOf(operations);</span>
+
+<span class="fc" id="L162">        final var matrix = new double[Transform4x4.MATRIX_LENGTH];</span>
+<span class="fc" id="L163">        IDENTITY.getMatrix(matrix, 0);</span>
+<span class="fc" id="L164">        final var operationMatrix = new double[Transform4x4.MATRIX_LENGTH];</span>
+<span class="fc bfc" id="L165" title="All 2 branches covered.">        for (final var operation : copy) {</span>
+<span class="fc" id="L166">            operation.getMatrix(operationMatrix, 0);</span>
+<span class="fc" id="L167">            Transform4x4.multiply(matrix, 0, operationMatrix, 0, matrix, 0);</span>
+<span class="fc" id="L168">        }</span>
+
+<span class="fc" id="L170">        return new NodeTransform(Type.OPERATIONS, null, null, null, copy, matrix);</span>
+    }
+
+    /**
+     * Gets the way this transform is defined.
+     *
+     * @return type of this transform.
+     */
+    public Type getType() {
+<span class="fc" id="L179">        return type;</span>
+    }
+
+    /**
+     * Gets the translation.
+     *
+     * @return a copy of the translation (x, y, z), or null if the type is not
+     * {@link Type#TRANSLATION_ROTATION_SCALE}.
+     */
+    public double[] getTranslation() {
+<span class="fc" id="L189">        return copy(translation);</span>
+    }
+
+    /**
+     * Gets the rotation.
+     *
+     * @return a copy of the normalised rotation quaternion (a, b, c, d), scalar first, or null if the type is not
+     * {@link Type#TRANSLATION_ROTATION_SCALE}.
+     */
+    public double[] getRotation() {
+<span class="fc" id="L199">        return copy(rotation);</span>
+    }
+
+    /**
+     * Gets the scale.
+     *
+     * @return a copy of the scale factors (x, y, z), or null if the type is not
+     * {@link Type#TRANSLATION_ROTATION_SCALE}.
+     */
+    public double[] getScale() {
+<span class="fc" id="L209">        return copy(scale);</span>
+    }
+
+    /**
+     * Gets the operations.
+     *
+     * @return unmodifiable list of operations, empty if the type is not {@link Type#OPERATIONS}.
+     */
+    public List&lt;TransformOperation&gt; getOperations() {
+<span class="fc" id="L218">        return operations;</span>
+    }
+
+    /**
+     * Writes the local matrix, without allocating memory.
+     *
+     * @param result array where the 16 values of the matrix are stored in column-major order.
+     * @param offset position of the matrix in the array.
+     * @throws IllegalArgumentException if the matrix does not fit in the array. Nothing is written in that case.
+     */
+    public void getMatrix(final double[] result, final int offset) {
+<span class="fc" id="L229">        TransformOperation.copyMatrix(matrix, result, offset);</span>
+<span class="fc" id="L230">    }</span>
+
+    /**
+     * Writes the translation (x, y, z), the normalised rotation quaternion (a, b, c, d), scalar first, and the scale
+     * (x, y, z), one after another, without allocating memory.
+     *
+     * @param result array where the 10 values are stored.
+     * @param offset position of the translation in the array, where the 10 values must fit.
+     * @return true if the values were written, false if the type is not
+     * {@link Type#TRANSLATION_ROTATION_SCALE}, in which case nothing is written.
+     */
+    boolean getComponents(final double[] result, final int offset) {
+<span class="fc bfc" id="L242" title="All 2 branches covered.">        if (type != Type.TRANSLATION_ROTATION_SCALE) {</span>
+<span class="fc" id="L243">            return false;</span>
+        }
+<span class="fc" id="L245">        System.arraycopy(translation, 0, result, offset, VECTOR_LENGTH);</span>
+<span class="fc" id="L246">        System.arraycopy(rotation, 0, result, offset + VECTOR_LENGTH, QUATERNION_LENGTH);</span>
+<span class="fc" id="L247">        System.arraycopy(scale, 0, result, offset + VECTOR_LENGTH + QUATERNION_LENGTH, VECTOR_LENGTH);</span>
+<span class="fc" id="L248">        return true;</span>
+    }
+
+    /**
+     * Copies an array that can be null.
+     *
+     * @param values array to copy, or null.
+     * @return the copy, or null.
+     */
+    private static double[] copy(final double[] values) {
+<span class="fc bfc" id="L258" title="All 2 branches covered.">        return values != null ? values.clone() : null;</span>
+    }
+
+    /**
+     * Copies a component of a transform, or uses its neutral value.
+     *
+     * @param values       values given by the caller, or null.
+     * @param defaultValue neutral value, which also gives the expected length.
+     * @param name         name of the component, for the message of the exception.
+     * @return a copy of the values, or the neutral value if they are null.
+     * @throws IllegalArgumentException if the values have a wrong length.
+     */
+    private static double[] copyOrDefault(final double[] values, final double[] defaultValue, final String name) {
+<span class="fc bfc" id="L271" title="All 2 branches covered.">        if (values == null) {</span>
+<span class="fc" id="L272">            return defaultValue;</span>
+        }
+<span class="fc bfc" id="L274" title="All 2 branches covered.">        if (values.length != defaultValue.length) {</span>
+<span class="fc" id="L275">            throw new IllegalArgumentException(name + &quot; must have &quot; + defaultValue.length + &quot; elements&quot;);</span>
+        }
+<span class="fc" id="L277">        return values.clone();</span>
+    }
+
+    /**
+     * Way in which a transform is defined.
+     * &lt;p&gt;
+     * New values can be added in later versions, so a {@code switch} on this type needs a {@code default}.
+     */
+<span class="fc" id="L285">    public enum Type {</span>
+
+        /**
+         * A translation, a rotation and a scale.
+         */
+<span class="fc" id="L290">        TRANSLATION_ROTATION_SCALE,</span>
+
+        /**
+         * A matrix.
+         */
+<span class="fc" id="L295">        MATRIX,</span>
+
+        /**
+         * A list of operations.
+         */
+<span class="fc" id="L300">        OPERATIONS</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

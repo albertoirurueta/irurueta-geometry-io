@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>InfluenceSelector.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">InfluenceSelector.java</span></div><h1>InfluenceSelector.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+/**
+ * Selects the joint influences of a vertex of a skinned mesh.
+ * &lt;p&gt;
+ * Out of a set of candidate pairs of joint and weight, the ones with the
+ * largest weights are kept, as many as the {@link Target} has places for each
+ * vertex, and their weights are divided by their sum, so that they add up to
+ * one. No objects are allocated, so it can be called for every vertex of very
+ * large meshes.
+ */
+public final class InfluenceSelector {
+
+    /**
+     * Constructor.
+     * Prevents instantiation.
+     */
+    private InfluenceSelector() {
+    }
+
+    /**
+     * Writes the influences of a vertex.
+     * &lt;p&gt;
+     * Candidates whose weight is negative, zero or not finite are dropped. The
+     * largest weights of the remaining ones are written, divided by their sum
+     * (added in {@code double}). If all the remaining candidates fit in the
+     * places of the vertex, they keep their order; otherwise they are written
+     * from the largest weight to the smallest one, and with equal weights the
+     * first candidate wins. Free places get joint 0 and weight 0. If there is
+     * no positive weight, the first place gets joint 0 and weight 1.
+     * &lt;p&gt;
+     * Only the {@link Target#influences()} values starting at
+     * {@code vertex * influences} are written in the arrays of the target.
+     *
+     * @param candidateJoints  joint index of each candidate, as an unsigned
+     *                         short (from 0 to 65535). Not modified.
+     * @param candidateWeights weight of each candidate. Not modified.
+     * @param candidateOffset  position of the first candidate in both candidate
+     *                         arrays.
+     * @param candidateCount   number of candidates, which may be zero.
+     * @param target           where the influences are written. Its arrays
+     *                         must have room for the vertex, and it must have
+     *                         at least one influence per vertex.
+     * @param vertex           index of the vertex in the target.
+     * @throws IndexOutOfBoundsException if the candidates or the vertex are
+     *                                   outside of the arrays.
+     */
+    public static void select(final int[] candidateJoints, final float[] candidateWeights, final int candidateOffset,
+                              final int candidateCount, final Target target, final int vertex) {
+<span class="fc" id="L65">        final var influences = target.influences();</span>
+<span class="fc" id="L66">        final var start = vertex * influences;</span>
+<span class="fc" id="L67">        final var end = candidateOffset + candidateCount;</span>
+
+<span class="fc" id="L69">        var valid = 0;</span>
+<span class="fc bfc" id="L70" title="All 2 branches covered.">        for (var i = candidateOffset; i &lt; end; i++) {</span>
+<span class="fc bfc" id="L71" title="All 2 branches covered.">            if (isValid(candidateWeights[i])) {</span>
+<span class="fc" id="L72">                valid++;</span>
+            }
+        }
+
+<span class="fc bfc" id="L76" title="All 2 branches covered.">        final var sorted = valid &gt; influences;</span>
+<span class="fc" id="L77">        var filled = 0;</span>
+<span class="fc bfc" id="L78" title="All 2 branches covered.">        for (var i = candidateOffset; i &lt; end; i++) {</span>
+<span class="fc" id="L79">            final var weight = candidateWeights[i];</span>
+<span class="fc bfc" id="L80" title="All 2 branches covered.">            if (!isValid(weight)) {</span>
+<span class="fc" id="L81">                continue;</span>
+            }
+
+<span class="fc" id="L84">            var position = filled;</span>
+<span class="fc bfc" id="L85" title="All 2 branches covered.">            if (sorted) {</span>
+                // strict comparison, so that the first candidate wins a tie
+<span class="fc bfc" id="L87" title="All 4 branches covered.">                while (position &gt; 0 &amp;&amp; target.weights()[start + position - 1] &lt; weight) {</span>
+<span class="fc" id="L88">                    position--;</span>
+                }
+            }
+<span class="fc bfc" id="L91" title="All 2 branches covered.">            if (position &lt; influences) {</span>
+                // make room, losing the smallest weight when all places are used
+<span class="fc" id="L93">                final var moved = Math.min(filled, influences - 1) - position;</span>
+<span class="fc" id="L94">                System.arraycopy(target.joints(), start + position, target.joints(), start + position + 1, moved);</span>
+<span class="fc" id="L95">                System.arraycopy(target.weights(), start + position, target.weights(), start + position + 1, moved);</span>
+<span class="fc" id="L96">                target.joints()[start + position] = (short) candidateJoints[i];</span>
+<span class="fc" id="L97">                target.weights()[start + position] = weight;</span>
+<span class="fc" id="L98">                filled = Math.min(filled + 1, influences);</span>
+            }
+        }
+
+<span class="fc bfc" id="L102" title="All 2 branches covered.">        for (var i = start + filled; i &lt; start + influences; i++) {</span>
+<span class="fc" id="L103">            target.joints()[i] = 0;</span>
+<span class="fc" id="L104">            target.weights()[i] = 0.0f;</span>
+        }
+
+<span class="fc" id="L107">        normalize(target.weights(), start, filled);</span>
+<span class="fc" id="L108">    }</span>
+
+    /**
+     * Indicates whether a candidate with a given weight influences a vertex.
+     *
+     * @param weight weight of the candidate.
+     * @return true if the weight is positive and finite.
+     */
+    private static boolean isValid(final float weight) {
+<span class="fc bfc" id="L117" title="All 4 branches covered.">        return weight &gt; 0.0f &amp;&amp; Float.isFinite(weight);</span>
+    }
+
+    /**
+     * Divides the weights of a vertex by their sum. If the vertex has no
+     * weights, its first place gets weight 1.
+     *
+     * @param weights weights of the target.
+     * @param start   position of the first weight of the vertex.
+     * @param filled  number of positive weights of the vertex.
+     */
+    private static void normalize(final float[] weights, final int start, final int filled) {
+<span class="fc bfc" id="L129" title="All 2 branches covered.">        if (filled == 0) {</span>
+<span class="fc" id="L130">            weights[start] = 1.0f;</span>
+<span class="fc" id="L131">            return;</span>
+        }
+
+<span class="fc" id="L134">        var sum = 0.0;</span>
+<span class="fc bfc" id="L135" title="All 2 branches covered.">        for (var i = start; i &lt; start + filled; i++) {</span>
+<span class="fc" id="L136">            sum += weights[i];</span>
+        }
+<span class="fc bfc" id="L138" title="All 2 branches covered.">        for (var i = start; i &lt; start + filled; i++) {</span>
+<span class="fc" id="L139">            weights[i] = (float) (weights[i] / sum);</span>
+        }
+<span class="fc" id="L141">    }</span>
+
+    /**
+     * Arrays where the influences of the vertices are written, with
+     * {@code influences} consecutive values for each vertex. The arrays are
+     * kept by reference.
+     *
+     * @param joints     joint index of each influence, as an unsigned short.
+     * @param weights    weight of each influence.
+     * @param influences number of influences of each vertex, at least one.
+     */
+<span class="fc" id="L152">    public record Target(short[] joints, float[] weights, int influences) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,1669 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DXFEntityReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.dxf</a> &gt; <span class="el_source">DXFEntityReader.java</span></div><h1>DXFEntityReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.dxf;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.internal.core.MeshStager;
+import com.irurueta.geometry.io.internal.core.StagedMesh;
+import com.irurueta.geometry.io.internal.core.StagedScene;
+import com.irurueta.geometry.io.internal.gltf.GLTFScene;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.DoubleConsumer;
+import java.util.function.Function;
+
+/**
+ * Reads the entities of a DXF file (text or binary) into staged meshes and instances of them, with the groups of
+ * {@link DXFGroupReader}. The subset that is read:
+ * &lt;ul&gt;
+ * &lt;li&gt;{@code TABLES}: the layers ({@code LAYER}: name 2, colour 62 and true colour 420).&lt;/li&gt;
+ * &lt;li&gt;{@code BLOCKS} and {@code ENTITIES}: {@code 3DFACE} (corners 10-13, 20-23 and 30-33; a triangle when the last
+ * two corners are equal or the last one is missing), {@code POLYLINE} polyface meshes (bit 64 of the code 70) with
+ * their {@code VERTEX} entities (bits 128 and 64: a position; bit 128: a face of 71 to 74, 1-based, where a negative
+ * index is an invisible edge and 0 ends the list) up to {@code SEQEND}, {@code MESH} (vertices 92, 10, 20, 30 and
+ * faces 93, 90) and {@code INSERT} (block 2, point 10-30, scale 41-43, rotation 50, array 70, 71, 44, 45 and
+ * extrusion 210-230, with the arbitrary axis algorithm). Any other entity is skipped, as are the entities of the
+ * paper space (code 67 equal to 1).&lt;/li&gt;
+ * &lt;/ul&gt;
+ * One mesh is staged for each layer of the entities and for each layer of every block, named as the layer, so that the
+ * chunks that come from it carry the name of the layer. The key of the group of primitives of a mesh (and so of its
+ * material) is the layer and the colour: the true colour (420), else the colour index (62; 256 is the colour of the
+ * layer, and 0 the colour of the block, which is the one of the {@code INSERT} that contains the entity), as given by
+ * {@link DXFColors}. Colours are the diffuse colour of the material. Blocks are expanded: every {@code INSERT} gives
+ * one instance of each mesh of its block for each cell of its array, with the composed transform (nested inserts too).
+ * Groups that precede the first data group of a {@code MESH} (layer and colour) must be before it, as every writer
+ * does. A reference to a block that does not exist is ignored.
+ * &lt;p&gt;
+ * The equal corners of consecutive faces are joined through a table of fixed size ({@link DXFVertexCache}), because
+ * {@code 3DFACE} repeats every vertex. Limits: {@link #MAX_DEPTH} levels of nested inserts and
+ * {@link #MAX_INSTANCES} instances (and inserts), and a cycle of inserts is a {@link GeometryDataException}, as are
+ * wrong indices of faces and truncated files. Memory depends on the number of layers, blocks and inserts, not on the
+ * number of vertices: the buffers of all the meshes that are being filled share one limit
+ * ({@link #MAX_BUFFERED_BYTES}; when it is exceeded all of them are written and released), and the table of equal
+ * corners is one for the whole file. Each layer of each container still takes a small fixed amount of memory and, until
+ * its container ends, two open temporary files. Instances of this class read one file.
+ */
+public final class DXFEntityReader {
+
+    /**
+     * Maximum depth of nested inserts.
+     */
+    static final int MAX_DEPTH = 64;
+
+    /**
+     * Maximum number of instances (and of inserts that are visited) of a file.
+     */
+    static final long MAX_INSTANCES = 1_000_000L;
+
+    /**
+     * Limit of the memory of the buffers of all the meshes that are being filled, in bytes.
+     */
+    static final long MAX_BUFFERED_BYTES = 8L * 1024 * 1024;
+
+    /**
+     * Color of the primitives that have none.
+     */
+    static final int NO_COLOR = -1;
+
+    /**
+     * Color of the primitives that take the one of their block.
+     */
+    static final int COLOR_BY_BLOCK = -2;
+
+    /**
+     * Shift that gives the limit of the memory of the staging of primitives.
+     */
+    private static final int BUFFER_SHIFT = 22;
+
+    /**
+     * Limit of the memory of the staging of primitives, in integers.
+     */
+    private static final long MAX_BUFFERED_INTS = 1L &lt;&lt; BUFFER_SHIFT;
+
+    /**
+     * Mask of the number of groups between two notifications of progress, minus one.
+     */
+    private static final long PROGRESS_MASK = 1023L;
+
+    /**
+     * Mask of the 24 bits of a true colour.
+     */
+    private static final int RGB_MASK = 0xFFFFFF;
+
+    /**
+     * Mask of a byte.
+     */
+    private static final int BYTE_MASK = 0xFF;
+
+    /**
+     * Name of the entity of the vertices of a polyline.
+     */
+    private static final String VERTEX = &quot;VERTEX&quot;;
+
+    /**
+     * Number of corners of a quadrilateral.
+     */
+    private static final int QUAD = 4;
+
+    /**
+     * Number of corners of a triangle.
+     */
+    private static final int TRIANGLE = 3;
+
+    /**
+     * Bit of the flags of a polyline that marks a polyface mesh.
+     */
+    private static final int POLYFACE = 64;
+
+    /**
+     * Bit of the flags of a vertex of a polyface mesh.
+     */
+    private static final int MESH_VERTEX = 128;
+
+    /**
+     * Bit of the flags of a vertex of a polyface mesh that marks a position.
+     */
+    private static final int POSITION_VERTEX = 64;
+
+    /**
+     * Index of the colour of the layer that has none declared.
+     */
+    private static final int DEFAULT_LAYER_COLOR = 7;
+
+    /**
+     * Name of the layer of an entity that declares none.
+     */
+    private static final String DEFAULT_LAYER = &quot;0&quot;;
+
+    /**
+     * Number of degrees of a half turn.
+     */
+    private static final double HALF_TURN = 180.0;
+
+    /**
+     * Threshold of the arbitrary axis algorithm (1/64).
+     */
+    private static final double AXIS_THRESHOLD = 1.0 / 64.0;
+
+    /**
+     * Number of values of a 4 x 4 matrix.
+     */
+    private static final int MATRIX_SIZE = 16;
+
+    /**
+     * Index of the x coordinate of the point of an insert.
+     */
+    private static final int V_X = 0;
+
+    /**
+     * Index of the y coordinate of the point of an insert.
+     */
+    private static final int V_Y = 1;
+
+    /**
+     * Index of the z coordinate of the point of an insert.
+     */
+    private static final int V_Z = 2;
+
+    /**
+     * Index of the x scale of an insert.
+     */
+    private static final int V_SX = 3;
+
+    /**
+     * Index of the y scale of an insert.
+     */
+    private static final int V_SY = 4;
+
+    /**
+     * Index of the z scale of an insert.
+     */
+    private static final int V_SZ = 5;
+
+    /**
+     * Index of the rotation of an insert, in degrees.
+     */
+    private static final int V_ROTATION = 6;
+
+    /**
+     * Index of the spacing of the columns of an insert.
+     */
+    private static final int V_COLUMN_SPACING = 7;
+
+    /**
+     * Index of the spacing of the rows of an insert.
+     */
+    private static final int V_ROW_SPACING = 8;
+
+    /**
+     * Index of the x component of the extrusion of an insert.
+     */
+    private static final int V_EX = 9;
+
+    /**
+     * Index of the y component of the extrusion of an insert.
+     */
+    private static final int V_EY = 10;
+
+    /**
+     * Index of the z component of the extrusion of an insert.
+     */
+    private static final int V_EZ = 11;
+
+    /**
+     * Number of values of an insert.
+     */
+    private static final int V_COUNT = 12;
+
+    /**
+     * Reader of groups.
+     */
+    private final DXFGroupReader groups;
+
+    /**
+     * Length of the file in bytes, to notify the progress.
+     */
+    private final long length;
+
+    /**
+     * Receives the fraction of the file that has been read.
+     */
+    private final DoubleConsumer progress;
+
+    /**
+     * Layers, by name in upper case.
+     */
+<span class="fc" id="L259">    private final Map&lt;String, LayerInfo&gt; layers = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Blocks, by name in upper case.
+     */
+<span class="fc" id="L264">    private final Map&lt;String, Block&gt; blocks = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Every container that was created, to delete the files of the meshes that are not used.
+     */
+<span class="fc" id="L269">    private final List&lt;Block&gt; containers = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Container of the entities of the section {@code ENTITIES}.
+     */
+<span class="fc" id="L274">    private final Block entities = new Block(new double[TRIANGLE]);</span>
+
+    /**
+     * Meshes (one for each layer) of the container that is being read.
+     */
+<span class="fc" id="L279">    private final Map&lt;String, LayerMesh&gt; openMeshes = new LinkedHashMap&lt;&gt;();</span>
+
+    /**
+     * Meshes that are being filled and hold buffered data.
+     */
+<span class="fc" id="L284">    private final List&lt;LayerMesh&gt; buffering = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Table that joins the equal corners of consecutive faces of each mesh.
+     */
+<span class="fc" id="L289">    private final DXFVertexCache cache = new DXFVertexCache();</span>
+
+    /**
+     * Materials, by color.
+     */
+<span class="fc" id="L294">    private final Map&lt;Integer, Material&gt; materials = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Meshes that are in an instance of the scene.
+     */
+<span class="fc" id="L299">    private final Map&lt;StagedMesh&lt;?&gt;, Boolean&gt; instanced = new IdentityHashMap&lt;&gt;();</span>
+
+    /**
+     * Corners of the face being read: x, y and z of each one.
+     */
+<span class="fc" id="L304">    private final double[] face = new double[QUAD * TRIANGLE];</span>
+
+    /**
+     * Whether any group of each corner of the face being read was found.
+     */
+<span class="fc" id="L309">    private final boolean[] cornerSeen = new boolean[QUAD];</span>
+
+    /**
+     * Indices of the face vertex being read.
+     */
+<span class="fc" id="L314">    private final int[] vertexFace = new int[QUAD];</span>
+
+    /**
+     * Coordinates of the vertex being read.
+     */
+<span class="fc" id="L319">    private final double[] vertex = new double[TRIANGLE];</span>
+
+    /**
+     * Values of the insert being read.
+     */
+<span class="fc" id="L324">    private final double[] insertValues = new double[V_COUNT];</span>
+
+    /**
+     * Base point of the block being read.
+     */
+<span class="fc" id="L329">    private final double[] blockBase = new double[TRIANGLE];</span>
+
+    /**
+     * Corners of the polygon that is staged.
+     */
+<span class="fc" id="L334">    private int[] corners = new int[QUAD];</span>
+
+    /**
+     * Limit of the memory of the buffers of the meshes that are being filled, in bytes.
+     */
+    private final long maxBufferedBytes;
+
+    /**
+     * Memory of the buffers of the meshes that are being filled, in bytes.
+     */
+    private long bufferedBytes;
+
+    /**
+     * Number of meshes that were created, used to identify them.
+     */
+    private int meshesCreated;
+
+    /**
+     * Section that is being read.
+     */
+<span class="fc" id="L354">    private Section section = Section.NONE;</span>
+
+    /**
+     * Kind of the entity that is being read.
+     */
+<span class="fc" id="L359">    private Kind kind = Kind.NONE;</span>
+
+    /**
+     * Container that receives the entities, or {@code null}.
+     */
+    private Block current;
+
+    /**
+     * Whether {@code EOF} was found.
+     */
+    private boolean finished;
+
+    /**
+     * Layer of the entity being read.
+     */
+<span class="fc" id="L374">    private String layer = DEFAULT_LAYER;</span>
+
+    /**
+     * Colour index of the entity being read.
+     */
+    private int colorIndex;
+
+    /**
+     * True colour of the entity being read, or -1.
+     */
+    private int trueColor;
+
+    /**
+     * Whether the entity being read is in the paper space.
+     */
+    private boolean paperSpace;
+
+    /**
+     * Flags of the entity being read.
+     */
+    private int flags;
+
+    /**
+     * Name of the layer, block or inserted block being read.
+     */
+    private String entityName;
+
+    /**
+     * Number of columns of the insert being read.
+     */
+    private int insertColumns;
+
+    /**
+     * Number of rows of the insert being read.
+     */
+    private int insertRows;
+
+    /**
+     * Number of inserts that were read.
+     */
+    private long insertsRead;
+
+    /**
+     * Mesh of the polyface mesh that is open, or {@code null}.
+     */
+    private LayerMesh polyMesh;
+
+    /**
+     * Key of the primitives of the polyface mesh that is open.
+     */
+    private MaterialKey polyKey;
+
+    /**
+     * Index of the first position of the polyface mesh that is open.
+     */
+    private int polyBase;
+
+    /**
+     * Number of positions of the polyface mesh that is open.
+     */
+    private int polyVertices;
+
+    /**
+     * Mesh of the {@code MESH} entity being read, or {@code null}.
+     */
+    private LayerMesh meshMesh;
+
+    /**
+     * Key of the primitives of the {@code MESH} entity being read.
+     */
+    private MaterialKey meshKey;
+
+    /**
+     * Index of the first position of the {@code MESH} entity being read.
+     */
+    private int meshBase;
+
+    /**
+     * Number of vertices that the {@code MESH} entity declares.
+     */
+    private int meshVertexCount;
+
+    /**
+     * Number of vertices of the {@code MESH} entity read.
+     */
+    private int meshRead;
+
+    /**
+     * Number of integers of the list of faces of the {@code MESH} entity that remain.
+     */
+    private long meshFaceInts;
+
+    /**
+     * Number of corners that the face of the {@code MESH} entity being read has, or -1 if its count is next.
+     */
+<span class="fc" id="L469">    private int meshFaceNeed = -1;</span>
+
+    /**
+     * Number of corners of the face of the {@code MESH} entity read so far.
+     */
+    private int meshFaceLength;
+
+    /**
+     * Key of the last primitive.
+     */
+    private MaterialKey lastKey;
+
+    /**
+     * Constructor.
+     *
+     * @param groups   reader of groups, at the start of the file.
+     * @param length   length of the file in bytes, used to notify the progress (0 if unknown).
+     * @param progress receives the fraction of the file that has been read, or {@code null}.
+     */
+    public DXFEntityReader(final DXFGroupReader groups, final long length, final DoubleConsumer progress) {
+<span class="fc" id="L489">        this(groups, length, progress, MAX_BUFFERED_BYTES);</span>
+<span class="fc" id="L490">    }</span>
+
+    /**
+     * Constructor with a limit of the memory of the buffers.
+     *
+     * @param groups           reader of groups, at the start of the file.
+     * @param length           length of the file in bytes, used to notify the progress (0 if unknown).
+     * @param progress         receives the fraction of the file that has been read, or {@code null}.
+     * @param maxBufferedBytes limit of the memory of the buffers of all the meshes that are being filled, in bytes.
+     */
+    DXFEntityReader(final DXFGroupReader groups, final long length, final DoubleConsumer progress,
+<span class="fc" id="L501">                    final long maxBufferedBytes) {</span>
+<span class="fc" id="L502">        this.maxBufferedBytes = maxBufferedBytes;</span>
+<span class="fc" id="L503">        this.groups = groups;</span>
+<span class="fc" id="L504">        this.length = length;</span>
+<span class="fc" id="L505">        this.progress = progress;</span>
+<span class="fc" id="L506">        containers.add(entities);</span>
+<span class="fc" id="L507">    }</span>
+
+    /**
+     * Reads the file and adds the instances of its meshes to the scene. When it fails, the files of all the meshes
+     * are deleted (the ones in the scene are deleted when the scene is closed).
+     *
+     * @param scene scene that receives the instances.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is truncated or malformed, or has a cycle of inserts or too many
+     *                               instances.
+     */
+    public void read(final StagedScene scene) throws IOException, GeometryDataException {
+        try {
+<span class="fc" id="L520">            parse();</span>
+<span class="fc" id="L521">            final var expansions = new long[1];</span>
+<span class="fc" id="L522">            final var active = new HashSet&lt;String&gt;();</span>
+<span class="fc" id="L523">            expand(scene, entities, null, NO_COLOR, 0, active, expansions);</span>
+<span class="fc" id="L524">            closeUnused();</span>
+<span class="fc" id="L525">        } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L526">            closeAll();</span>
+<span class="fc" id="L527">            throw e;</span>
+        } finally {
+<span class="fc" id="L529">            closeOpen();</span>
+        }
+<span class="fc" id="L531">    }</span>
+
+    /**
+     * Reads all the groups.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is truncated or malformed.
+     */
+    private void parse() throws IOException, GeometryDataException {
+<span class="fc" id="L540">        var count = 0L;</span>
+<span class="fc bfc" id="L541" title="All 4 branches covered.">        while (!finished &amp;&amp; groups.next()) {</span>
+<span class="fc bfc" id="L542" title="All 2 branches covered.">            if (groups.getCode() == DXFGroupCodes.TYPE) {</span>
+<span class="fc" id="L543">                endEntity();</span>
+<span class="fc" id="L544">                beginEntity(groups.getString().trim());</span>
+            } else {
+<span class="fc" id="L546">                property();</span>
+            }
+<span class="fc" id="L548">            count++;</span>
+<span class="pc bpc" id="L549" title="1 of 6 branches missed.">            if (progress != null &amp;&amp; length &gt; 0 &amp;&amp; (count &amp; PROGRESS_MASK) == 0) {</span>
+<span class="fc" id="L550">                progress.accept(groups.getPosition() / (double) length);</span>
+            }
+        }
+<span class="fc" id="L553">        endEntity();</span>
+<span class="fc" id="L554">        kind = Kind.NONE;</span>
+<span class="fc bfc" id="L555" title="All 4 branches covered.">        if (!finished &amp;&amp; section != Section.NONE) {</span>
+<span class="fc" id="L556">            throw new GeometryDataException(&quot;DXF file is truncated: a section was not closed&quot;);</span>
+        }
+<span class="fc" id="L558">        finishContainer();</span>
+<span class="fc" id="L559">    }</span>
+
+    /**
+     * Starts an entity.
+     *
+     * @param type type of the entity.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    private void beginEntity(final String type) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L569" title="All 6 branches covered.">        if (polyMesh != null &amp;&amp; !VERTEX.equals(type) &amp;&amp; !&quot;SEQEND&quot;.equals(type)) {</span>
+<span class="fc" id="L570">            polyMesh = null;</span>
+        }
+<span class="fc" id="L572">        layer = DEFAULT_LAYER;</span>
+<span class="fc" id="L573">        colorIndex = DXFColors.BY_LAYER;</span>
+<span class="fc" id="L574">        trueColor = -1;</span>
+<span class="fc" id="L575">        paperSpace = false;</span>
+<span class="fc" id="L576">        flags = 0;</span>
+<span class="fc" id="L577">        entityName = null;</span>
+<span class="fc" id="L578">        meshMesh = null;</span>
+<span class="fc bfc" id="L579" title="All 7 branches covered.">        switch (type) {</span>
+<span class="fc" id="L580">            case &quot;SECTION&quot; -&gt; kind = Kind.SECTION;</span>
+            case &quot;ENDSEC&quot; -&gt; {
+<span class="fc" id="L582">                finishContainer();</span>
+<span class="fc" id="L583">                current = null;</span>
+<span class="fc" id="L584">                section = Section.NONE;</span>
+<span class="fc" id="L585">                kind = Kind.NONE;</span>
+<span class="fc" id="L586">            }</span>
+            case &quot;ENDBLK&quot; -&gt; {
+<span class="fc" id="L588">                finishContainer();</span>
+<span class="fc" id="L589">                current = null;</span>
+<span class="fc" id="L590">                kind = Kind.NONE;</span>
+<span class="fc" id="L591">            }</span>
+            case &quot;EOF&quot; -&gt; {
+<span class="fc" id="L593">                finished = true;</span>
+<span class="fc" id="L594">                kind = Kind.NONE;</span>
+<span class="fc" id="L595">            }</span>
+            case &quot;LAYER&quot; -&gt; {
+<span class="pc bpc" id="L597" title="1 of 2 branches missed.">                kind = section == Section.TABLES ? Kind.LAYER : Kind.NONE;</span>
+<span class="fc" id="L598">                colorIndex = DEFAULT_LAYER_COLOR;</span>
+<span class="fc" id="L599">            }</span>
+            case &quot;BLOCK&quot; -&gt; {
+<span class="pc bpc" id="L601" title="1 of 2 branches missed.">                kind = section == Section.BLOCKS ? Kind.BLOCK : Kind.NONE;</span>
+<span class="fc" id="L602">                Arrays.fill(blockBase, 0.0);</span>
+<span class="fc" id="L603">            }</span>
+<span class="fc" id="L604">            default -&gt; beginGeometry(type);</span>
+        }
+<span class="fc" id="L606">    }</span>
+
+    /**
+     * Starts an entity of the sections of blocks and entities.
+     *
+     * @param type type of the entity.
+     */
+    private void beginGeometry(final String type) {
+<span class="fc bfc" id="L614" title="All 2 branches covered.">        if (current == null) {</span>
+<span class="fc" id="L615">            kind = Kind.NONE;</span>
+<span class="fc" id="L616">            return;</span>
+        }
+<span class="fc bfc" id="L618" title="All 6 branches covered.">        switch (type) {</span>
+            case &quot;3DFACE&quot; -&gt; {
+<span class="fc" id="L620">                kind = Kind.FACE;</span>
+<span class="fc" id="L621">                Arrays.fill(face, 0.0);</span>
+<span class="fc" id="L622">                Arrays.fill(cornerSeen, false);</span>
+<span class="fc" id="L623">            }</span>
+<span class="fc" id="L624">            case &quot;POLYLINE&quot; -&gt; kind = Kind.POLYLINE;</span>
+            case VERTEX -&gt; {
+<span class="fc" id="L626">                kind = Kind.VERTEX;</span>
+<span class="fc" id="L627">                Arrays.fill(vertex, 0.0);</span>
+<span class="fc" id="L628">                Arrays.fill(vertexFace, 0);</span>
+<span class="fc" id="L629">            }</span>
+            case &quot;MESH&quot; -&gt; {
+<span class="fc" id="L631">                kind = Kind.MESH;</span>
+<span class="fc" id="L632">                meshVertexCount = -1;</span>
+<span class="fc" id="L633">                meshRead = 0;</span>
+<span class="fc" id="L634">                meshFaceInts = 0;</span>
+<span class="fc" id="L635">                meshFaceNeed = -1;</span>
+<span class="fc" id="L636">                meshFaceLength = 0;</span>
+<span class="fc" id="L637">            }</span>
+            case &quot;INSERT&quot; -&gt; {
+<span class="fc" id="L639">                kind = Kind.INSERT;</span>
+<span class="fc" id="L640">                Arrays.fill(insertValues, 1.0);</span>
+<span class="fc" id="L641">                insertValues[V_X] = 0.0;</span>
+<span class="fc" id="L642">                insertValues[V_Y] = 0.0;</span>
+<span class="fc" id="L643">                insertValues[V_Z] = 0.0;</span>
+<span class="fc" id="L644">                insertValues[V_ROTATION] = 0.0;</span>
+<span class="fc" id="L645">                insertValues[V_COLUMN_SPACING] = 0.0;</span>
+<span class="fc" id="L646">                insertValues[V_ROW_SPACING] = 0.0;</span>
+<span class="fc" id="L647">                insertValues[V_EX] = 0.0;</span>
+<span class="fc" id="L648">                insertValues[V_EY] = 0.0;</span>
+<span class="fc" id="L649">                insertColumns = 1;</span>
+<span class="fc" id="L650">                insertRows = 1;</span>
+<span class="fc" id="L651">            }</span>
+<span class="fc" id="L652">            default -&gt; kind = Kind.NONE;</span>
+        }
+<span class="fc" id="L654">    }</span>
+
+    /**
+     * Handles a group of the entity that is being read.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    private void property() throws IOException, GeometryDataException {
+<span class="fc" id="L663">        final var code = groups.getCode();</span>
+<span class="fc bfc" id="L664" title="All 2 branches covered.">        if (kind == Kind.NONE) {</span>
+<span class="fc" id="L665">            return;</span>
+        }
+<span class="fc bfc" id="L667" title="All 2 branches covered.">        if (kind == Kind.SECTION) {</span>
+<span class="pc bpc" id="L668" title="1 of 2 branches missed.">            if (code == DXFGroupCodes.NAME) {</span>
+<span class="fc" id="L669">                beginSection(groups.getString().trim());</span>
+            }
+<span class="fc" id="L671">            return;</span>
+        }
+<span class="fc bfc" id="L673" title="All 5 branches covered.">        switch (code) {</span>
+<span class="fc" id="L674">            case DXFGroupCodes.LAYER -&gt; layer = groups.getString().trim();</span>
+<span class="fc" id="L675">            case DXFGroupCodes.COLOR -&gt; colorIndex = groups.getInt();</span>
+<span class="fc" id="L676">            case DXFGroupCodes.TRUE_COLOR -&gt; trueColor = groups.getInt() &amp; RGB_MASK;</span>
+<span class="pc bpc" id="L677" title="1 of 2 branches missed.">            case DXFGroupCodes.PAPER_SPACE -&gt; paperSpace = groups.getInt() == 1;</span>
+<span class="fc" id="L678">            default -&gt; kindProperty(code);</span>
+        }
+<span class="fc" id="L680">    }</span>
+
+    /**
+     * Starts a section.
+     *
+     * @param name name of the section.
+     */
+    private void beginSection(final String name) {
+<span class="fc bfc" id="L688" title="All 4 branches covered.">        section = switch (name) {</span>
+<span class="fc" id="L689">            case &quot;TABLES&quot; -&gt; Section.TABLES;</span>
+<span class="fc" id="L690">            case &quot;BLOCKS&quot; -&gt; Section.BLOCKS;</span>
+<span class="fc" id="L691">            case &quot;ENTITIES&quot; -&gt; Section.ENTITIES;</span>
+<span class="fc" id="L692">            default -&gt; Section.OTHER;</span>
+        };
+<span class="fc bfc" id="L694" title="All 2 branches covered.">        current = section == Section.ENTITIES ? entities : null;</span>
+<span class="fc" id="L695">        kind = Kind.NONE;</span>
+<span class="fc" id="L696">    }</span>
+
+    /**
+     * Handles a group that is specific to the kind of the entity.
+     *
+     * @param code group code.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    private void kindProperty(final int code) throws IOException, GeometryDataException {
+<span class="pc bpc" id="L706" title="1 of 8 branches missed.">        switch (kind) {</span>
+<span class="fc" id="L707">            case FACE -&gt; faceProperty(code);</span>
+            case POLYLINE -&gt; {
+<span class="fc bfc" id="L709" title="All 2 branches covered.">                if (code == DXFGroupCodes.FLAGS) {</span>
+<span class="fc" id="L710">                    flags = groups.getInt();</span>
+                }
+            }
+<span class="fc" id="L713">            case VERTEX -&gt; vertexProperty(code);</span>
+<span class="fc" id="L714">            case MESH -&gt; meshProperty(code);</span>
+<span class="fc" id="L715">            case INSERT -&gt; insertProperty(code);</span>
+<span class="fc" id="L716">            case LAYER -&gt; layerProperty(code);</span>
+<span class="fc" id="L717">            case BLOCK -&gt; blockProperty(code);</span>
+            default -&gt; {
+                // nothing to read
+            }
+        }
+<span class="fc" id="L722">    }</span>
+
+    /**
+     * Handles a group of a {@code 3DFACE}.
+     *
+     * @param code group code.
+     * @throws GeometryDataException if the value is not a number.
+     */
+    private void faceProperty(final int code) throws GeometryDataException {
+<span class="fc" id="L731">        final var corner = code % DXFGroupCodes.AXIS_STEP;</span>
+<span class="pc bpc" id="L732" title="2 of 6 branches missed.">        if (code &gt;= DXFGroupCodes.X &amp;&amp; code &lt; DXFGroupCodes.AXES_END &amp;&amp; corner &lt; QUAD) {</span>
+<span class="fc" id="L733">            face[(code / DXFGroupCodes.AXIS_STEP - 1) * QUAD + corner] = groups.getDouble();</span>
+<span class="fc" id="L734">            cornerSeen[corner] = true;</span>
+        }
+<span class="fc" id="L736">    }</span>
+
+    /**
+     * Handles a group of a {@code VERTEX}.
+     *
+     * @param code group code.
+     * @throws GeometryDataException if the value is not a number.
+     */
+    private void vertexProperty(final int code) throws GeometryDataException {
+<span class="pc bpc" id="L745" title="1 of 6 branches missed.">        switch (code) {</span>
+<span class="fc" id="L746">            case DXFGroupCodes.X -&gt; vertex[0] = groups.getDouble();</span>
+<span class="fc" id="L747">            case DXFGroupCodes.Y -&gt; vertex[1] = groups.getDouble();</span>
+<span class="fc" id="L748">            case DXFGroupCodes.Z -&gt; vertex[2] = groups.getDouble();</span>
+<span class="fc" id="L749">            case DXFGroupCodes.FLAGS -&gt; flags = groups.getInt();</span>
+            case DXFGroupCodes.FACE_1, DXFGroupCodes.FACE_2, DXFGroupCodes.FACE_3, DXFGroupCodes.FACE_4 -&gt;
+<span class="fc" id="L751">                    vertexFace[code - DXFGroupCodes.FACE_1] = groups.getInt();</span>
+            default -&gt; {
+                // not used
+            }
+        }
+<span class="fc" id="L756">    }</span>
+
+    /**
+     * Handles a group of a {@code MESH}.
+     *
+     * @param code group code.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    private void meshProperty(final int code) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L766" title="All 7 branches covered.">        switch (code) {</span>
+            case DXFGroupCodes.MESH_VERTEX_COUNT -&gt; {
+<span class="fc bfc" id="L768" title="All 4 branches covered.">                if (meshVertexCount &lt; 0 &amp;&amp; !paperSpace) {</span>
+<span class="fc" id="L769">                    meshVertexCount = groups.getInt();</span>
+<span class="fc bfc" id="L770" title="All 2 branches covered.">                    if (meshVertexCount &lt; 0) {</span>
+<span class="fc" id="L771">                        throw new GeometryDataException(&quot;DXF MESH has a negative number of vertices&quot;);</span>
+                    }
+<span class="fc" id="L773">                    meshMesh = meshFor(layer);</span>
+<span class="fc" id="L774">                    meshKey = keyOf();</span>
+<span class="fc" id="L775">                    meshBase = meshMesh.count;</span>
+                }
+            }
+<span class="fc" id="L778">            case DXFGroupCodes.X -&gt; vertex[0] = groups.getDouble();</span>
+<span class="fc" id="L779">            case DXFGroupCodes.Y -&gt; vertex[1] = groups.getDouble();</span>
+            case DXFGroupCodes.Z -&gt; {
+<span class="fc" id="L781">                vertex[2] = groups.getDouble();</span>
+<span class="pc bpc" id="L782" title="1 of 4 branches missed.">                if (meshMesh != null &amp;&amp; meshRead &lt; meshVertexCount) {</span>
+<span class="fc" id="L783">                    meshMesh.addPosition((float) vertex[0], (float) vertex[1], (float) vertex[2]);</span>
+<span class="fc" id="L784">                    meshRead++;</span>
+                }
+            }
+            case DXFGroupCodes.MESH_FACE_ITEMS -&gt; {
+<span class="fc bfc" id="L788" title="All 2 branches covered.">                if (meshMesh != null) {</span>
+<span class="fc" id="L789">                    meshFaceInts = groups.getLong();</span>
+                }
+            }
+            case DXFGroupCodes.MESH_FACE_ITEM -&gt; {
+<span class="fc bfc" id="L793" title="All 4 branches covered.">                if (meshMesh != null &amp;&amp; meshFaceInts &gt; 0) {</span>
+<span class="fc" id="L794">                    meshFaceValue(groups.getInt());</span>
+                }
+            }
+            default -&gt; {
+                // not used
+            }
+        }
+<span class="fc" id="L801">    }</span>
+
+    /**
+     * Handles an integer of the list of faces of a {@code MESH}: the number of corners, and then their indices.
+     *
+     * @param value value of the group.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the index is out of range.
+     */
+    private void meshFaceValue(final int value) throws IOException, GeometryDataException {
+<span class="fc" id="L811">        meshFaceInts--;</span>
+<span class="fc bfc" id="L812" title="All 2 branches covered.">        if (meshFaceNeed &lt; 0) {</span>
+<span class="fc bfc" id="L813" title="All 2 branches covered.">            if (value &lt; 0) {</span>
+<span class="fc" id="L814">                throw new GeometryDataException(&quot;DXF MESH face has a negative number of corners&quot;);</span>
+            }
+<span class="fc bfc" id="L816" title="All 2 branches covered.">            if (value &gt; 0) {</span>
+<span class="fc" id="L817">                meshFaceNeed = value;</span>
+<span class="fc" id="L818">                meshFaceLength = 0;</span>
+            }
+<span class="fc" id="L820">            return;</span>
+        }
+<span class="fc bfc" id="L822" title="All 4 branches covered.">        if (value &lt; 0 || value &gt;= meshRead) {</span>
+<span class="fc" id="L823">            throw new GeometryDataException(&quot;DXF MESH face index out of range: &quot; + value);</span>
+        }
+<span class="fc" id="L825">        ensureCorners(meshFaceLength + 1);</span>
+<span class="fc" id="L826">        corners[meshFaceLength++] = meshBase + value;</span>
+<span class="fc bfc" id="L827" title="All 2 branches covered.">        if (meshFaceLength == meshFaceNeed) {</span>
+<span class="fc" id="L828">            meshFaceNeed = -1;</span>
+<span class="fc" id="L829">            emit(meshMesh, meshKey, meshFaceLength);</span>
+        }
+<span class="fc" id="L831">    }</span>
+
+    /**
+     * Handles a group of an {@code INSERT}.
+     *
+     * @param code group code.
+     * @throws GeometryDataException if the value is malformed.
+     */
+    private void insertProperty(final int code) throws GeometryDataException {
+<span class="pc bpc" id="L840" title="1 of 16 branches missed.">        switch (code) {</span>
+<span class="fc" id="L841">            case DXFGroupCodes.NAME -&gt; entityName = groups.getString().trim();</span>
+<span class="fc" id="L842">            case DXFGroupCodes.X -&gt; insertValues[V_X] = groups.getDouble();</span>
+<span class="fc" id="L843">            case DXFGroupCodes.Y -&gt; insertValues[V_Y] = groups.getDouble();</span>
+<span class="fc" id="L844">            case DXFGroupCodes.Z -&gt; insertValues[V_Z] = groups.getDouble();</span>
+<span class="fc" id="L845">            case DXFGroupCodes.SCALE_X -&gt; insertValues[V_SX] = groups.getDouble();</span>
+<span class="fc" id="L846">            case DXFGroupCodes.SCALE_Y -&gt; insertValues[V_SY] = groups.getDouble();</span>
+<span class="fc" id="L847">            case DXFGroupCodes.SCALE_Z -&gt; insertValues[V_SZ] = groups.getDouble();</span>
+<span class="fc" id="L848">            case DXFGroupCodes.ROTATION -&gt; insertValues[V_ROTATION] = groups.getDouble();</span>
+<span class="fc" id="L849">            case DXFGroupCodes.COLUMN_SPACING -&gt; insertValues[V_COLUMN_SPACING] = groups.getDouble();</span>
+<span class="fc" id="L850">            case DXFGroupCodes.ROW_SPACING -&gt; insertValues[V_ROW_SPACING] = groups.getDouble();</span>
+<span class="fc" id="L851">            case DXFGroupCodes.FLAGS -&gt; insertColumns = Math.max(groups.getInt(), 1);</span>
+<span class="fc" id="L852">            case DXFGroupCodes.FACE_1 -&gt; insertRows = Math.max(groups.getInt(), 1);</span>
+<span class="fc" id="L853">            case DXFGroupCodes.EXTRUSION_X -&gt; insertValues[V_EX] = groups.getDouble();</span>
+<span class="fc" id="L854">            case DXFGroupCodes.EXTRUSION_Y -&gt; insertValues[V_EY] = groups.getDouble();</span>
+<span class="fc" id="L855">            case DXFGroupCodes.EXTRUSION_Z -&gt; insertValues[V_EZ] = groups.getDouble();</span>
+            default -&gt; {
+                // not used
+            }
+        }
+<span class="fc" id="L860">    }</span>
+
+    /**
+     * Handles a group of a {@code LAYER} entry. Its colour index and true colour are read as those of any entity.
+     *
+     * @param code group code.
+     */
+    private void layerProperty(final int code) {
+<span class="fc bfc" id="L868" title="All 2 branches covered.">        if (code == DXFGroupCodes.NAME) {</span>
+<span class="fc" id="L869">            entityName = groups.getString().trim();</span>
+        }
+<span class="fc" id="L871">    }</span>
+
+    /**
+     * Handles a group of a {@code BLOCK}.
+     *
+     * @param code group code.
+     * @throws GeometryDataException if the value is not a number.
+     */
+    private void blockProperty(final int code) throws GeometryDataException {
+<span class="fc bfc" id="L880" title="All 5 branches covered.">        switch (code) {</span>
+<span class="fc" id="L881">            case DXFGroupCodes.NAME -&gt; entityName = groups.getString().trim();</span>
+<span class="fc" id="L882">            case DXFGroupCodes.X -&gt; blockBase[0] = groups.getDouble();</span>
+<span class="fc" id="L883">            case DXFGroupCodes.Y -&gt; blockBase[1] = groups.getDouble();</span>
+<span class="fc" id="L884">            case DXFGroupCodes.Z -&gt; blockBase[2] = groups.getDouble();</span>
+            default -&gt; {
+                // not used
+            }
+        }
+<span class="fc" id="L889">    }</span>
+
+    /**
+     * Finishes the entity that was being read.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the entity is malformed.
+     */
+    private void endEntity() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L898" title="All 8 branches covered.">        switch (kind) {</span>
+            case LAYER -&gt; {
+<span class="fc bfc" id="L900" title="All 2 branches covered.">                if (entityName != null) {</span>
+<span class="fc" id="L901">                    layers.put(upper(entityName), new LayerInfo(colorIndex, trueColor));</span>
+                }
+            }
+<span class="fc" id="L904">            case BLOCK -&gt; startBlock();</span>
+<span class="fc" id="L905">            case FACE -&gt; addFace();</span>
+<span class="fc" id="L906">            case POLYLINE -&gt; startPolyline();</span>
+<span class="fc" id="L907">            case VERTEX -&gt; addVertex();</span>
+<span class="fc" id="L908">            case MESH -&gt; endMeshEntity();</span>
+<span class="fc" id="L909">            case INSERT -&gt; addInsert();</span>
+            default -&gt; {
+                // nothing to finish
+            }
+        }
+<span class="fc" id="L914">    }</span>
+
+    /**
+     * Starts the container of a block.
+     */
+    private void startBlock() {
+<span class="pc bpc" id="L920" title="1 of 2 branches missed.">        final var name = entityName == null ? &quot;&quot; : entityName;</span>
+<span class="fc" id="L921">        current = new Block(blockBase.clone());</span>
+<span class="fc" id="L922">        containers.add(current);</span>
+<span class="fc" id="L923">        blocks.put(upper(name), current);</span>
+<span class="fc" id="L924">    }</span>
+
+    /**
+     * Stages a {@code 3DFACE}.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the face has fewer than 3 corners.
+     */
+    private void addFace() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L933" title="All 2 branches covered.">        if (paperSpace) {</span>
+<span class="fc" id="L934">            return;</span>
+        }
+<span class="fc bfc" id="L936" title="All 6 branches covered.">        if (!cornerSeen[0] || !cornerSeen[1] || !cornerSeen[2]) {</span>
+<span class="fc" id="L937">            throw new GeometryDataException(&quot;DXF 3DFACE has fewer than 3 corners&quot;);</span>
+        }
+<span class="fc bfc" id="L939" title="All 8 branches covered.">        final var triangle = !cornerSeen[TRIANGLE]</span>
+                || (face[TRIANGLE] == face[2] &amp;&amp; face[QUAD + TRIANGLE] == face[QUAD + 2]
+                &amp;&amp; face[2 * QUAD + TRIANGLE] == face[2 * QUAD + 2]);
+<span class="fc bfc" id="L942" title="All 2 branches covered.">        final var count = triangle ? TRIANGLE : QUAD;</span>
+<span class="fc" id="L943">        final var target = meshFor(layer);</span>
+<span class="fc" id="L944">        ensureCorners(count);</span>
+<span class="fc bfc" id="L945" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L946">            corners[i] = target.sharedPosition((float) face[i], (float) face[QUAD + i], (float) face[2 * QUAD + i]);</span>
+        }
+<span class="fc" id="L948">        target.addPolygon(keyOf(), corners, count);</span>
+<span class="fc" id="L949">    }</span>
+
+    /**
+     * Opens the mesh of a polyface mesh, whose vertices follow.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    private void startPolyline() throws IOException {
+<span class="pc bpc" id="L957" title="1 of 4 branches missed.">        if (!paperSpace &amp;&amp; (flags &amp; POLYFACE) != 0) {</span>
+<span class="fc" id="L958">            polyMesh = meshFor(layer);</span>
+<span class="fc" id="L959">            polyKey = keyOf();</span>
+<span class="fc" id="L960">            polyBase = polyMesh.count;</span>
+<span class="fc" id="L961">            polyVertices = 0;</span>
+        }
+<span class="fc" id="L963">    }</span>
+
+    /**
+     * Adds a vertex of the polyface mesh that is open: a position or a face.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an index of a face is out of range.
+     */
+    private void addVertex() throws IOException, GeometryDataException {
+<span class="pc bpc" id="L972" title="1 of 4 branches missed.">        if (polyMesh == null || (flags &amp; MESH_VERTEX) == 0) {</span>
+<span class="fc" id="L973">            return;</span>
+        }
+<span class="fc bfc" id="L975" title="All 2 branches covered.">        if ((flags &amp; POSITION_VERTEX) != 0) {</span>
+<span class="fc" id="L976">            polyMesh.addPosition((float) vertex[0], (float) vertex[1], (float) vertex[2]);</span>
+<span class="fc" id="L977">            polyVertices++;</span>
+<span class="fc" id="L978">            return;</span>
+        }
+<span class="fc" id="L980">        var count = 0;</span>
+<span class="fc" id="L981">        ensureCorners(QUAD);</span>
+<span class="fc bfc" id="L982" title="All 4 branches covered.">        while (count &lt; QUAD &amp;&amp; vertexFace[count] != 0) {</span>
+<span class="fc" id="L983">            final var index = Math.abs(vertexFace[count]);</span>
+<span class="fc bfc" id="L984" title="All 2 branches covered.">            if (index &gt; polyVertices) {</span>
+<span class="fc" id="L985">                throw new GeometryDataException(&quot;DXF polyface index out of range: &quot; + vertexFace[count]);</span>
+            }
+<span class="fc" id="L987">            corners[count++] = polyBase + index - 1;</span>
+<span class="fc" id="L988">        }</span>
+<span class="fc" id="L989">        emit(polyMesh, polyKey, count);</span>
+<span class="fc" id="L990">    }</span>
+
+    /**
+     * Checks that the list of faces of a {@code MESH} was complete.
+     *
+     * @throws GeometryDataException if it was not.
+     */
+    private void endMeshEntity() throws GeometryDataException {
+<span class="fc bfc" id="L998" title="All 4 branches covered.">        if (meshMesh != null &amp;&amp; meshFaceInts &gt; 0) {</span>
+<span class="fc" id="L999">            throw new GeometryDataException(&quot;DXF MESH face list is truncated&quot;);</span>
+        }
+<span class="fc" id="L1001">        meshMesh = null;</span>
+<span class="fc" id="L1002">    }</span>
+
+    /**
+     * Registers an {@code INSERT} in the current container.
+     *
+     * @throws GeometryDataException if there are too many inserts.
+     */
+    private void addInsert() throws GeometryDataException {
+<span class="pc bpc" id="L1010" title="1 of 4 branches missed.">        if (paperSpace || entityName == null) {</span>
+<span class="fc" id="L1011">            return;</span>
+        }
+<span class="pc bpc" id="L1013" title="1 of 2 branches missed.">        if (++insertsRead &gt; MAX_INSTANCES) {</span>
+<span class="nc" id="L1014">            throw new GeometryDataException(&quot;DXF file has too many inserts&quot;);</span>
+        }
+<span class="fc" id="L1016">        current.inserts.add(new Insert(entityName, colorOf(), insertColumns, insertRows, insertValues.clone()));</span>
+<span class="fc" id="L1017">    }</span>
+
+    /**
+     * Stages a primitive of 1 to many corners.
+     *
+     * @param target mesh.
+     * @param key    key of the primitive.
+     * @param count  number of corners; fewer than 1 stages nothing.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void emit(final LayerMesh target, final MaterialKey key, final int count) throws IOException {
+<span class="fc bfc" id="L1028" title="All 2 branches covered.">        if (count == 1) {</span>
+<span class="fc" id="L1029">            target.addPoint(key, corners);</span>
+<span class="fc bfc" id="L1030" title="All 2 branches covered.">        } else if (count == 2) {</span>
+<span class="fc" id="L1031">            target.addLine(key, corners);</span>
+<span class="fc bfc" id="L1032" title="All 2 branches covered.">        } else if (count &gt;= TRIANGLE) {</span>
+<span class="fc" id="L1033">            target.addPolygon(key, corners, count);</span>
+        }
+<span class="fc" id="L1035">    }</span>
+
+    /**
+     * Makes the array of corners hold at least some corners.
+     *
+     * @param needed number of corners.
+     */
+    private void ensureCorners(final int needed) {
+<span class="fc bfc" id="L1043" title="All 2 branches covered.">        if (corners.length &lt; needed) {</span>
+<span class="fc" id="L1044">            corners = Arrays.copyOf(corners, Math.max(needed, corners.length * 2));</span>
+        }
+<span class="fc" id="L1046">    }</span>
+
+    /**
+     * Gets the key of the primitives of the entity being read.
+     *
+     * @return key.
+     */
+    private MaterialKey keyOf() {
+<span class="fc" id="L1054">        final var color = colorOf();</span>
+<span class="fc bfc" id="L1055" title="All 6 branches covered.">        if (lastKey == null || lastKey.color() != color || !lastKey.layer().equals(layer)) {</span>
+<span class="fc" id="L1056">            lastKey = new MaterialKey(layer, color);</span>
+        }
+<span class="fc" id="L1058">        return lastKey;</span>
+    }
+
+    /**
+     * Resolves the colour of the entity being read: its true colour, else its colour index (256 is the colour of its
+     * layer and 0 the one of its block).
+     *
+     * @return colour as 0xRRGGBB, {@link #COLOR_BY_BLOCK} or {@link #NO_COLOR}.
+     */
+    private int colorOf() {
+<span class="fc bfc" id="L1068" title="All 2 branches covered.">        if (trueColor &gt;= 0) {</span>
+<span class="fc" id="L1069">            return trueColor;</span>
+        }
+<span class="fc" id="L1071">        final var index = Math.abs(colorIndex);</span>
+<span class="fc bfc" id="L1072" title="All 2 branches covered.">        if (index == DXFColors.BY_BLOCK) {</span>
+<span class="fc" id="L1073">            return COLOR_BY_BLOCK;</span>
+        }
+<span class="fc bfc" id="L1075" title="All 2 branches covered.">        if (DXFColors.isColor(index)) {</span>
+<span class="fc" id="L1076">            return DXFColors.rgbOf(index);</span>
+        }
+<span class="fc" id="L1078">        return layerColorOf(layer);</span>
+    }
+
+    /**
+     * Gets the colour of a layer.
+     *
+     * @param name name of the layer.
+     * @return colour as 0xRRGGBB, or {@link #NO_COLOR} if the layer is not defined.
+     */
+    private int layerColorOf(final String name) {
+<span class="fc" id="L1088">        final var info = layers.get(upper(name));</span>
+<span class="fc bfc" id="L1089" title="All 2 branches covered.">        if (info == null) {</span>
+<span class="fc" id="L1090">            return NO_COLOR;</span>
+        }
+<span class="fc bfc" id="L1092" title="All 2 branches covered.">        if (info.trueColor() &gt;= 0) {</span>
+<span class="fc" id="L1093">            return info.trueColor();</span>
+        }
+<span class="fc" id="L1095">        final var index = Math.abs(info.colorIndex());</span>
+<span class="fc bfc" id="L1096" title="All 2 branches covered.">        return DXFColors.rgbOf(DXFColors.isColor(index) ? index : DEFAULT_LAYER_COLOR);</span>
+    }
+
+    /**
+     * Gets the mesh of a layer of the container that is being read, creating it if needed.
+     *
+     * @param name name of the layer.
+     * @return mesh.
+     * @throws IOException if a temporary file cannot be created.
+     */
+    private LayerMesh meshFor(final String name) throws IOException {
+<span class="fc" id="L1107">        var result = openMeshes.get(name);</span>
+<span class="fc bfc" id="L1108" title="All 2 branches covered.">        if (result == null) {</span>
+<span class="fc" id="L1109">            result = new LayerMesh(name, ++meshesCreated);</span>
+<span class="fc" id="L1110">            openMeshes.put(name, result);</span>
+        }
+<span class="fc" id="L1112">        return result;</span>
+    }
+
+    /**
+     * Accounts for the memory of the buffers of a mesh after data was added to it, and releases the buffers of all
+     * the meshes when the limit is exceeded.
+     *
+     * @param mesh mesh that received data.
+     * @throws IOException if the buffers cannot be written.
+     */
+    private void account(final LayerMesh mesh) throws IOException {
+<span class="fc" id="L1123">        final var bytes = mesh.stager.bufferedBytes();</span>
+<span class="fc bfc" id="L1124" title="All 2 branches covered.">        if (bytes == mesh.buffered) {</span>
+<span class="fc" id="L1125">            return;</span>
+        }
+<span class="fc bfc" id="L1127" title="All 2 branches covered.">        if (mesh.buffered == 0) {</span>
+<span class="fc" id="L1128">            buffering.add(mesh);</span>
+        }
+<span class="fc" id="L1130">        bufferedBytes += bytes - mesh.buffered;</span>
+<span class="fc" id="L1131">        mesh.buffered = bytes;</span>
+<span class="fc bfc" id="L1132" title="All 2 branches covered.">        if (bufferedBytes &gt; maxBufferedBytes) {</span>
+<span class="fc bfc" id="L1133" title="All 2 branches covered.">            for (final var other : buffering) {</span>
+<span class="fc" id="L1134">                other.stager.releaseBuffers();</span>
+<span class="fc" id="L1135">                other.buffered = 0;</span>
+<span class="fc" id="L1136">            }</span>
+<span class="fc" id="L1137">            buffering.clear();</span>
+<span class="fc" id="L1138">            bufferedBytes = 0;</span>
+        }
+<span class="fc" id="L1140">    }</span>
+
+    /**
+     * Forgets the accounting of the buffers of the meshes that are no longer being filled.
+     */
+    private void forgetOpen() {
+<span class="fc" id="L1146">        openMeshes.clear();</span>
+<span class="fc" id="L1147">        buffering.clear();</span>
+<span class="fc" id="L1148">        bufferedBytes = 0;</span>
+<span class="fc" id="L1149">    }</span>
+
+    /**
+     * Finishes the meshes of the container that is being read and adds them to it.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an index is out of range.
+     */
+    private void finishContainer() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1158" title="All 2 branches covered.">        if (current != null) {</span>
+<span class="fc bfc" id="L1159" title="All 2 branches covered.">            for (final var result : openMeshes.values()) {</span>
+<span class="fc" id="L1160">                result.finish(current);</span>
+<span class="fc" id="L1161">            }</span>
+        }
+<span class="fc" id="L1163">        forgetOpen();</span>
+<span class="fc" id="L1164">    }</span>
+
+    /**
+     * Adds the instances of the meshes of a container, and expands its inserts.
+     *
+     * @param scene      scene.
+     * @param block      container.
+     * @param matrix     transform of the container (column-major), or {@code null} for the identity.
+     * @param inherited  colour that the entities that take the one of their block have.
+     * @param depth      depth of the container.
+     * @param active     names (in upper case) of the blocks that contain the container.
+     * @param expansions counter of instances and inserts.
+     * @throws GeometryDataException if a limit is exceeded or there is a cycle.
+     */
+    private void expand(final StagedScene scene, final Block block, final double[] matrix, final int inherited,
+                        final int depth, final Set&lt;String&gt; active, final long[] expansions)
+                                throws GeometryDataException {
+<span class="fc" id="L1181">        final Function&lt;MaterialKey, Material&gt; function =</span>
+<span class="fc bfc" id="L1182" title="All 2 branches covered.">                key -&gt; materialOf(key.color() == COLOR_BY_BLOCK ? inherited : key.color());</span>
+<span class="fc bfc" id="L1183" title="All 2 branches covered.">        for (final var mesh : block.meshes) {</span>
+<span class="fc" id="L1184">            count(expansions);</span>
+<span class="fc" id="L1185">            instanced.put(mesh, Boolean.TRUE);</span>
+<span class="fc" id="L1186">            scene.add(mesh, matrix, null, function);</span>
+<span class="fc" id="L1187">        }</span>
+<span class="fc bfc" id="L1188" title="All 2 branches covered.">        for (final var insert : block.inserts) {</span>
+<span class="fc" id="L1189">            expandInsert(scene, insert, matrix, inherited, depth, active, expansions);</span>
+<span class="fc" id="L1190">        }</span>
+<span class="fc" id="L1191">    }</span>
+
+    /**
+     * Expands an insert: the block that it refers to once for each cell of its array.
+     *
+     * @param scene      scene.
+     * @param insert     insert.
+     * @param parent     transform of the container of the insert, or {@code null}.
+     * @param inherited  colour that the entities that take the one of their block have in the container.
+     * @param depth      depth of the container.
+     * @param active     names (in upper case) of the blocks that contain the insert.
+     * @param expansions counter of instances and inserts.
+     * @throws GeometryDataException if a limit is exceeded or there is a cycle.
+     */
+    private void expandInsert(final StagedScene scene, final Insert insert, final double[] parent,
+                              final int inherited, final int depth, final Set&lt;String&gt; active,
+                              final long[] expansions) throws GeometryDataException {
+<span class="fc bfc" id="L1208" title="All 2 branches covered.">        if (depth &gt;= MAX_DEPTH) {</span>
+<span class="fc" id="L1209">            throw new GeometryDataException(&quot;DXF inserts are nested more than &quot; + MAX_DEPTH + &quot; levels&quot;);</span>
+        }
+<span class="fc" id="L1211">        final var name = upper(insert.block());</span>
+<span class="fc" id="L1212">        final var target = blocks.get(name);</span>
+<span class="fc bfc" id="L1213" title="All 2 branches covered.">        if (target == null) {</span>
+<span class="fc" id="L1214">            return;</span>
+        }
+<span class="fc bfc" id="L1216" title="All 2 branches covered.">        if (!active.add(name)) {</span>
+<span class="fc" id="L1217">            throw new GeometryDataException(&quot;DXF insert of the block &quot; + insert.block() + &quot; contains itself&quot;);</span>
+        }
+        try {
+<span class="fc bfc" id="L1220" title="All 2 branches covered.">            final var color = insert.color() == COLOR_BY_BLOCK ? inherited : insert.color();</span>
+<span class="fc bfc" id="L1221" title="All 2 branches covered.">            for (var row = 0; row &lt; insert.rows(); row++) {</span>
+<span class="fc bfc" id="L1222" title="All 2 branches covered.">                for (var column = 0; column &lt; insert.columns(); column++) {</span>
+<span class="fc" id="L1223">                    count(expansions);</span>
+<span class="fc" id="L1224">                    final var local = insertMatrix(insert.values(), column, row, target.base);</span>
+<span class="fc bfc" id="L1225" title="All 2 branches covered.">                    final var matrix = parent == null ? local : GLTFScene.multiply(parent, local);</span>
+<span class="fc" id="L1226">                    expand(scene, target, matrix, color, depth + 1, active, expansions);</span>
+                }
+            }
+        } finally {
+<span class="fc" id="L1230">            active.remove(name);</span>
+        }
+<span class="fc" id="L1232">    }</span>
+
+    /**
+     * Counts an instance or an insert.
+     *
+     * @param expansions counter.
+     * @throws GeometryDataException if the limit is exceeded.
+     */
+    private static void count(final long[] expansions) throws GeometryDataException {
+<span class="fc bfc" id="L1241" title="All 2 branches covered.">        if (++expansions[0] &gt; MAX_INSTANCES) {</span>
+<span class="fc" id="L1242">            throw new GeometryDataException(&quot;DXF file has more than &quot; + MAX_INSTANCES + &quot; instances&quot;);</span>
+        }
+<span class="fc" id="L1244">    }</span>
+
+    /**
+     * Gets the material of a colour.
+     *
+     * @param color colour as 0xRRGGBB, or a negative value for none.
+     * @return material, or {@code null} if there is no colour.
+     */
+    private Material materialOf(final int color) {
+<span class="fc bfc" id="L1253" title="All 2 branches covered.">        if (color &lt; 0) {</span>
+<span class="fc" id="L1254">            return null;</span>
+        }
+<span class="fc" id="L1256">        return materials.computeIfAbsent(color, c -&gt; {</span>
+<span class="fc" id="L1257">            final var result = new Material();</span>
+<span class="fc" id="L1258">            result.setDiffuseColor((short) ((c &gt;&gt; Short.SIZE) &amp; BYTE_MASK), (short) ((c &gt;&gt; Byte.SIZE) &amp; BYTE_MASK),</span>
+<span class="fc" id="L1259">                    (short) (c &amp; BYTE_MASK));</span>
+<span class="fc" id="L1260">            return result;</span>
+        });
+    }
+
+    /**
+     * Deletes the files of the meshes that no instance uses.
+     */
+    private void closeUnused() {
+<span class="fc bfc" id="L1268" title="All 2 branches covered.">        for (final var block : containers) {</span>
+<span class="fc bfc" id="L1269" title="All 2 branches covered.">            for (final var mesh : block.meshes) {</span>
+<span class="fc bfc" id="L1270" title="All 2 branches covered.">                if (!instanced.containsKey(mesh)) {</span>
+<span class="fc" id="L1271">                    mesh.close();</span>
+                }
+<span class="fc" id="L1273">            }</span>
+<span class="fc" id="L1274">        }</span>
+<span class="fc" id="L1275">    }</span>
+
+    /**
+     * Deletes the files of all the meshes.
+     */
+    private void closeAll() {
+<span class="fc bfc" id="L1281" title="All 2 branches covered.">        for (final var block : containers) {</span>
+<span class="fc bfc" id="L1282" title="All 2 branches covered.">            for (final var mesh : block.meshes) {</span>
+<span class="fc" id="L1283">                mesh.close();</span>
+<span class="fc" id="L1284">            }</span>
+<span class="fc" id="L1285">        }</span>
+<span class="fc" id="L1286">    }</span>
+
+    /**
+     * Deletes the files of the meshes that are being filled.
+     */
+    private void closeOpen() {
+<span class="fc bfc" id="L1292" title="All 2 branches covered.">        for (final var result : openMeshes.values()) {</span>
+<span class="fc" id="L1293">            result.close();</span>
+<span class="fc" id="L1294">        }</span>
+<span class="fc" id="L1295">        forgetOpen();</span>
+<span class="fc" id="L1296">    }</span>
+
+    /**
+     * Converts a name to upper case, as names of layers and blocks are case insensitive.
+     *
+     * @param name name.
+     * @return upper case name.
+     */
+    private static String upper(final String name) {
+<span class="fc" id="L1305">        return name.toUpperCase(Locale.ROOT);</span>
+    }
+
+    /**
+     * Builds the transform of a cell of an insert: the scale, the rotation about the extrusion axis, the translation
+     * to the point (in the coordinates of the object, with the offset of the cell rotated) and the change of
+     * coordinates of the arbitrary axis algorithm, after moving the base point of the block to the origin.
+     *
+     * @param values values of the insert.
+     * @param column column of the cell.
+     * @param row    row of the cell.
+     * @param base   base point of the block.
+     * @return matrix in column-major order.
+     */
+    private static double[] insertMatrix(final double[] values, final int column, final int row,
+                                         final double[] base) {
+<span class="fc" id="L1321">        final var normal = normalOf(values[V_EX], values[V_EY], values[V_EZ]);</span>
+<span class="fc" id="L1322">        final var ax = axisX(normal);</span>
+<span class="fc" id="L1323">        final var ay = cross(normal, ax);</span>
+<span class="fc" id="L1324">        final var angle = Math.toRadians(values[V_ROTATION] % (2 * HALF_TURN));</span>
+<span class="fc" id="L1325">        final var cos = Math.cos(angle);</span>
+<span class="fc" id="L1326">        final var sin = Math.sin(angle);</span>
+<span class="fc" id="L1327">        final var cx = column * values[V_COLUMN_SPACING];</span>
+<span class="fc" id="L1328">        final var cy = row * values[V_ROW_SPACING];</span>
+<span class="fc" id="L1329">        final var qx = values[V_X] + cx * cos - cy * sin;</span>
+<span class="fc" id="L1330">        final var qy = values[V_Y] + cx * sin + cy * cos;</span>
+<span class="fc" id="L1331">        final var qz = values[V_Z];</span>
+<span class="fc" id="L1332">        final var result = new double[MATRIX_SIZE];</span>
+<span class="fc" id="L1333">        final var scaleX = values[V_SX];</span>
+<span class="fc" id="L1334">        final var scaleY = values[V_SY];</span>
+<span class="fc" id="L1335">        final var scaleZ = values[V_SZ];</span>
+<span class="fc bfc" id="L1336" title="All 2 branches covered.">        for (var i = 0; i &lt; TRIANGLE; i++) {</span>
+<span class="fc" id="L1337">            final var c0 = ax[i] * scaleX * cos + ay[i] * scaleX * sin;</span>
+<span class="fc" id="L1338">            final var c1 = -ax[i] * scaleY * sin + ay[i] * scaleY * cos;</span>
+<span class="fc" id="L1339">            final var c2 = normal[i] * scaleZ;</span>
+<span class="fc" id="L1340">            result[i] = c0;</span>
+<span class="fc" id="L1341">            result[QUAD + i] = c1;</span>
+<span class="fc" id="L1342">            result[2 * QUAD + i] = c2;</span>
+<span class="fc" id="L1343">            result[QUAD * TRIANGLE + i] = ax[i] * qx + ay[i] * qy + normal[i] * qz</span>
+                    - (c0 * base[0] + c1 * base[1] + c2 * base[2]);
+        }
+<span class="fc" id="L1346">        result[MATRIX_SIZE - 1] = 1.0;</span>
+<span class="fc" id="L1347">        return result;</span>
+    }
+
+    /**
+     * Normalizes an extrusion direction.
+     *
+     * @param x x component.
+     * @param y y component.
+     * @param z z component.
+     * @return unit vector, or the z axis if the vector is null.
+     */
+    private static double[] normalOf(final double x, final double y, final double z) {
+<span class="fc" id="L1359">        final var norm = Math.sqrt(x * x + y * y + z * z);</span>
+<span class="fc bfc" id="L1360" title="All 2 branches covered.">        if (norm &lt; Double.MIN_NORMAL) {</span>
+<span class="fc" id="L1361">            return new double[]{0.0, 0.0, 1.0};</span>
+        }
+<span class="fc" id="L1363">        return new double[]{x / norm, y / norm, z / norm};</span>
+    }
+
+    /**
+     * Gets the x axis of the coordinates of an object with the arbitrary axis algorithm.
+     *
+     * @param normal unit extrusion direction.
+     * @return unit vector.
+     */
+    private static double[] axisX(final double[] normal) {
+<span class="pc bpc" id="L1373" title="1 of 4 branches missed.">        final var small = Math.abs(normal[0]) &lt; AXIS_THRESHOLD &amp;&amp; Math.abs(normal[1]) &lt; AXIS_THRESHOLD;</span>
+<span class="fc bfc" id="L1374" title="All 2 branches covered.">        final var axis = small</span>
+<span class="fc" id="L1375">                ? new double[]{normal[2], 0.0, -normal[0]}</span>
+<span class="fc" id="L1376">                : new double[]{-normal[1], normal[0], 0.0};</span>
+<span class="fc" id="L1377">        final var norm = Math.sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);</span>
+<span class="fc" id="L1378">        return new double[]{axis[0] / norm, axis[1] / norm, axis[2] / norm};</span>
+    }
+
+    /**
+     * Cross product.
+     *
+     * @param a first vector.
+     * @param b second vector.
+     * @return {@code a x b}.
+     */
+    private static double[] cross(final double[] a, final double[] b) {
+<span class="fc" id="L1389">        return new double[]{</span>
+                a[1] * b[2] - a[2] * b[1],
+                a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0]
+        };
+    }
+
+    /**
+     * Key of a group of primitives: their layer and colour.
+     *
+     * @param layer name of the layer.
+     * @param color colour as 0xRRGGBB, {@link #COLOR_BY_BLOCK} or {@link #NO_COLOR}.
+     */
+<span class="fc" id="L1402">    record MaterialKey(String layer, int color) {</span>
+    }
+
+    /**
+     * Sections of a file.
+     */
+<span class="fc" id="L1408">    private enum Section {</span>
+        /**
+         * Outside any section.
+         */
+<span class="fc" id="L1412">        NONE,</span>
+        /**
+         * Tables, which have the layers.
+         */
+<span class="fc" id="L1416">        TABLES,</span>
+        /**
+         * Blocks.
+         */
+<span class="fc" id="L1420">        BLOCKS,</span>
+        /**
+         * Entities.
+         */
+<span class="fc" id="L1424">        ENTITIES,</span>
+        /**
+         * Any other section, which is skipped.
+         */
+<span class="fc" id="L1428">        OTHER</span>
+    }
+
+    /**
+     * Kinds of entities that are read.
+     */
+<span class="fc" id="L1434">    private enum Kind {</span>
+        /**
+         * Entity that is skipped.
+         */
+<span class="fc" id="L1438">        NONE,</span>
+        /**
+         * Start of a section.
+         */
+<span class="fc" id="L1442">        SECTION,</span>
+        /**
+         * Entry of the table of layers.
+         */
+<span class="fc" id="L1446">        LAYER,</span>
+        /**
+         * Start of a block.
+         */
+<span class="fc" id="L1450">        BLOCK,</span>
+        /**
+         * {@code 3DFACE}.
+         */
+<span class="fc" id="L1454">        FACE,</span>
+        /**
+         * {@code POLYLINE}.
+         */
+<span class="fc" id="L1458">        POLYLINE,</span>
+        /**
+         * {@code VERTEX}.
+         */
+<span class="fc" id="L1462">        VERTEX,</span>
+        /**
+         * {@code MESH}.
+         */
+<span class="fc" id="L1466">        MESH,</span>
+        /**
+         * {@code INSERT}.
+         */
+<span class="fc" id="L1470">        INSERT</span>
+    }
+
+    /**
+     * Colour of a layer.
+     *
+     * @param colorIndex colour index (negative if the layer is off).
+     * @param trueColor  true colour, or -1.
+     */
+<span class="fc" id="L1479">    private record LayerInfo(int colorIndex, int trueColor) {</span>
+    }
+
+    /**
+     * Insert of a block.
+     *
+     * @param block   name of the block.
+     * @param color   colour of the insert, as {@link #colorOf()}.
+     * @param columns number of columns of the array.
+     * @param rows    number of rows of the array.
+     * @param values  point, scale, rotation, spacing and extrusion.
+     */
+<span class="fc" id="L1491">    private record Insert(String block, int color, int columns, int rows, double[] values) {</span>
+    }
+
+    /**
+     * Container of meshes and inserts: the entities or a block.
+     */
+    private static final class Block {
+
+        /**
+         * Base point of the block.
+         */
+        private final double[] base;
+
+        /**
+         * Meshes, one for each layer.
+         */
+<span class="fc" id="L1507">        private final List&lt;StagedMesh&lt;MaterialKey&gt;&gt; meshes = new ArrayList&lt;&gt;();</span>
+
+        /**
+         * Inserts.
+         */
+<span class="fc" id="L1512">        private final List&lt;Insert&gt; inserts = new ArrayList&lt;&gt;();</span>
+
+        /**
+         * Constructor.
+         *
+         * @param base base point.
+         */
+<span class="fc" id="L1519">        private Block(final double[] base) {</span>
+<span class="fc" id="L1520">            this.base = base;</span>
+<span class="fc" id="L1521">        }</span>
+    }
+
+    /**
+     * Mesh that is being filled with the entities of a layer.
+     */
+    private final class LayerMesh implements AutoCloseable {
+
+        /**
+         * Stager of the mesh.
+         */
+<span class="fc" id="L1532">        private final MeshStager&lt;MaterialKey&gt; stager = new MeshStager&lt;&gt;(MAX_BUFFERED_INTS);</span>
+
+        /**
+         * Identifier of the mesh in the table of equal corners.
+         */
+        private final int id;
+
+        /**
+         * Memory of the buffers of the stager that has been accounted for, in bytes.
+         */
+        private int buffered;
+
+        /**
+         * Number of positions.
+         */
+        private int count;
+
+        /**
+         * Number of primitives.
+         */
+        private long primitives;
+
+        /**
+         * Constructor.
+         *
+         * @param name name of the layer.
+         * @param id   identifier of the mesh.
+         * @throws IOException if a temporary file cannot be created.
+         */
+<span class="fc" id="L1561">        private LayerMesh(final String name, final int id) throws IOException {</span>
+<span class="fc" id="L1562">            this.id = id;</span>
+            try {
+<span class="fc" id="L1564">                stager.beginMesh(name, 1);</span>
+<span class="nc" id="L1565">            } catch (final IOException | RuntimeException e) {</span>
+<span class="nc" id="L1566">                stager.close();</span>
+<span class="nc" id="L1567">                throw e;</span>
+<span class="fc" id="L1568">            }</span>
+<span class="fc" id="L1569">        }</span>
+
+        /**
+         * Deletes the files of the mesh.
+         */
+        @Override
+        public void close() {
+<span class="fc" id="L1576">            stager.close();</span>
+<span class="fc" id="L1577">        }</span>
+
+        /**
+         * Adds a position.
+         *
+         * @param x x coordinate.
+         * @param y y coordinate.
+         * @param z z coordinate.
+         * @return index of the position.
+         * @throws IOException if an I/O error occurs.
+         */
+        private int addPosition(final float x, final float y, final float z) throws IOException {
+<span class="fc" id="L1589">            stager.addPosition(x, y, z);</span>
+<span class="fc" id="L1590">            account(this);</span>
+<span class="fc" id="L1591">            return count++;</span>
+        }
+
+        /**
+         * Adds a position, or reuses a recent equal one.
+         *
+         * @param x x coordinate.
+         * @param y y coordinate.
+         * @param z z coordinate.
+         * @return index of the position.
+         * @throws IOException if an I/O error occurs.
+         */
+        private int sharedPosition(final float x, final float y, final float z) throws IOException {
+<span class="fc" id="L1604">            final var found = cache.find(id, x, y, z);</span>
+<span class="fc bfc" id="L1605" title="All 2 branches covered.">            if (found &gt;= 0) {</span>
+<span class="fc" id="L1606">                return found;</span>
+            }
+<span class="fc" id="L1608">            final var index = addPosition(x, y, z);</span>
+<span class="fc" id="L1609">            cache.store(id, x, y, z, index);</span>
+<span class="fc" id="L1610">            return index;</span>
+        }
+
+        /**
+         * Stages a polygon.
+         *
+         * @param key   key.
+         * @param array corners.
+         * @param n     number of corners.
+         * @throws IOException if an I/O error occurs.
+         */
+        private void addPolygon(final MaterialKey key, final int[] array, final int n) throws IOException {
+<span class="fc" id="L1622">            stager.addPolygon(key, array, n);</span>
+<span class="fc" id="L1623">            primitives++;</span>
+<span class="fc" id="L1624">            account(this);</span>
+<span class="fc" id="L1625">        }</span>
+
+        /**
+         * Stages a line.
+         *
+         * @param key   key.
+         * @param array corners.
+         * @throws IOException if an I/O error occurs.
+         */
+        private void addLine(final MaterialKey key, final int[] array) throws IOException {
+<span class="fc" id="L1635">            stager.addLine(key, array);</span>
+<span class="fc" id="L1636">            primitives++;</span>
+<span class="fc" id="L1637">            account(this);</span>
+<span class="fc" id="L1638">        }</span>
+
+        /**
+         * Stages a point.
+         *
+         * @param key   key.
+         * @param array corners.
+         * @throws IOException if an I/O error occurs.
+         */
+        private void addPoint(final MaterialKey key, final int[] array) throws IOException {
+<span class="fc" id="L1648">            stager.addPoint(key, array);</span>
+<span class="fc" id="L1649">            primitives++;</span>
+<span class="fc" id="L1650">            account(this);</span>
+<span class="fc" id="L1651">        }</span>
+
+        /**
+         * Finishes the mesh and adds it to a container; a mesh without primitives is discarded.
+         *
+         * @param block container.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if an index is out of range.
+         */
+        private void finish(final Block block) throws IOException, GeometryDataException {
+<span class="pc bpc" id="L1661" title="1 of 2 branches missed.">            if (primitives == 0) {</span>
+<span class="nc" id="L1662">                stager.close();</span>
+            } else {
+<span class="fc" id="L1664">                block.meshes.add(stager.endMesh());</span>
+            }
+<span class="fc" id="L1666">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

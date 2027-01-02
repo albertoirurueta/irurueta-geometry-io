@@ -1,0 +1,339 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>USDAInfluences.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.usd</a> &gt; <span class="el_source">USDAInfluences.java</span></div><h1>USDAInfluences.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.usd;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.SceneSkin;
+import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import com.irurueta.geometry.io.internal.core.InfluenceSelector;
+import com.irurueta.geometry.io.internal.core.StagedDeformation;
+import java.io.IOException;
+
+/**
+ * Stages the joint influences of the points of a skinned mesh, from its {@code skel:jointIndices} and
+ * {@code skel:jointWeights} primvars.
+ * &lt;p&gt;
+ * For each point, {@code influencesPerVertex} pairs of joint and weight are written, as {@link InfluenceSelector}
+ * chooses them. A point without a positive weight follows one additional joint, placed after those of the skeleton,
+ * with weight 1. The primvars are read and the pairs written by blocks, so memory does not depend on the number of
+ * points.
+ */
+final class USDAInfluences {
+
+    /**
+     * Largest number of values that the primvars can have for each point.
+     */
+    static final int MAX_ELEMENT_SIZE = 65_536;
+
+    /**
+     * Largest number of points of a block.
+     */
+    private static final int BLOCK_POINTS = 4096;
+
+    /**
+     * Start of the messages that give a count.
+     */
+    private static final String THERE_ARE = &quot;There are &quot;;
+
+    /**
+     * Constructor.
+     * Prevents instantiation.
+     */
+    private USDAInfluences() {
+    }
+
+    /**
+     * Stages the influences of the points of a mesh.
+     * &lt;p&gt;
+     * The file access of the source staging is opened and closed by this method. No temporary file remains if it fails.
+     *
+     * @param path                path of the prim of the mesh, for the messages of the errors.
+     * @param source              staging that holds the primvars, whose writing has ended.
+     * @param primvars            primvars of the influences.
+     * @param points              number of points of the mesh.
+     * @param joints              number of joints of the skeleton. The additional joint has this number.
+     * @param jointMap            position in the skeleton of each joint of the {@code skel:joints} of the mesh, each one
+     *                            lower than {@code joints}, or null if the indices of the primvars are positions in the
+     *                            skeleton. It is not modified.
+     * @param influencesPerVertex number of influences to be kept for each point, at least 1.
+     * @return the influences, which the caller must close.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the primvars are indexed, their interpolations differ or are neither
+     *                               {@code vertex} nor {@code constant}, their lengths do not match the element size and
+     *                               the points, a joint with a weight that is not 0 is out of range, or there are too
+     *                               many joints.
+     */
+    static Result stage(final String path, final ChunkStaging source, final Primvars primvars, final long points,
+                        final int joints, final int[] jointMap, final int influencesPerVertex)
+            throws IOException, GeometryDataException {
+        try {
+<span class="fc" id="L83">            check(primvars, points, joints);</span>
+<span class="fc" id="L84">            final var constant = primvars.indices().constant();</span>
+<span class="fc" id="L85">            final var blockPoints = Math.max(1, Math.min(BLOCK_POINTS,</span>
+<span class="fc" id="L86">                    MAX_ELEMENT_SIZE / Math.max(primvars.elementSize(), influencesPerVertex)));</span>
+<span class="fc" id="L87">            final var jointStaging = new ChunkStaging();</span>
+<span class="fc" id="L88">            final var weightStaging = new ChunkStaging();</span>
+<span class="fc" id="L89">            var success = false;</span>
+            try {
+<span class="fc" id="L91">                jointStaging.begin();</span>
+<span class="fc" id="L92">                weightStaging.begin();</span>
+<span class="fc" id="L93">                source.openFileAccess();</span>
+<span class="fc" id="L94">                final var block = new Block(source, primvars, joints, jointMap,</span>
+                        new InfluenceSelector.Target(new short[blockPoints * influencesPerVertex],
+                                new float[blockPoints * influencesPerVertex], influencesPerVertex));
+<span class="fc bfc" id="L97" title="All 4 branches covered.">                if (constant &amp;&amp; points &gt; 0) {</span>
+<span class="fc" id="L98">                    block.select(0L, 1);</span>
+                }
+<span class="fc" id="L100">                var done = 0L;</span>
+<span class="fc bfc" id="L101" title="All 2 branches covered.">                while (done &lt; points) {</span>
+<span class="fc" id="L102">                    final var n = (int) Math.min(blockPoints, points - done);</span>
+<span class="fc bfc" id="L103" title="All 2 branches covered.">                    if (!constant) {</span>
+<span class="fc" id="L104">                        block.select(done, n);</span>
+                    }
+<span class="fc bfc" id="L106" title="All 2 branches covered.">                    for (var point = 0; point &lt; n; point++) {</span>
+<span class="fc bfc" id="L107" title="All 2 branches covered.">                        block.write(constant ? 0 : point, jointStaging, weightStaging);</span>
+                    }
+<span class="fc" id="L109">                    done += n;</span>
+<span class="fc" id="L110">                }</span>
+<span class="fc" id="L111">                jointStaging.end();</span>
+<span class="fc" id="L112">                weightStaging.end();</span>
+<span class="fc" id="L113">                success = true;</span>
+<span class="fc" id="L114">                return new Result(new StagedDeformation.Influences(jointStaging, weightStaging, influencesPerVertex),</span>
+                        block.usesAdditionalJoint);
+            } finally {
+<span class="fc" id="L117">                source.closeFileAccess();</span>
+<span class="fc bfc" id="L118" title="All 2 branches covered.">                if (!success) {</span>
+<span class="fc" id="L119">                    jointStaging.close();</span>
+<span class="fc" id="L120">                    weightStaging.close();</span>
+                }
+            }
+<span class="fc" id="L123">        } catch (final GeometryDataException e) {</span>
+<span class="fc" id="L124">            throw new GeometryDataException(&quot;Prim &quot; + path + &quot;: &quot; + e.getMessage(), e);</span>
+        }
+    }
+
+    /**
+     * Checks what can be checked of the primvars before they are read.
+     *
+     * @param primvars primvars.
+     * @param points   number of points.
+     * @param joints   number of joints of the skeleton.
+     * @throws GeometryDataException if they cannot be used.
+     */
+    private static void check(final Primvars primvars, final long points, final int joints)
+            throws GeometryDataException {
+<span class="fc" id="L138">        final var indices = primvars.indices();</span>
+<span class="fc" id="L139">        final var weights = primvars.weights();</span>
+<span class="fc bfc" id="L140" title="All 2 branches covered.">        if (joints &gt; SceneSkin.MAX_JOINTS) {</span>
+<span class="fc" id="L141">            throw tooManyJoints();</span>
+        }
+<span class="fc bfc" id="L143" title="All 4 branches covered.">        if (indices.indices() != null || weights.indices() != null) {</span>
+<span class="fc" id="L144">            throw new GeometryDataException(&quot;Indexed joint influences are not supported&quot;);</span>
+        }
+<span class="fc" id="L146">        final var interpolation = indices.interpolation();</span>
+<span class="fc bfc" id="L147" title="All 2 branches covered.">        if (interpolation != weights.interpolation()) {</span>
+<span class="fc" id="L148">            throw new GeometryDataException(&quot;Joint indices and weights have different interpolations&quot;);</span>
+        }
+<span class="fc bfc" id="L150" title="All 4 branches covered.">        if (interpolation != USDAModel.Interpolation.VERTEX &amp;&amp; interpolation != USDAModel.Interpolation.CONSTANT) {</span>
+<span class="fc" id="L151">            throw new GeometryDataException(&quot;Joint influences need vertex or constant interpolation&quot;);</span>
+        }
+<span class="fc" id="L153">        final var elementSize = primvars.elementSize();</span>
+<span class="fc bfc" id="L154" title="All 4 branches covered.">        if (elementSize &lt; 1 || elementSize &gt; MAX_ELEMENT_SIZE) {</span>
+<span class="fc" id="L155">            throw new GeometryDataException(&quot;Wrong element size of the joint influences: &quot; + elementSize);</span>
+        }
+<span class="fc bfc" id="L157" title="All 2 branches covered.">        if (indices.count() != weights.count()) {</span>
+<span class="fc" id="L158">            throw new GeometryDataException(THERE_ARE + indices.count() + &quot; joint indices and &quot; + weights.count()</span>
+                    + &quot; joint weights&quot;);
+        }
+<span class="fc bfc" id="L161" title="All 2 branches covered.">        final var expected = indices.constant() ? 1L : points;</span>
+<span class="fc bfc" id="L162" title="All 4 branches covered.">        if (indices.count() % elementSize != 0 || indices.count() / elementSize != expected) {</span>
+<span class="fc" id="L163">            throw new GeometryDataException(THERE_ARE + indices.count() + &quot; joint influences instead of &quot;</span>
+                    + elementSize + &quot; for each of &quot; + expected + &quot; elements&quot;);
+        }
+<span class="fc" id="L166">    }</span>
+
+    /**
+     * Creates the error of a skin with too many joints.
+     *
+     * @return the error.
+     */
+    private static GeometryDataException tooManyJoints() {
+<span class="fc" id="L174">        return new GeometryDataException(&quot;A skin cannot have more than &quot; + SceneSkin.MAX_JOINTS + &quot; joints&quot;);</span>
+    }
+
+    /**
+     * Primvars with the influences of a mesh, as they are staged: integers for the indices and floats for the weights.
+     *
+     * @param indices     {@code primvars:skel:jointIndices}.
+     * @param weights     {@code primvars:skel:jointWeights}.
+     * @param elementSize number of influences of each element of both primvars.
+     */
+<span class="fc" id="L184">    record Primvars(USDAModel.StagedArray indices, USDAModel.StagedArray weights, int elementSize) {</span>
+    }
+
+    /**
+     * Staged influences of a mesh. Closing it deletes their temporary files.
+     *
+     * @param influences          influences of each point, as {@link StagedDeformation} takes them.
+     * @param usesAdditionalJoint true if a point follows the joint placed after those of the skeleton.
+     */
+<span class="fc" id="L193">    record Result(StagedDeformation.Influences influences, boolean usesAdditionalJoint) implements AutoCloseable {</span>
+
+        @Override
+        public void close() {
+<span class="fc" id="L197">            influences.joints().close();</span>
+<span class="fc" id="L198">            influences.weights().close();</span>
+<span class="fc" id="L199">        }</span>
+    }
+
+    /**
+     * Selects the influences of blocks of points.
+     */
+    private static final class Block {
+
+        /**
+         * Staging that holds the primvars.
+         */
+        private final ChunkStaging source;
+
+        /**
+         * Primvars.
+         */
+        private final Primvars primvars;
+
+        /**
+         * Number of joints of the skeleton.
+         */
+        private final int joints;
+
+        /**
+         * Position in the skeleton of the joints of the mesh, or null.
+         */
+        private final int[] jointMap;
+
+        /**
+         * Influences kept for the points of the block.
+         */
+        private final InfluenceSelector.Target target;
+
+        /**
+         * True if a point that has been selected follows the additional joint.
+         */
+        private boolean usesAdditionalJoint;
+
+        /**
+         * Constructor.
+         *
+         * @param source   staging that holds the primvars, with its file access open.
+         * @param primvars primvars.
+         * @param joints   number of joints of the skeleton.
+         * @param jointMap position in the skeleton of the joints of the mesh, or null.
+         * @param target   where the influences of a block are kept.
+         */
+        private Block(final ChunkStaging source, final Primvars primvars, final int joints, final int[] jointMap,
+<span class="fc" id="L247">                      final InfluenceSelector.Target target) {</span>
+<span class="fc" id="L248">            this.source = source;</span>
+<span class="fc" id="L249">            this.primvars = primvars;</span>
+<span class="fc" id="L250">            this.joints = joints;</span>
+<span class="fc" id="L251">            this.jointMap = jointMap;</span>
+<span class="fc" id="L252">            this.target = target;</span>
+<span class="fc" id="L253">        }</span>
+
+        /**
+         * Reads the influences of consecutive points and selects the ones that are kept.
+         *
+         * @param first number of the first point.
+         * @param count number of points.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the values cannot be read or a joint is wrong.
+         */
+        private void select(final long first, final int count) throws IOException, GeometryDataException {
+<span class="fc" id="L264">            final var elementSize = primvars.elementSize();</span>
+<span class="fc" id="L265">            final var length = count * elementSize;</span>
+<span class="fc" id="L266">            final var start = first * elementSize;</span>
+<span class="fc" id="L267">            final var indices = source.readInts(primvars.indices().offset() + start * Integer.BYTES, Integer.BYTES,</span>
+                    length);
+<span class="fc" id="L269">            final var weights = source.readFloats(primvars.weights().offset() + start * Float.BYTES, length);</span>
+<span class="fc bfc" id="L270" title="All 2 branches covered.">            final var range = jointMap != null ? jointMap.length : joints;</span>
+<span class="fc bfc" id="L271" title="All 2 branches covered.">            for (var i = 0; i &lt; length; i++) {</span>
+<span class="fc" id="L272">                final var index = indices[i];</span>
+<span class="fc bfc" id="L273" title="All 4 branches covered.">                if (index &gt;= 0 &amp;&amp; index &lt; range) {</span>
+<span class="fc bfc" id="L274" title="All 2 branches covered.">                    indices[i] = jointMap != null ? jointMap[index] : index;</span>
+<span class="fc bfc" id="L275" title="All 2 branches covered.">                } else if (weights[i] != 0.0f) {</span>
+<span class="fc" id="L276">                    throw new GeometryDataException(&quot;Joint index out of range: &quot; + index);</span>
+                } else {
+<span class="fc" id="L278">                    indices[i] = 0;</span>
+                }
+            }
+<span class="fc bfc" id="L281" title="All 2 branches covered.">            for (var point = 0; point &lt; count; point++) {</span>
+<span class="fc" id="L282">                final var offset = point * elementSize;</span>
+<span class="fc" id="L283">                InfluenceSelector.select(indices, weights, offset, elementSize, target, point);</span>
+<span class="fc bfc" id="L284" title="All 2 branches covered.">                if (!isWeighted(weights, offset, elementSize)) {</span>
+<span class="fc" id="L285">                    follow(point);</span>
+                }
+            }
+<span class="fc" id="L288">        }</span>
+
+        /**
+         * Gives the additional joint to a point of the block, which already has weight 1 in its first place.
+         *
+         * @param point point of the block.
+         * @throws GeometryDataException if the additional joint is one joint too many.
+         */
+        private void follow(final int point) throws GeometryDataException {
+<span class="fc bfc" id="L297" title="All 2 branches covered.">            if (joints &gt;= SceneSkin.MAX_JOINTS) {</span>
+<span class="fc" id="L298">                throw tooManyJoints();</span>
+            }
+<span class="fc" id="L300">            target.joints()[point * target.influences()] = (short) joints;</span>
+<span class="fc" id="L301">            usesAdditionalJoint = true;</span>
+<span class="fc" id="L302">        }</span>
+
+        /**
+         * Writes the influences of a point of the block.
+         *
+         * @param point         point of the block.
+         * @param jointStaging  receives the joints.
+         * @param weightStaging receives the weights.
+         * @throws IOException if an I/O error occurs.
+         */
+        private void write(final int point, final ChunkStaging jointStaging, final ChunkStaging weightStaging)
+                throws IOException {
+<span class="fc" id="L314">            final var start = point * target.influences();</span>
+<span class="fc bfc" id="L315" title="All 2 branches covered.">            for (var i = start; i &lt; start + target.influences(); i++) {</span>
+<span class="fc" id="L316">                jointStaging.putShort(target.joints()[i]);</span>
+<span class="fc" id="L317">                weightStaging.putFloat(target.weights()[i]);</span>
+            }
+<span class="fc" id="L319">        }</span>
+
+        /**
+         * Tells whether some influence of a point has a positive weight.
+         *
+         * @param weights weights of the block.
+         * @param first   position of the first weight of the point.
+         * @param count   number of weights of the point.
+         * @return true if the point has a positive and finite weight.
+         */
+        private static boolean isWeighted(final float[] weights, final int first, final int count) {
+<span class="fc bfc" id="L330" title="All 2 branches covered.">            for (var i = first; i &lt; first + count; i++) {</span>
+<span class="pc bpc" id="L331" title="1 of 4 branches missed.">                if (weights[i] &gt; 0.0f &amp;&amp; Float.isFinite(weights[i])) {</span>
+<span class="fc" id="L332">                    return true;</span>
+                }
+            }
+<span class="fc" id="L335">            return false;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

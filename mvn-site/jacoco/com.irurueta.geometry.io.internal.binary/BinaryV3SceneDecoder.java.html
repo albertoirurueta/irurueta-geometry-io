@@ -1,0 +1,622 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>BinaryV3SceneDecoder.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.binary</a> &gt; <span class="el_source">BinaryV3SceneDecoder.java</span></div><h1>BinaryV3SceneDecoder.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.binary;
+
+import com.irurueta.geometry.io.AbstractFileAccess;
+import com.irurueta.geometry.io.Animation;
+import com.irurueta.geometry.io.AnimationChannel;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.NodeTransform;
+import com.irurueta.geometry.io.Scene;
+import com.irurueta.geometry.io.SceneCamera;
+import com.irurueta.geometry.io.SceneSkin;
+import com.irurueta.geometry.io.TransformOperation;
+import com.irurueta.geometry.io.internal.core.ChunkArrays;
+import com.irurueta.geometry.io.internal.core.SceneParts;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.DoubleBuffer;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+
+/**
+ * Reads the sections of a scene and of its animations, written by {@link BinaryV3SceneWriter}, and builds the scene.
+ * &lt;p&gt;
+ * Every count of the file is checked against the bytes that are left in its section before memory is allocated, and
+ * any violation, including those of the scene model, is reported as a {@link GeometryDataException}. The scene and its
+ * keyframes are kept in the heap. A section can have more bytes after its content, which are ignored.
+ * &lt;p&gt;
+ * {@link #readScene(long, long, Material[])} must be called once, then {@link #readAnimation(long, long)} for each
+ * animation, in order, and finally {@link #build()}.
+ */
+final class BinaryV3SceneDecoder {
+
+    /**
+     * Mask to convert a signed {@code int} into the {@code long} that holds the unsigned value.
+     */
+    private static final long UNSIGNED_INT_MASK = 0xffffffffL;
+
+    /**
+     * Minimum size in bytes of a camera.
+     */
+    private static final int MIN_CAMERA_SIZE = 48;
+
+    /**
+     * Minimum size in bytes of a node.
+     */
+    private static final int MIN_NODE_SIZE = 32;
+
+    /**
+     * Minimum size in bytes of a skin.
+     */
+    private static final int MIN_SKIN_SIZE = 16;
+
+    /**
+     * Minimum size in bytes of a transform operation.
+     */
+    private static final int MIN_OPERATION_SIZE = 16;
+
+    /**
+     * Minimum size in bytes of a channel.
+     */
+    private static final int MIN_CHANNEL_SIZE = 32;
+
+    /**
+     * Number of values of a translation or a scale.
+     */
+    private static final int VECTOR_VALUES = 3;
+
+    /**
+     * Number of values of a rotation.
+     */
+    private static final int ROTATION_VALUES = 4;
+
+    /**
+     * Number of values of a matrix.
+     */
+    private static final int MATRIX_VALUES = 16;
+
+    /**
+     * Position of the start control times among the arrays of a B&amp;eacute;zier channel.
+     */
+    private static final int START_CONTROL_TIMES = 2;
+
+    /**
+     * Position of the end control times among the arrays of a B&amp;eacute;zier channel.
+     */
+    private static final int END_CONTROL_TIMES = 4;
+
+    /**
+     * Number of arrays of a channel with tangents.
+     */
+    private static final int TANGENT_ARRAYS = 4;
+
+    /**
+     * File access to the file.
+     */
+    private final AbstractFileAccess fileAccess;
+
+    /**
+     * Reusable buffer.
+     */
+<span class="fc" id="L117">    private final byte[] buffer = new byte[BinaryV3Decoder.BUFFER_SIZE];</span>
+
+    /**
+     * View of {@link #buffer}, in the byte order of the file.
+     */
+    private final ByteBuffer byteBuffer;
+
+    /**
+     * Double view of {@link #byteBuffer}.
+     */
+    private final DoubleBuffer doubleView;
+
+    /**
+     * Builder of the scene.
+     */
+<span class="fc" id="L132">    private final Scene.Builder builder = new Scene.Builder();</span>
+
+    /**
+     * Offset in the file of the section being read.
+     */
+    private long sectionOffset;
+
+    /**
+     * Size of the section being read.
+     */
+    private long sectionSize;
+
+    /**
+     * Position of the next byte to read, from the start of the section.
+     */
+    private long position;
+
+    /**
+     * Constructor.
+     *
+     * @param fileAccess file access to the file.
+     * @param order      byte order of the file.
+     */
+<span class="fc" id="L155">    BinaryV3SceneDecoder(final AbstractFileAccess fileAccess, final ByteOrder order) {</span>
+<span class="fc" id="L156">        this.fileAccess = fileAccess;</span>
+<span class="fc" id="L157">        byteBuffer = ByteBuffer.wrap(buffer).order(order);</span>
+<span class="fc" id="L158">        doubleView = byteBuffer.asDoubleBuffer();</span>
+<span class="fc" id="L159">    }</span>
+
+    /**
+     * Reads the section of the scene, and adds its materials.
+     *
+     * @param offset    offset of the section, which must be inside the file.
+     * @param size      size of the section.
+     * @param materials materials of the file, the first ones of which are those of the scene.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the section is not valid.
+     */
+    void readScene(final long offset, final long size, final Material[] materials)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L172">        startSection(offset, size);</span>
+<span class="fc" id="L173">        final var headerSize = readUnsigned();</span>
+<span class="fc" id="L174">        final var materialCount = readUnsigned();</span>
+<span class="fc" id="L175">        final var cameraCount = readUnsigned();</span>
+<span class="fc" id="L176">        final var nodeCount = readUnsigned();</span>
+<span class="fc" id="L177">        final var skinCount = readUnsigned();</span>
+<span class="fc bfc" id="L178" title="All 4 branches covered.">        if (headerSize &lt; BinaryV3Format.SCENE_HEADER_SIZE || headerSize &gt; sectionSize) {</span>
+<span class="fc" id="L179">            throw new GeometryDataException(&quot;Invalid header size of the scene &quot; + headerSize);</span>
+        }
+<span class="fc bfc" id="L181" title="All 2 branches covered.">        if (materialCount &gt; materials.length) {</span>
+<span class="fc" id="L182">            throw new GeometryDataException(&quot;The scene has more materials than the file: &quot; + materialCount);</span>
+        }
+<span class="fc" id="L184">        position = BinaryV3Format.align(headerSize);</span>
+
+        try {
+<span class="fc" id="L187">            checkCount(cameraCount, MIN_CAMERA_SIZE);</span>
+<span class="fc bfc" id="L188" title="All 2 branches covered.">            for (var i = 0L; i &lt; cameraCount; i++) {</span>
+<span class="fc" id="L189">                builder.addCamera(readCamera());</span>
+            }
+<span class="fc" id="L191">            checkCount(nodeCount, MIN_NODE_SIZE);</span>
+<span class="fc bfc" id="L192" title="All 2 branches covered.">            for (var i = 0L; i &lt; nodeCount; i++) {</span>
+<span class="fc" id="L193">                readNode();</span>
+            }
+<span class="fc bfc" id="L195" title="All 2 branches covered.">            for (var i = 0; i &lt; materialCount; i++) {</span>
+<span class="fc" id="L196">                builder.addMaterial(materials[i]);</span>
+            }
+<span class="fc" id="L198">            checkCount(skinCount, MIN_SKIN_SIZE);</span>
+<span class="fc bfc" id="L199" title="All 2 branches covered.">            for (var i = 0L; i &lt; skinCount; i++) {</span>
+<span class="fc" id="L200">                builder.addSkin(readSkin());</span>
+            }
+<span class="fc" id="L202">        } catch (final IllegalArgumentException e) {</span>
+<span class="fc" id="L203">            throw new GeometryDataException(&quot;Wrong scene: &quot; + e.getMessage(), e);</span>
+<span class="fc" id="L204">        }</span>
+<span class="fc" id="L205">    }</span>
+
+    /**
+     * Reads the section of an animation, and adds it to the scene.
+     *
+     * @param offset offset of the section, which must be inside the file.
+     * @param size   size of the section.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the section is not valid.
+     */
+    void readAnimation(final long offset, final long size) throws IOException, GeometryDataException {
+<span class="fc" id="L216">        startSection(offset, size);</span>
+<span class="fc" id="L217">        final var duration = readDouble();</span>
+<span class="fc" id="L218">        final var channelCount = readUnsigned();</span>
+<span class="fc" id="L219">        final var name = readString();</span>
+<span class="fc" id="L220">        checkCount(channelCount, MIN_CHANNEL_SIZE);</span>
+<span class="fc" id="L221">        final var channels = new ArrayList&lt;AnimationChannel&gt;();</span>
+<span class="fc bfc" id="L222" title="All 2 branches covered.">        for (var i = 0L; i &lt; channelCount; i++) {</span>
+<span class="fc" id="L223">            channels.add(readChannel());</span>
+        }
+        try {
+<span class="fc" id="L226">            builder.addAnimation(new Animation(name, channels, duration));</span>
+<span class="fc" id="L227">        } catch (final IllegalArgumentException e) {</span>
+<span class="fc" id="L228">            throw new GeometryDataException(&quot;Wrong animation: &quot; + e.getMessage(), e);</span>
+<span class="fc" id="L229">        }</span>
+<span class="fc" id="L230">    }</span>
+
+    /**
+     * Builds the scene with everything read.
+     *
+     * @return the scene.
+     */
+    Scene build() {
+<span class="fc" id="L238">        return builder.build();</span>
+    }
+
+    /**
+     * Starts the reading of a section.
+     *
+     * @param offset offset of the section.
+     * @param size   size of the section.
+     */
+    private void startSection(final long offset, final long size) {
+<span class="fc" id="L248">        sectionOffset = offset;</span>
+<span class="fc" id="L249">        sectionSize = size;</span>
+<span class="fc" id="L250">        position = 0;</span>
+<span class="fc" id="L251">    }</span>
+
+    /**
+     * Reads a camera.
+     *
+     * @return the camera.
+     * @throws IOException              if an I/O error occurs.
+     * @throws GeometryDataException    if the camera is not valid.
+     * @throws IllegalArgumentException if its values are wrong.
+     */
+    private SceneCamera readCamera() throws IOException, GeometryDataException {
+<span class="fc" id="L262">        final var type = readInt();</span>
+<span class="fc" id="L263">        final var flags = readInt();</span>
+<span class="fc" id="L264">        final var name = readString();</span>
+<span class="fc bfc" id="L265" title="All 2 branches covered.">        final var horizontal = (flags &amp; BinaryV3Format.CAMERA_FLAG_HORIZONTAL) != 0;</span>
+<span class="fc bfc" id="L266" title="All 2 branches covered.">        final var hasAspectRatio = (flags &amp; BinaryV3Format.CAMERA_FLAG_ASPECT_RATIO) != 0;</span>
+<span class="fc" id="L267">        final var first = readDouble();</span>
+<span class="fc" id="L268">        final var second = readDouble();</span>
+<span class="fc" id="L269">        final var near = readDouble();</span>
+<span class="fc" id="L270">        final var far = readDouble();</span>
+<span class="fc bfc" id="L271" title="All 2 branches covered.">        if (type == BinaryV3Format.CAMERA_ORTHOGRAPHIC) {</span>
+<span class="fc" id="L272">            return SceneCamera.orthographic(name, first, second, near, far);</span>
+        }
+<span class="fc bfc" id="L274" title="All 2 branches covered.">        if (type != BinaryV3Format.CAMERA_PERSPECTIVE) {</span>
+<span class="fc" id="L275">            throw new GeometryDataException(&quot;Unsupported type of camera &quot; + type);</span>
+        }
+<span class="fc bfc" id="L277" title="All 2 branches covered.">        if (horizontal) {</span>
+<span class="fc bfc" id="L278" title="All 2 branches covered.">            return hasAspectRatio ? SceneCamera.perspectiveHorizontal(name, first, second, near, far)</span>
+<span class="fc" id="L279">                    : SceneCamera.perspectiveHorizontal(name, first, near, far);</span>
+        }
+<span class="fc bfc" id="L281" title="All 2 branches covered.">        return hasAspectRatio ? SceneCamera.perspective(name, first, second, near, far)</span>
+<span class="fc" id="L282">                : SceneCamera.perspective(name, first, near, far);</span>
+    }
+
+    /**
+     * Reads a node and adds it to the scene.
+     *
+     * @throws IOException              if an I/O error occurs.
+     * @throws GeometryDataException    if the node is not valid.
+     * @throws IllegalArgumentException if its values or references are wrong.
+     */
+    private void readNode() throws IOException, GeometryDataException {
+<span class="fc" id="L293">        final var parent = readInt();</span>
+<span class="fc" id="L294">        final var camera = readInt();</span>
+<span class="fc" id="L295">        final var transformType = readInt();</span>
+<span class="fc" id="L296">        final var flags = readInt();</span>
+<span class="fc" id="L297">        final var operationCount = readUnsigned();</span>
+<span class="fc" id="L298">        final var weightCount = readUnsigned();</span>
+<span class="fc" id="L299">        final var name = readString();</span>
+<span class="fc" id="L300">        final var transform = readTransform(transformType, operationCount);</span>
+<span class="fc" id="L301">        final var weights = readDoubles(weightCount);</span>
+
+<span class="fc" id="L303">        final var node = builder.addNode(name, parent, transform);</span>
+<span class="fc" id="L304">        builder.setNodeCamera(node, camera);</span>
+<span class="fc bfc" id="L305" title="All 2 branches covered.">        builder.setNodeVisible(node, (flags &amp; BinaryV3Format.NODE_FLAG_VISIBLE) != 0);</span>
+<span class="fc" id="L306">        builder.setNodeMorphWeights(node, weights);</span>
+<span class="fc" id="L307">    }</span>
+
+    /**
+     * Reads the transform of a node.
+     *
+     * @param type           code of the type of the transform.
+     * @param operationCount number of operations.
+     * @return the transform.
+     * @throws IOException              if an I/O error occurs.
+     * @throws GeometryDataException    if the transform is not valid.
+     * @throws IllegalArgumentException if its values are wrong.
+     */
+    private NodeTransform readTransform(final int type, final long operationCount)
+            throws IOException, GeometryDataException {
+<span class="fc bfc" id="L321" title="All 4 branches covered.">        switch (type) {</span>
+            case BinaryV3Format.TRANSFORM_TRANSLATION_ROTATION_SCALE -&gt; {
+<span class="fc" id="L323">                final var translation = readDoubles(VECTOR_VALUES);</span>
+<span class="fc" id="L324">                final var rotation = readDoubles(ROTATION_VALUES);</span>
+<span class="fc" id="L325">                final var scale = readDoubles(VECTOR_VALUES);</span>
+<span class="fc" id="L326">                return NodeTransform.ofTranslationRotationScale(translation, rotation, scale);</span>
+            }
+            case BinaryV3Format.TRANSFORM_MATRIX -&gt; {
+<span class="fc" id="L329">                return NodeTransform.ofMatrix(readDoubles(MATRIX_VALUES));</span>
+            }
+            case BinaryV3Format.TRANSFORM_OPERATIONS -&gt; {
+<span class="fc" id="L332">                checkCount(operationCount, MIN_OPERATION_SIZE);</span>
+<span class="fc" id="L333">                final var operations = new ArrayList&lt;TransformOperation&gt;();</span>
+<span class="fc bfc" id="L334" title="All 2 branches covered.">                for (var i = 0L; i &lt; operationCount; i++) {</span>
+<span class="fc" id="L335">                    operations.add(readOperation());</span>
+                }
+<span class="fc" id="L337">                return NodeTransform.ofOperations(operations);</span>
+            }
+<span class="fc" id="L339">            default -&gt; throw new GeometryDataException(&quot;Unsupported type of transform &quot; + type);</span>
+        }
+    }
+
+    /**
+     * Reads a transform operation.
+     *
+     * @return the operation.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the operation is not valid.
+     */
+    private TransformOperation readOperation() throws IOException, GeometryDataException {
+<span class="fc" id="L351">        final var code = readInt();</span>
+<span class="fc bfc" id="L352" title="All 8 branches covered.">        final var type = switch (code) {</span>
+<span class="fc" id="L353">            case BinaryV3Format.OPERATION_TRANSLATION -&gt; TransformOperation.Type.TRANSLATION;</span>
+<span class="fc" id="L354">            case BinaryV3Format.OPERATION_AXIS_ROTATION -&gt; TransformOperation.Type.AXIS_ROTATION;</span>
+<span class="fc" id="L355">            case BinaryV3Format.OPERATION_QUATERNION_ROTATION -&gt; TransformOperation.Type.QUATERNION_ROTATION;</span>
+<span class="fc" id="L356">            case BinaryV3Format.OPERATION_SCALE -&gt; TransformOperation.Type.SCALE;</span>
+<span class="fc" id="L357">            case BinaryV3Format.OPERATION_MATRIX -&gt; TransformOperation.Type.MATRIX;</span>
+<span class="fc" id="L358">            case BinaryV3Format.OPERATION_SKEW -&gt; TransformOperation.Type.SKEW;</span>
+<span class="fc" id="L359">            case BinaryV3Format.OPERATION_LOOK_AT -&gt; TransformOperation.Type.LOOK_AT;</span>
+<span class="fc" id="L360">            default -&gt; throw new GeometryDataException(&quot;Unsupported type of transform operation &quot; + code);</span>
+        };
+<span class="fc" id="L362">        final var name = readString();</span>
+<span class="fc" id="L363">        final var count = readUnsigned();</span>
+<span class="fc" id="L364">        position = BinaryV3Format.align(position);</span>
+<span class="fc" id="L365">        return SceneParts.operation(type, name, readDoubles(count));</span>
+    }
+
+    /**
+     * Reads a skin.
+     *
+     * @return the skin.
+     * @throws IOException              if an I/O error occurs.
+     * @throws GeometryDataException    if the skin is not valid.
+     * @throws IllegalArgumentException if its values are wrong.
+     */
+    private SceneSkin readSkin() throws IOException, GeometryDataException {
+<span class="fc" id="L377">        final var jointCount = readUnsigned();</span>
+<span class="fc" id="L378">        final var skeletonRoot = readInt();</span>
+<span class="fc" id="L379">        final var name = readString();</span>
+<span class="fc" id="L380">        checkCount(jointCount, Integer.BYTES + (long) MATRIX_VALUES * Double.BYTES);</span>
+<span class="fc" id="L381">        final var joints = new int[checkLength(jointCount)];</span>
+<span class="fc bfc" id="L382" title="All 2 branches covered.">        for (var i = 0; i &lt; joints.length; i++) {</span>
+<span class="fc" id="L383">            joints[i] = readInt();</span>
+        }
+<span class="fc" id="L385">        position = BinaryV3Format.align(position);</span>
+<span class="fc" id="L386">        final var matrices = readDoubles(jointCount * MATRIX_VALUES);</span>
+<span class="fc" id="L387">        return new SceneSkin(name, joints, matrices, skeletonRoot);</span>
+    }
+
+    /**
+     * Reads a channel of an animation.
+     *
+     * @return the channel.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the channel is not valid.
+     */
+    private AnimationChannel readChannel() throws IOException, GeometryDataException {
+<span class="fc" id="L398">        final var propertyCode = readInt();</span>
+<span class="fc" id="L399">        final var index = readInt();</span>
+<span class="fc" id="L400">        final var operation = readInt();</span>
+<span class="fc" id="L401">        final var firstComponent = readInt();</span>
+<span class="fc" id="L402">        final var componentCount = readInt();</span>
+<span class="fc" id="L403">        final var interpolation = interpolation(readInt());</span>
+<span class="fc" id="L404">        final var keyframeCount = readUnsigned();</span>
+<span class="fc" id="L405">        final var valueCount = readUnsigned();</span>
+<span class="fc" id="L406">        var controlTimeCount = 0L;</span>
+<span class="fc bfc" id="L407" title="All 2 branches covered.">        if (interpolation == AnimationChannel.Interpolation.BEZIER) {</span>
+<span class="fc" id="L408">            controlTimeCount = readUnsigned();</span>
+<span class="fc" id="L409">            position = BinaryV3Format.align(position + Integer.BYTES);</span>
+        }
+<span class="fc bfc" id="L411" title="All 2 branches covered.">        if (keyframeCount == 0) {</span>
+<span class="fc" id="L412">            throw new GeometryDataException(&quot;An animation channel has no keyframes&quot;);</span>
+        }
+<span class="fc" id="L414">        final var target = SceneParts.target(property(propertyCode), index, operation, firstComponent,</span>
+                componentCount);
+
+<span class="fc" id="L417">        final var arrays = new double[SceneParts.arrayCount(interpolation)][];</span>
+<span class="fc" id="L418">        arrays[0] = readDoubles(keyframeCount);</span>
+<span class="fc" id="L419">        arrays[1] = readDoubles(valueCount);</span>
+<span class="fc bfc" id="L420" title="All 2 branches covered.">        for (var i = START_CONTROL_TIMES; i &lt; arrays.length; i++) {</span>
+            final long length;
+<span class="fc bfc" id="L422" title="All 2 branches covered.">            if (arrays.length == TANGENT_ARRAYS) {</span>
+<span class="fc" id="L423">                length = valueCount;</span>
+<span class="fc bfc" id="L424" title="All 4 branches covered.">            } else if (i == START_CONTROL_TIMES || i == END_CONTROL_TIMES) {</span>
+<span class="fc" id="L425">                length = controlTimeCount;</span>
+            } else {
+                // one value per segment and component
+<span class="fc" id="L428">                length = (keyframeCount - 1) * (valueCount / keyframeCount);</span>
+            }
+<span class="fc" id="L430">            arrays[i] = readDoubles(length);</span>
+        }
+<span class="fc" id="L432">        return SceneParts.channel(target, interpolation, arrays);</span>
+    }
+
+    /**
+     * Checks that a number of elements can fit in the bytes that are left in the section.
+     *
+     * @param count       number of elements.
+     * @param elementSize minimum size in bytes of each element.
+     * @throws GeometryDataException if they cannot fit.
+     */
+    private void checkCount(final long count, final long elementSize) throws GeometryDataException {
+<span class="fc bfc" id="L443" title="All 2 branches covered.">        if (count &gt; Math.max(sectionSize - position, 0) / elementSize) {</span>
+<span class="fc" id="L444">            throw new GeometryDataException(&quot;Count &quot; + count + &quot; exceeds the size of the section&quot;);</span>
+        }
+<span class="fc" id="L446">    }</span>
+
+    /**
+     * Makes some bytes of the section available at the start of the buffer, and moves past them.
+     *
+     * @param length number of bytes, which cannot exceed the size of the buffer.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the section or the file end before.
+     */
+    private void readFully(final int length) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L456" title="All 2 branches covered.">        if (length &gt; sectionSize - position) {</span>
+<span class="fc" id="L457">            throw new GeometryDataException(&quot;Unexpected end of section&quot;);</span>
+        }
+<span class="fc" id="L459">        fileAccess.seek(sectionOffset + position);</span>
+<span class="fc" id="L460">        var read = 0;</span>
+<span class="fc bfc" id="L461" title="All 2 branches covered.">        while (read &lt; length) {</span>
+<span class="fc" id="L462">            final var n = fileAccess.read(buffer, read, length - read);</span>
+<span class="pc bpc" id="L463" title="1 of 2 branches missed.">            if (n &lt;= 0) {</span>
+<span class="nc" id="L464">                throw new GeometryDataException(&quot;Unexpected end of file&quot;);</span>
+            }
+<span class="fc" id="L466">            read += n;</span>
+<span class="fc" id="L467">        }</span>
+<span class="fc" id="L468">        position += length;</span>
+<span class="fc" id="L469">    }</span>
+
+    /**
+     * Reads a 32-bit integer.
+     *
+     * @return value.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the section ends before.
+     */
+    private int readInt() throws IOException, GeometryDataException {
+<span class="fc" id="L479">        readFully(Integer.BYTES);</span>
+<span class="fc" id="L480">        return byteBuffer.getInt(0);</span>
+    }
+
+    /**
+     * Reads an unsigned 32-bit integer.
+     *
+     * @return value.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the section ends before.
+     */
+    private long readUnsigned() throws IOException, GeometryDataException {
+<span class="fc" id="L491">        return readInt() &amp; UNSIGNED_INT_MASK;</span>
+    }
+
+    /**
+     * Reads a 64-bit float.
+     *
+     * @return value.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the section ends before.
+     */
+    private double readDouble() throws IOException, GeometryDataException {
+<span class="fc" id="L502">        readFully(Double.BYTES);</span>
+<span class="fc" id="L503">        return byteBuffer.getDouble(0);</span>
+    }
+
+    /**
+     * Reads an array of doubles.
+     *
+     * @param count number of values.
+     * @return array.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the array does not fit in the section.
+     */
+    private double[] readDoubles(final long count) throws IOException, GeometryDataException {
+<span class="fc" id="L515">        checkCount(count, Double.BYTES);</span>
+<span class="fc" id="L516">        final var result = new double[checkLength(count)];</span>
+<span class="fc" id="L517">        final var step = buffer.length / Double.BYTES;</span>
+<span class="fc" id="L518">        var done = 0;</span>
+<span class="fc bfc" id="L519" title="All 2 branches covered.">        while (done &lt; result.length) {</span>
+<span class="fc" id="L520">            final var n = Math.min(result.length - done, step);</span>
+<span class="fc" id="L521">            readFully(n * Double.BYTES);</span>
+<span class="fc" id="L522">            doubleView.clear();</span>
+<span class="fc" id="L523">            doubleView.get(result, done, n);</span>
+<span class="fc" id="L524">            done += n;</span>
+<span class="fc" id="L525">        }</span>
+<span class="fc" id="L526">        return result;</span>
+    }
+
+    /**
+     * Reads a string and its padding.
+     *
+     * @return the string, which can be null.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the string does not fit in the section.
+     */
+    private String readString() throws IOException, GeometryDataException {
+<span class="fc" id="L537">        final var length = readInt();</span>
+<span class="fc" id="L538">        String result = null;</span>
+<span class="fc bfc" id="L539" title="All 2 branches covered.">        if (length != BinaryV3Format.NULL_STRING_LENGTH) {</span>
+<span class="fc" id="L540">            final var size = length &amp; UNSIGNED_INT_MASK;</span>
+<span class="fc" id="L541">            checkCount(size, 1);</span>
+<span class="fc" id="L542">            final var bytes = new byte[checkLength(size)];</span>
+<span class="fc" id="L543">            var done = 0;</span>
+<span class="fc bfc" id="L544" title="All 2 branches covered.">            while (done &lt; bytes.length) {</span>
+<span class="fc" id="L545">                final var n = Math.min(bytes.length - done, buffer.length);</span>
+<span class="fc" id="L546">                readFully(n);</span>
+<span class="fc" id="L547">                System.arraycopy(buffer, 0, bytes, done, n);</span>
+<span class="fc" id="L548">                done += n;</span>
+<span class="fc" id="L549">            }</span>
+<span class="fc" id="L550">            result = new String(bytes, StandardCharsets.UTF_8);</span>
+        }
+<span class="fc" id="L552">        position = BinaryV3Format.align(position);</span>
+<span class="fc" id="L553">        return result;</span>
+    }
+
+    /**
+     * Checks that a number of elements can be held in an array.
+     *
+     * @param count number of elements.
+     * @return the number of elements.
+     * @throws GeometryDataException if there are too many.
+     */
+    private static int checkLength(final long count) throws GeometryDataException {
+<span class="pc bpc" id="L564" title="1 of 2 branches missed.">        if (count &gt; ChunkArrays.MAX_ARRAY_LENGTH) {</span>
+<span class="nc" id="L565">            throw new GeometryDataException(&quot;Too many elements &quot; + count);</span>
+        }
+<span class="fc" id="L567">        return (int) count;</span>
+    }
+
+    /**
+     * Gets the animated property of a code.
+     *
+     * @param code code stored in the file.
+     * @return the property.
+     * @throws GeometryDataException if the code is not known.
+     */
+    private static AnimationChannel.Property property(final int code) throws GeometryDataException {
+<span class="fc bfc" id="L578" title="All 20 branches covered.">        return switch (code) {</span>
+<span class="fc" id="L579">            case BinaryV3Format.PROPERTY_CODE_TRANSLATION -&gt; AnimationChannel.Property.TRANSLATION;</span>
+<span class="fc" id="L580">            case BinaryV3Format.PROPERTY_CODE_ROTATION -&gt; AnimationChannel.Property.ROTATION;</span>
+<span class="fc" id="L581">            case BinaryV3Format.PROPERTY_CODE_SCALE -&gt; AnimationChannel.Property.SCALE;</span>
+<span class="fc" id="L582">            case BinaryV3Format.PROPERTY_CODE_VISIBILITY -&gt; AnimationChannel.Property.VISIBILITY;</span>
+<span class="fc" id="L583">            case BinaryV3Format.PROPERTY_CODE_BASE_COLOR -&gt; AnimationChannel.Property.BASE_COLOR;</span>
+<span class="fc" id="L584">            case BinaryV3Format.PROPERTY_CODE_EMISSIVE_COLOR -&gt; AnimationChannel.Property.EMISSIVE_COLOR;</span>
+<span class="fc" id="L585">            case BinaryV3Format.PROPERTY_CODE_AMBIENT_COLOR -&gt; AnimationChannel.Property.AMBIENT_COLOR;</span>
+<span class="fc" id="L586">            case BinaryV3Format.PROPERTY_CODE_DIFFUSE_COLOR -&gt; AnimationChannel.Property.DIFFUSE_COLOR;</span>
+<span class="fc" id="L587">            case BinaryV3Format.PROPERTY_CODE_SPECULAR_COLOR -&gt; AnimationChannel.Property.SPECULAR_COLOR;</span>
+            case BinaryV3Format.PROPERTY_CODE_VERTICAL_FIELD_OF_VIEW -&gt;
+<span class="fc" id="L589">                    AnimationChannel.Property.VERTICAL_FIELD_OF_VIEW;</span>
+<span class="fc" id="L590">            case BinaryV3Format.PROPERTY_CODE_ASPECT_RATIO -&gt; AnimationChannel.Property.ASPECT_RATIO;</span>
+<span class="fc" id="L591">            case BinaryV3Format.PROPERTY_CODE_HALF_WIDTH -&gt; AnimationChannel.Property.HALF_WIDTH;</span>
+<span class="fc" id="L592">            case BinaryV3Format.PROPERTY_CODE_HALF_HEIGHT -&gt; AnimationChannel.Property.HALF_HEIGHT;</span>
+<span class="fc" id="L593">            case BinaryV3Format.PROPERTY_CODE_NEAR -&gt; AnimationChannel.Property.NEAR;</span>
+<span class="fc" id="L594">            case BinaryV3Format.PROPERTY_CODE_FAR -&gt; AnimationChannel.Property.FAR;</span>
+<span class="fc" id="L595">            case BinaryV3Format.PROPERTY_CODE_MORPH_WEIGHTS -&gt; AnimationChannel.Property.MORPH_WEIGHTS;</span>
+<span class="fc" id="L596">            case BinaryV3Format.PROPERTY_CODE_OPERATION -&gt; AnimationChannel.Property.OPERATION;</span>
+<span class="fc" id="L597">            case BinaryV3Format.PROPERTY_CODE_OPACITY -&gt; AnimationChannel.Property.OPACITY;</span>
+            case BinaryV3Format.PROPERTY_CODE_HORIZONTAL_FIELD_OF_VIEW -&gt;
+<span class="fc" id="L599">                    AnimationChannel.Property.HORIZONTAL_FIELD_OF_VIEW;</span>
+<span class="fc" id="L600">            default -&gt; throw new GeometryDataException(&quot;Unsupported animated property &quot; + code);</span>
+        };
+    }
+
+    /**
+     * Gets the interpolation of a code.
+     *
+     * @param code code stored in the file.
+     * @return the interpolation.
+     * @throws GeometryDataException if the code is not known.
+     */
+    private static AnimationChannel.Interpolation interpolation(final int code) throws GeometryDataException {
+<span class="fc bfc" id="L612" title="All 6 branches covered.">        return switch (code) {</span>
+<span class="fc" id="L613">            case BinaryV3Format.INTERPOLATION_STEP -&gt; AnimationChannel.Interpolation.STEP;</span>
+<span class="fc" id="L614">            case BinaryV3Format.INTERPOLATION_LINEAR -&gt; AnimationChannel.Interpolation.LINEAR;</span>
+<span class="fc" id="L615">            case BinaryV3Format.INTERPOLATION_CUBICSPLINE -&gt; AnimationChannel.Interpolation.CUBICSPLINE;</span>
+<span class="fc" id="L616">            case BinaryV3Format.INTERPOLATION_BEZIER -&gt; AnimationChannel.Interpolation.BEZIER;</span>
+<span class="fc" id="L617">            case BinaryV3Format.INTERPOLATION_HERMITE -&gt; AnimationChannel.Interpolation.HERMITE;</span>
+<span class="fc" id="L618">            default -&gt; throw new GeometryDataException(&quot;Unsupported interpolation &quot; + code);</span>
+        };
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

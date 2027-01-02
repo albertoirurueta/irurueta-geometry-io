@@ -1,0 +1,352 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ThreeMFModel.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.threemf</a> &gt; <span class="el_source">ThreeMFModel.java</span></div><h1>ThreeMFModel.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.threemf;
+
+import java.util.Arrays;
+import java.util.Objects;
+
+/**
+ * Structure of a 3MF file as the reader finds it: which objects exist, how they refer to each other, and where the data of each
+ * mesh was staged. These types never hold vertices, triangles or any other data that grows with the mesh.
+ * &lt;p&gt;
+ * Transforms are stored as {@code double[16]} in column-major order, as the rest of the library does, so they can be used as
+ * column-vector matrices. The 3MF form has 12 values, uses row vectors and has the translation last; see
+ * {@link #parseTransform(String)}.
+ */
+final class ThreeMFModel {
+
+    /**
+     * Value of a property identifier or index that a mesh, triangle or object does not have.
+     */
+    static final int NO_PROPERTY = -1;
+
+    /**
+     * Message of the exception of a missing object.
+     */
+    private static final String OBJECT_REQUIRED = &quot;object is required&quot;;
+
+    /**
+     * Start of the message of an invalid transform.
+     */
+    private static final String TRANSFORM_PREFIX = &quot;transform &quot;;
+
+    /**
+     * Part of the message of an invalid transform.
+     */
+    private static final String MUST_HAVE = &quot;must have &quot;;
+
+    /**
+     * Part of the message of an invalid transform value.
+     */
+    private static final String VALUE = &quot;value &quot;;
+
+    /**
+     * Number of columns of the internal matrix.
+     */
+    private static final int COLUMNS = 4;
+
+    /**
+     * Number of rows of a 3MF transform that are stored (the last row of the matrix is implicit).
+     */
+    private static final int STORED_ROWS = 3;
+
+    /**
+     * Constructor.
+     */
+    private ThreeMFModel() {
+    }
+
+    /**
+     * Gets the identity transform.
+     *
+     * @return a new column-major identity matrix of 16 values.
+     */
+    static double[] identity() {
+<span class="fc" id="L78">        final var result = new double[ThreeMFFormat.MATRIX_VALUES];</span>
+<span class="fc bfc" id="L79" title="All 2 branches covered.">        for (var i = 0; i &lt; COLUMNS; i++) {</span>
+<span class="fc" id="L80">            result[i * (COLUMNS + 1)] = 1.0;</span>
+        }
+<span class="fc" id="L82">        return result;</span>
+    }
+
+    /**
+     * Parses the {@code transform} attribute of a component or build item.
+     * &lt;p&gt;
+     * It has 12 numbers separated by white space, {@code m00 m01 m02 m10 m11 m12 m20 m21 m22 m30 m31 m32}, that transform row
+     * vectors, so that {@code x' = x * m00 + y * m10 + z * m20 + m30}. The result is the equivalent column-major 4x4 matrix.
+     *
+     * @param text text of the attribute.
+     * @return column-major matrix of 16 values whose last row is {@code 0 0 0 1}.
+     * @throws IllegalArgumentException if the text is {@code null}, does not have exactly 12 values, or has a value that is
+     *                                  not a finite number.
+     */
+    static double[] parseTransform(final String text) {
+<span class="fc bfc" id="L97" title="All 2 branches covered.">        if (text == null) {</span>
+<span class="fc" id="L98">            throw new IllegalArgumentException(TRANSFORM_PREFIX + &quot;is required&quot;);</span>
+        }
+<span class="fc" id="L100">        final var trimmed = text.strip();</span>
+<span class="fc bfc" id="L101" title="All 2 branches covered.">        final var tokens = trimmed.isEmpty() ? new String[0] : trimmed.split(&quot;\\s+&quot;);</span>
+<span class="fc bfc" id="L102" title="All 2 branches covered.">        if (tokens.length != ThreeMFFormat.TRANSFORM_VALUES) {</span>
+<span class="fc" id="L103">            throw new IllegalArgumentException(TRANSFORM_PREFIX + MUST_HAVE + ThreeMFFormat.TRANSFORM_VALUES</span>
+                    + &quot; values but has &quot; + tokens.length);
+        }
+<span class="fc" id="L106">        final var values = new double[ThreeMFFormat.TRANSFORM_VALUES];</span>
+<span class="fc bfc" id="L107" title="All 2 branches covered.">        for (var i = 0; i &lt; values.length; i++) {</span>
+            try {
+<span class="fc" id="L109">                values[i] = Double.parseDouble(tokens[i]);</span>
+<span class="fc" id="L110">            } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L111">                throw new IllegalArgumentException(TRANSFORM_PREFIX + VALUE + i + &quot; is not a number: &quot; + tokens[i],</span>
+                        e);
+<span class="fc" id="L113">            }</span>
+<span class="fc bfc" id="L114" title="All 2 branches covered.">            if (!Double.isFinite(values[i])) {</span>
+<span class="fc" id="L115">                throw new IllegalArgumentException(TRANSFORM_PREFIX + VALUE + i + &quot; is not finite: &quot; + tokens[i]);</span>
+            }
+        }
+<span class="fc" id="L118">        final var result = new double[ThreeMFFormat.MATRIX_VALUES];</span>
+<span class="fc bfc" id="L119" title="All 2 branches covered.">        for (var column = 0; column &lt; COLUMNS; column++) {</span>
+<span class="fc bfc" id="L120" title="All 2 branches covered.">            for (var row = 0; row &lt; STORED_ROWS; row++) {</span>
+<span class="fc" id="L121">                result[column * COLUMNS + row] = values[column * STORED_ROWS + row];</span>
+            }
+        }
+<span class="fc" id="L124">        result[ThreeMFFormat.MATRIX_VALUES - 1] = 1.0;</span>
+<span class="fc" id="L125">        return result;</span>
+    }
+
+    /**
+     * Checks that a transform has 16 values.
+     *
+     * @param transform transform to check.
+     * @return a copy of the transform.
+     * @throws IllegalArgumentException if it is {@code null} or does not have 16 values.
+     */
+    private static double[] copyTransform(final double[] transform) {
+<span class="fc bfc" id="L136" title="All 4 branches covered.">        if (transform == null || transform.length != ThreeMFFormat.MATRIX_VALUES) {</span>
+<span class="fc" id="L137">            throw new IllegalArgumentException(TRANSFORM_PREFIX + MUST_HAVE</span>
+                    + ThreeMFFormat.MATRIX_VALUES + &quot; values&quot;);
+        }
+<span class="fc" id="L140">        return transform.clone();</span>
+    }
+
+    /**
+     * Identifies an object: the part of the file where it is defined and its identifier in that part.
+     *
+     * @param part name of the model part, or an empty string for the root model.
+     * @param id   identifier of the object in its part.
+     */
+    record ObjectKey(String part, int id) {
+
+        /**
+         * Validates the key.
+         *
+         * @throws NullPointerException if the part is {@code null}.
+         */
+<span class="fc" id="L156">        ObjectKey {</span>
+<span class="fc" id="L157">            Objects.requireNonNull(part, &quot;part is required&quot;);</span>
+<span class="fc" id="L158">        }</span>
+    }
+
+    /**
+     * Mesh of an object, with the positions of its staged data.
+     *
+     * @param name             name of the object, or {@code null}.
+     * @param vertexCount      number of vertices.
+     * @param vertexPosition   position of the first vertex in the staging file.
+     * @param triangleCount    number of triangles.
+     * @param trianglePosition position of the first triangle in the staging file.
+     * @param pid              identifier of the default property resource of the object, or {@link #NO_PROPERTY}.
+     * @param pindex           default property index of the object, or {@link #NO_PROPERTY}.
+     */
+    record MeshData(String name, long vertexCount, long vertexPosition, long triangleCount,
+                    long trianglePosition, int pid, int pindex) {
+
+        /**
+         * Validates the counts and positions.
+         *
+         * @throws IllegalArgumentException if a count or a position is negative.
+         */
+<span class="fc" id="L180">        MeshData {</span>
+<span class="fc bfc" id="L181" title="All 8 branches covered.">            if (vertexCount &lt; 0 || vertexPosition &lt; 0 || triangleCount &lt; 0 || trianglePosition &lt; 0) {</span>
+<span class="fc" id="L182">                throw new IllegalArgumentException(&quot;counts and positions must not be negative&quot;);</span>
+            }
+<span class="fc" id="L184">        }</span>
+    }
+
+    /**
+     * Component of an object that is an assembly.
+     *
+     * @param object    referred object.
+     * @param transform column-major transform of 16 values.
+     */
+    record Component(ObjectKey object, double[] transform) {
+
+        /**
+         * Validates the component and copies the transform.
+         *
+         * @throws NullPointerException     if the object is {@code null}.
+         * @throws IllegalArgumentException if the transform is {@code null} or does not have 16 values.
+         */
+<span class="fc" id="L201">        Component {</span>
+<span class="fc" id="L202">            Objects.requireNonNull(object, OBJECT_REQUIRED);</span>
+<span class="fc" id="L203">            transform = copyTransform(transform);</span>
+<span class="fc" id="L204">        }</span>
+
+        /**
+         * Gets the transform.
+         *
+         * @return a copy of the column-major transform.
+         */
+        @Override
+        public double[] transform() {
+<span class="fc" id="L213">            return transform.clone();</span>
+        }
+
+        /**
+         * Checks equality by object and transform values.
+         *
+         * @return {@code true} if equal.
+         */
+        @Override
+        public boolean equals(final Object other) {
+<span class="fc bfc" id="L223" title="All 6 branches covered.">            return other instanceof Component c &amp;&amp; object.equals(c.object) &amp;&amp; Arrays.equals(transform, c.transform);</span>
+        }
+
+        /**
+         * Gets the hash code.
+         *
+         * @return hash code of the object and transform values.
+         */
+        @Override
+        public int hashCode() {
+<span class="fc" id="L233">            return Objects.hash(object, Arrays.hashCode(transform));</span>
+        }
+
+    }
+
+    /**
+     * Item of the build section.
+     *
+     * @param object    referred object.
+     * @param transform column-major transform of 16 values.
+     */
+    record Item(ObjectKey object, double[] transform) {
+
+        /**
+         * Validates the item and copies the transform.
+         *
+         * @throws NullPointerException     if the object is {@code null}.
+         * @throws IllegalArgumentException if the transform is {@code null} or does not have 16 values.
+         */
+<span class="fc" id="L252">        Item {</span>
+<span class="fc" id="L253">            Objects.requireNonNull(object, OBJECT_REQUIRED);</span>
+<span class="fc" id="L254">            transform = copyTransform(transform);</span>
+<span class="fc" id="L255">        }</span>
+
+        /**
+         * Gets the transform.
+         *
+         * @return a copy of the column-major transform.
+         */
+        @Override
+        public double[] transform() {
+<span class="fc" id="L264">            return transform.clone();</span>
+        }
+
+        /**
+         * Checks equality by object and transform values.
+         *
+         * @return {@code true} if equal.
+         */
+        @Override
+        public boolean equals(final Object other) {
+<span class="fc bfc" id="L274" title="All 6 branches covered.">            return other instanceof Item i &amp;&amp; object.equals(i.object) &amp;&amp; Arrays.equals(transform, i.transform);</span>
+        }
+
+        /**
+         * Gets the hash code.
+         *
+         * @return hash code of the object and transform values.
+         */
+        @Override
+        public int hashCode() {
+<span class="fc" id="L284">            return Objects.hash(object, Arrays.hashCode(transform));</span>
+        }
+
+    }
+
+    /**
+     * Base material of a {@code basematerials} resource.
+     *
+     * @param name  name of the material, or {@code null}.
+     * @param red   red component, 0 to 255 (sRGB).
+     * @param green green component, 0 to 255 (sRGB).
+     * @param blue  blue component, 0 to 255 (sRGB).
+     * @param alpha alpha component, 0 to 255.
+     */
+    record BaseMaterial(String name, int red, int green, int blue, int alpha) {
+
+        /**
+         * Maximum value of a color component.
+         */
+        private static final int MAX_COMPONENT = 255;
+
+        /**
+         * Validates the components.
+         *
+         * @throws IllegalArgumentException if a component is out of range.
+         */
+<span class="fc" id="L310">        BaseMaterial {</span>
+<span class="fc bfc" id="L311" title="All 8 branches covered.">            if (outOfRange(red) || outOfRange(green) || outOfRange(blue) || outOfRange(alpha)) {</span>
+<span class="fc" id="L312">                throw new IllegalArgumentException(&quot;color components must be between 0 and &quot; + MAX_COMPONENT);</span>
+            }
+<span class="fc" id="L314">        }</span>
+
+        /**
+         * Checks whether a color component is out of range.
+         *
+         * @param value component.
+         * @return {@code true} if it is not between 0 and 255.
+         */
+        private static boolean outOfRange(final int value) {
+<span class="fc bfc" id="L323" title="All 4 branches covered.">            return value &lt; 0 || value &gt; MAX_COMPONENT;</span>
+        }
+    }
+
+    /**
+     * Texture of a {@code texture2d} resource.
+     *
+     * @param path        name of the part that holds the image.
+     * @param contentType content type of the image.
+     * @param tileStyleU  tile style along U ({@code wrap}, {@code mirror}, {@code clamp} or {@code none}).
+     * @param tileStyleV  tile style along V ({@code wrap}, {@code mirror}, {@code clamp} or {@code none}).
+     * @param filter      filter of the texture.
+     */
+    record TextureResource(String path, String contentType, String tileStyleU, String tileStyleV, String filter) {
+
+        /**
+         * Validates the texture.
+         *
+         * @throws NullPointerException if any value is {@code null}.
+         */
+<span class="fc" id="L343">        TextureResource {</span>
+<span class="fc" id="L344">            Objects.requireNonNull(path, &quot;path is required&quot;);</span>
+<span class="fc" id="L345">            Objects.requireNonNull(contentType, &quot;contentType is required&quot;);</span>
+<span class="fc" id="L346">            Objects.requireNonNull(tileStyleU, &quot;tileStyleU is required&quot;);</span>
+<span class="fc" id="L347">            Objects.requireNonNull(tileStyleV, &quot;tileStyleV is required&quot;);</span>
+<span class="fc" id="L348">            Objects.requireNonNull(filter, &quot;filter is required&quot;);</span>
+<span class="fc" id="L349">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

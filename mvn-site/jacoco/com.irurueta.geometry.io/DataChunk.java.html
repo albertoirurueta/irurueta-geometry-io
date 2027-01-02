@@ -1,0 +1,1273 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DataChunk.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">DataChunk.java</span></div><h1>DataChunk.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2015 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.ProjectiveTransformation3D;
+import com.irurueta.geometry.io.internal.core.ChunkTransformer;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * Class containing a piece of 3D data read from a file.
+ * This class is used along with a DataChunkIterator so that very large 3D files
+ * can be read in a step-by-step process returning consecutive DataChunk's of
+ * the file.
+ */
+public class DataChunk {
+    /**
+     * Constant defining minimum number of color components, which is 1 for
+     * grayscale.
+     */
+    public static final int MIN_COLOR_COMPONENTS = 1;
+
+    /**
+     * Constant defining default number of color components for RGB.
+     */
+    public static final int DEFAULT_COLOR_COMPONENTS = 3;
+
+    /**
+     * Constant defining the default number of joints that influence each vertex of a skinned chunk.
+     */
+    public static final int DEFAULT_INFLUENCES_PER_VERTEX = 4;
+
+    /**
+     * Constant defining the minimum number of joints that influence each vertex of a skinned chunk.
+     */
+    public static final int MIN_INFLUENCES_PER_VERTEX = 1;
+
+    /**
+     * Number of vertices of a triangle, and number of values of a coordinate
+     * or normal.
+     */
+    private static final int TRIANGLE_SIZE = 3;
+
+    /**
+     * Array containing 3D coordinates for all points in a chunk in consecutive
+     * order, that is, array will contain values x0, y0, z0, x1, y1, z1, ...
+     * and so on.
+     */
+    private float[] coords;
+
+    /**
+     * Array containing the color for each vertex in the chunk of data.
+     * Values will be stored consecutively as r0, g0, b0, r1, g1, b1, ...
+     * and so on. If transparency is provided, then array will be stored as
+     * r0, g0, b0, a0, r1, g1, b1, a1...
+     *
+     * @see #colorComponents
+     */
+    private short[] colors;
+
+    /**
+     * Array containing indices of vertices to build the triangles forming
+     * the 3D shape on this chunk. Indices will be stored consecutively in sets
+     * of 1, 2 or 3 depending on the primitive type (points, lines or
+     * triangles), that is, for triangles: p1a, p2a, p3a, p1b, p2b, p3b, etc...
+     * The indices will be used to pick appropriate point coordinates, texture
+     * coordinates, normals or colors from their corresponding arrays.
+     */
+    private int[] indices;
+
+    /**
+     * Array containing texture coordinates in a texture image for a given 3D
+     * point. All texture coordinates are stored consecutively in the array as:
+     * x0, y0, x1, y1, etc.
+     * Usually coordinates are stored in a normalized form having values between
+     * 0.0 and 1.0. Usually larger values indicate that the image will repeat
+     * when exceeding its borders, and negative values indicate that the image
+     * will be reversed.
+     */
+    private float[] textureCoords;
+
+    /**
+     * Array containing normal coordinates for each vertex. Normal coordinates
+     * are useful to draw correct lighting. All normal coordinates are stored
+     * consecutively in the array as: x0, y0, z0, x1, y1, z1, etc.
+     */
+    private float[] normals;
+
+    /**
+     * Indicates number of color components stored in the array.
+     * Usually for RGB it will be 3. When transparency is available, it will be
+     * 4.
+     */
+    private int colorComponents;
+
+    /**
+     * X minimum coordinate of the bounding box containing all the data of this
+     * data chunk.
+     */
+    private float minX;
+
+    /**
+     * Y minimum coordinate of the bounding box containing all the data of this
+     * data chunk.
+     */
+    private float minY;
+
+    /**
+     * Z minimum coordinate of the bounding box containing all the data of this
+     * data chunk.
+     */
+    private float minZ;
+
+    /**
+     * X maximum coordinate of the bounding box containing all the data of this
+     * data chunk.
+     */
+    private float maxX;
+
+    /**
+     * Y maximum coordinate of the bounding box containing all the data of this
+     * data chunk.
+     */
+    private float maxY;
+
+    /**
+     * Z maximum coordinate of the bounding box containing all the data of this
+     * data chunk.
+     */
+    private float maxZ;
+
+    /**
+     * Material of this chunk. This will be used to define ambient colors,
+     * textures etc. for this chunk.
+     */
+    private Material material;
+
+    /**
+     * Primitive type explicitly set, or null to derive it.
+     */
+    private PrimitiveType primitiveType;
+
+    /**
+     * Name of this chunk (e.g. object or group name), or null.
+     */
+    private String name;
+
+    /**
+     * Second set of texture coordinates, stored as u0, v0, u1, v1, etc.
+     */
+    private float[] secondTextureCoords;
+
+    /**
+     * Linear float colors from 0 to 1, with {@link #colorComponents} values
+     * per vertex. Independent from {@link #colors}.
+     */
+    private float[] floatColors;
+
+    /**
+     * Extra named per-vertex attributes, in insertion order.
+     */
+<span class="fc" id="L177">    private final List&lt;VertexAttribute&gt; vertexAttributes = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Transformation of the node containing this chunk, or null for identity.
+     */
+    private ProjectiveTransformation3D transform;
+
+    /**
+     * Node of the scene containing this chunk, or null.
+     */
+    private SceneNode node;
+
+    /**
+     * Skin that deforms the vertices of this chunk, or null.
+     */
+    private SceneSkin skin;
+
+    /**
+     * Unsigned indices of the joints that influence each vertex, with {@link #influencesPerVertex} values per vertex,
+     * or null. They are positions in the joints of the skin, or in {@link #jointPalette} if there is one.
+     */
+    private short[] jointIndices;
+
+    /**
+     * Weight of each joint in {@link #jointIndices}, or null.
+     */
+    private float[] jointWeights;
+
+    /**
+     * Number of joints that influence each vertex.
+     */
+    private int influencesPerVertex;
+
+    /**
+     * Joints of the skin that the joint indices refer to, or null.
+     */
+    private int[] jointPalette;
+
+    /**
+     * Morph targets of the vertices, in the order of the weights of the node. Never null.
+     */
+<span class="fc" id="L218">    private List&lt;MorphTarget&gt; morphTargets = List.of();</span>
+
+    /**
+     * Vertex animation of the vertices, or null.
+     */
+    private VertexAnimationBinding vertexAnimation;
+
+    /**
+     * Default Constructor.
+     */
+<span class="fc" id="L228">    public DataChunk() {</span>
+<span class="fc" id="L229">        coords = null;</span>
+<span class="fc" id="L230">        colors = null;</span>
+<span class="fc" id="L231">        indices = null;</span>
+<span class="fc" id="L232">        textureCoords = null;</span>
+<span class="fc" id="L233">        normals = null;</span>
+
+<span class="fc" id="L235">        colorComponents = DEFAULT_COLOR_COMPONENTS;</span>
+<span class="fc" id="L236">        influencesPerVertex = DEFAULT_INFLUENCES_PER_VERTEX;</span>
+
+<span class="fc" id="L238">        minX = minY = minZ = Float.MAX_VALUE;</span>
+<span class="fc" id="L239">        maxX = maxY = maxZ = -Float.MAX_VALUE;</span>
+<span class="fc" id="L240">    }</span>
+
+    /**
+     * Sets array containing 3D coordinates for all points in a chunk in
+     * consecutive order, that is, array will contain values x0, y0, z0, x1, y1,
+     * z1, ... and so on.
+     *
+     * @param newCoords Array containing 3D coordinates for all points in a chunk.
+     */
+    public void setVerticesCoordinatesData(final float[] newCoords) {
+<span class="fc" id="L250">        coords = newCoords;</span>
+<span class="fc" id="L251">    }</span>
+
+    /**
+     * Returns array containing 3D coordinates for all points in a chunk in
+     * consecutive order, that is, array will contain values x0, y0, z0, x1, y1,
+     * z1... and so on.
+     *
+     * @return Array containing 3D coordinates for all points in a chunk.
+     */
+    public float[] getVerticesCoordinatesData() {
+<span class="fc" id="L261">        return coords;</span>
+    }
+
+    /**
+     * Indicates if array containing 3D coordinates has been provided and is
+     * available for retrieval.
+     *
+     * @return True if available, false otherwise.
+     */
+    public boolean isVerticesCoordinatesDataAvailable() {
+<span class="fc bfc" id="L271" title="All 2 branches covered.">        return coords != null;</span>
+    }
+
+    /**
+     * Sets array containing the color for each vertex in the chunk of data.
+     * Values will be stored consecutively as r0, g0, b0, r1, g1, b1, ...
+     * and so on. If transparency is provided, then array will be stored as
+     * r0, g0, b0, a0, r1, g1, b1, a1...
+     *
+     * @param newColors Array containing the color for each vertex to be set
+     * @see #getColorComponents()
+     */
+    public void setColorData(final short[] newColors) {
+<span class="fc" id="L284">        colors = newColors;</span>
+<span class="fc" id="L285">    }</span>
+
+    /**
+     * Returns array containing the color for each vertex in the chunk of data.
+     * Array usually contains data stored consecutively as
+     * r0, g0, b0, r1, g1, b1... and so on. If transparency is used, then array
+     * will be stored as r0, g0, b0, a0, r1, g1, b1, a1...
+     * There will be as many values per vertex as the number of color components
+     *
+     * @return array containing the color for each vertex in the chunk of data.
+     */
+    public short[] getColorData() {
+<span class="fc" id="L297">        return colors;</span>
+    }
+
+    /**
+     * Indicates if array containing the color for each vertex has been provided
+     * and is available for retrieval.
+     *
+     * @return True if available, false otherwise.
+     */
+    public boolean isColorDataAvailable() {
+<span class="fc bfc" id="L307" title="All 2 branches covered.">        return colors != null;</span>
+    }
+
+    /**
+     * Sets array that contains indices of vertices to build the triangles
+     * forming the 3D shape on this chunk. Indices need to be stored
+     * consecutively in sets of 1, 2 or 3 depending on the primitive type
+     * (points, lines or triangles), that is, for triangles: p1a, p2a, p3a,
+     * p1b, p2b, p3b, etc.
+     * Provided indices will be used to pick appropriate point coordinates,
+     * texture coordinates, normals or colors from their corresponding arrays
+     *
+     * @param newIndices indices of vertices to build triangles.
+     */
+    public void setIndicesData(final int[] newIndices) {
+<span class="fc" id="L322">        indices = newIndices;</span>
+<span class="fc" id="L323">    }</span>
+
+    /**
+     * Returns array containing indices of vertices to build the triangles
+     * forming the 3D shape on this chunk. Indices will be stored consecutively
+     * in sets of 1, 2 or 3 depending on the primitive type (points, lines or
+     * triangles), that is, for triangles: p1a, p2a, p3a, p1b, p2b, p3b, etc.
+     * Provided indices will be used to pick appropriate point coordinates,
+     * texture coordinates, normals or colors from their corresponding arrays.
+     *
+     * @return Array containing indices of vertices to build the triangles.
+     */
+    public int[] getIndicesData() {
+<span class="fc" id="L336">        return indices;</span>
+    }
+
+    /**
+     * Indicates if array containing the indices of vertices to build the
+     * triangles has been provided and is available for retrieval.
+     *
+     * @return True if available, false otherwise.
+     */
+    public boolean isIndicesDataAvailable() {
+<span class="fc bfc" id="L346" title="All 2 branches covered.">        return indices != null;</span>
+    }
+
+    /**
+     * Sets array containing texture coordinates in a texture image for a given
+     * 3D point. All texture coordinates are stored consecutively in the array
+     * as: x0, y0, x1, y1, etc.
+     * Usually coordinates are stored in a normalized form having values between
+     * 0.0 and 1.0. Usually larger values indicate that the image will repeat
+     * when exceeding its borders, and negative values indicate that the image
+     * will be reversed.
+     *
+     * @param newTextureCoords Array containing texture coordinates in a texture
+     *                      image.
+     */
+    public void setTextureCoordinatesData(final float[] newTextureCoords) {
+<span class="fc" id="L362">        textureCoords = newTextureCoords;</span>
+<span class="fc" id="L363">    }</span>
+
+    /**
+     * Returns array containing texture coordinates in a texture image for a
+     * given 3D point. All texture coordinates are stored consecutively in the
+     * array as: x0, y0, x1, y1, etc.
+     * Usually coordinates are stored in a normalized form having values between
+     * 0.0 and 1.0. Usually larger values indicate that the image will repeat
+     * when exceeding its borders, and negative values indicate that the image
+     * will be reversed.
+     *
+     * @return Array containing texture coordinates in a texture image.
+     */
+    public float[] getTextureCoordinatesData() {
+<span class="fc" id="L377">        return textureCoords;</span>
+    }
+
+    /**
+     * Indicates if array containing texture coordinates in a texture image has
+     * been provided and is available for retrieval.
+     *
+     * @return True if available, false otherwise.
+     */
+    public boolean isTextureCoordinatesDataAvailable() {
+<span class="fc bfc" id="L387" title="All 2 branches covered.">        return textureCoords != null;</span>
+    }
+
+    /**
+     * Sets array containing normal coordinates for each vertex. Normal
+     * coordinates are useful to draw correct lighting. All normal coordinates
+     * are stored consecutively in the array as: x0, y0, z0, x1, y1, z1, etc.
+     *
+     * @param newNormals Array containing normal coordinates for each vertex.
+     */
+    public void setNormalsData(final float[] newNormals) {
+<span class="fc" id="L398">        normals = newNormals;</span>
+<span class="fc" id="L399">    }</span>
+
+    /**
+     * Returns array containing normal coordinates for each vertex. Normal
+     * coordinates are useful to draw correct lighting. All normal coordinates
+     * are stored consecutively in the array as: x0, y0, z0, x1, y1, z1, etc.
+     *
+     * @return Array containing normal coordinates for each vertex.
+     */
+    public float[] getNormalsData() {
+<span class="fc" id="L409">        return normals;</span>
+    }
+
+    /**
+     * Indicates if array containing normal coordinates for each vertex has
+     * been provided and is available for retrieval.
+     *
+     * @return True if available, false otherwise.
+     */
+    public boolean isNormalsDataAvailable() {
+<span class="fc bfc" id="L419" title="All 2 branches covered.">        return normals != null;</span>
+    }
+
+    /**
+     * Returns number of color components stored in the array.
+     * Usually for RGB it will be 3. When transparency is available, it will be
+     * 4. For gray-scale it will be 1.
+     *
+     * @return Number of color components.
+     */
+    public int getColorComponents() {
+<span class="fc" id="L430">        return colorComponents;</span>
+    }
+
+    /**
+     * Sets number of color components stored in the array.
+     * Usually for RGB it will be 3. When transparency is available, it will be
+     * 4. For gray-scale it will be 1.
+     *
+     * @param colorComponents Number of color components stored in the array.
+     * @throws IllegalArgumentException Raised if provided color components is
+     *                                  negative.
+     */
+    public void setColorComponents(final int colorComponents) {
+<span class="fc bfc" id="L443" title="All 2 branches covered.">        if (colorComponents &lt; MIN_COLOR_COMPONENTS) {</span>
+<span class="fc" id="L444">            throw new IllegalArgumentException();</span>
+        }
+
+<span class="fc" id="L447">        this.colorComponents = colorComponents;</span>
+<span class="fc" id="L448">    }</span>
+
+    /**
+     * Returns X minimum coordinate of the bounding box containing all the data
+     * of this data chunk.
+     *
+     * @return X minimum coordinate of the bounding box.
+     */
+    public float getMinX() {
+<span class="fc" id="L457">        return minX;</span>
+    }
+
+    /**
+     * Sets X minimum coordinate of the bounding box containing all the data of
+     * this data chunk.
+     *
+     * @param minX X minimum coordinate of the bounding box.
+     */
+    public void setMinX(final float minX) {
+<span class="fc" id="L467">        this.minX = minX;</span>
+<span class="fc" id="L468">    }</span>
+
+    /**
+     * Returns Y minimum coordinate of the bounding box containing all the data
+     * of this data chunk.
+     *
+     * @return Y minimum coordinate of the bounding box.
+     */
+    public float getMinY() {
+<span class="fc" id="L477">        return minY;</span>
+    }
+
+    /**
+     * Sets Y minimum coordinate of the bounding box containing all the data of
+     * this data chunk.
+     *
+     * @param minY Y minimum coordinate of the bounding box.
+     */
+    public void setMinY(final float minY) {
+<span class="fc" id="L487">        this.minY = minY;</span>
+<span class="fc" id="L488">    }</span>
+
+    /**
+     * Returns Z minimum coordinate of the bounding box containing all the data
+     * of this data chunk.
+     *
+     * @return Z minimum coordinate of the bounding box.
+     */
+    public float getMinZ() {
+<span class="fc" id="L497">        return minZ;</span>
+    }
+
+    /**
+     * Sets Z minimum coordinate of the bounding box containing all the data of
+     * this data chunk.
+     *
+     * @param minZ Z minimum coordinate of the bounding box.
+     */
+    public void setMinZ(final float minZ) {
+<span class="fc" id="L507">        this.minZ = minZ;</span>
+<span class="fc" id="L508">    }</span>
+
+    /**
+     * Returns X maximum coordinate of the bounding box containing all the data
+     * of this data chunk.
+     *
+     * @return X maximum coordinate of the bounding box.
+     */
+    public float getMaxX() {
+<span class="fc" id="L517">        return maxX;</span>
+    }
+
+    /**
+     * Sets X maximum coordinate of the bounding box containing all the data of
+     * this data chunk.
+     *
+     * @param maxX X maximum coordinate of the bounding box.
+     */
+    public void setMaxX(final float maxX) {
+<span class="fc" id="L527">        this.maxX = maxX;</span>
+<span class="fc" id="L528">    }</span>
+
+    /**
+     * Returns Y maximum coordinate of the bounding box containing all the data
+     * of this data chunk.
+     *
+     * @return Y maximum coordinate of the bounding box.
+     */
+    public float getMaxY() {
+<span class="fc" id="L537">        return maxY;</span>
+    }
+
+    /**
+     * Sets Y maximum coordinate of the bounding box containing all the data
+     * of this data chunk.
+     *
+     * @param maxY Y maximum coordinate of the bounding box.
+     */
+    public void setMaxY(final float maxY) {
+<span class="fc" id="L547">        this.maxY = maxY;</span>
+<span class="fc" id="L548">    }</span>
+
+    /**
+     * Returns Z maximum coordinate of the bounding box containing all the data
+     * of this data chunk.
+     *
+     * @return Z maximum coordinate of the bounding box.
+     */
+    public float getMaxZ() {
+<span class="fc" id="L557">        return maxZ;</span>
+    }
+
+    /**
+     * Sets Z maximum coordinate of the bounding box containing all the data
+     * of this data chunk.
+     *
+     * @param maxZ Z maximum coordinate of the bounding box.
+     */
+    public void setMaxZ(final float maxZ) {
+<span class="fc" id="L567">        this.maxZ = maxZ;</span>
+<span class="fc" id="L568">    }</span>
+
+    /**
+     * Returns material of this chunk. This will be used to define ambient
+     * colors, textures, etc. for this chunk.
+     *
+     * @return Materials of this chunk.
+     */
+    public Material getMaterial() {
+<span class="fc" id="L577">        return material;</span>
+    }
+
+    /**
+     * Sets material of this chunk. This will be used to define ambient colors,
+     * textures, etc. for this chunk.
+     *
+     * @param material Material of this chunk.
+     */
+    public void setMaterial(final Material material) {
+<span class="fc" id="L587">        this.material = material;</span>
+<span class="fc" id="L588">    }</span>
+
+    /**
+     * Returns boolean indicating whether a material has been provided for this
+     * chunk.
+     *
+     * @return True if material is available, false otherwise.
+     */
+    public boolean isMaterialAvailable() {
+<span class="fc bfc" id="L597" title="All 2 branches covered.">        return material != null;</span>
+    }
+
+    /**
+     * Returns the primitive type of the indices of this chunk. When none has
+     * been set explicitly, it is derived: points if there are coordinates and
+     * no indices, triangles otherwise.
+     *
+     * @return primitive type.
+     */
+    public PrimitiveType getPrimitiveType() {
+<span class="fc bfc" id="L608" title="All 2 branches covered.">        if (primitiveType != null) {</span>
+<span class="fc" id="L609">            return primitiveType;</span>
+        }
+<span class="fc bfc" id="L611" title="All 4 branches covered.">        return coords != null &amp;&amp; indices == null ? PrimitiveType.POINTS : PrimitiveType.TRIANGLES;</span>
+    }
+
+    /**
+     * Sets the primitive type of the indices of this chunk.
+     *
+     * @param primitiveType primitive type, or null to restore the derived
+     *                      value.
+     */
+    public void setPrimitiveType(final PrimitiveType primitiveType) {
+<span class="fc" id="L621">        this.primitiveType = primitiveType;</span>
+<span class="fc" id="L622">    }</span>
+
+    /**
+     * Indicates if the primitive type has been set explicitly.
+     *
+     * @return true if set explicitly, false if it is derived.
+     */
+    public boolean isPrimitiveTypeAvailable() {
+<span class="fc bfc" id="L630" title="All 2 branches covered.">        return primitiveType != null;</span>
+    }
+
+    /**
+     * Returns the name of this chunk (e.g. object or group name).
+     *
+     * @return name of this chunk, or null.
+     */
+    public String getName() {
+<span class="fc" id="L639">        return name;</span>
+    }
+
+    /**
+     * Sets the name of this chunk.
+     *
+     * @param name name of this chunk.
+     */
+    public void setName(final String name) {
+<span class="fc" id="L648">        this.name = name;</span>
+<span class="fc" id="L649">    }</span>
+
+    /**
+     * Indicates if a name has been provided for this chunk.
+     *
+     * @return true if available, false otherwise.
+     */
+    public boolean isNameAvailable() {
+<span class="fc bfc" id="L657" title="All 2 branches covered.">        return name != null;</span>
+    }
+
+    /**
+     * Sets the second set of texture coordinates, stored consecutively as
+     * u0, v0, u1, v1, etc.
+     *
+     * @param newSecondTextureCoords second set of texture coordinates.
+     */
+    public void setSecondTextureCoordinatesData(final float[] newSecondTextureCoords) {
+<span class="fc" id="L667">        secondTextureCoords = newSecondTextureCoords;</span>
+<span class="fc" id="L668">    }</span>
+
+    /**
+     * Returns the second set of texture coordinates, stored consecutively as
+     * u0, v0, u1, v1, etc.
+     *
+     * @return second set of texture coordinates, or null.
+     */
+    public float[] getSecondTextureCoordinatesData() {
+<span class="fc" id="L677">        return secondTextureCoords;</span>
+    }
+
+    /**
+     * Indicates if the second set of texture coordinates is available.
+     *
+     * @return true if available, false otherwise.
+     */
+    public boolean isSecondTextureCoordinatesDataAvailable() {
+<span class="fc bfc" id="L686" title="All 2 branches covered.">        return secondTextureCoords != null;</span>
+    }
+
+    /**
+     * Sets float colors, linear and from 0 to 1, with
+     * {@link #getColorComponents()} values per vertex. They are independent
+     * from the short colors: neither is computed from the other.
+     *
+     * @param newFloatColors float colors.
+     */
+    public void setFloatColorData(final float[] newFloatColors) {
+<span class="fc" id="L697">        floatColors = newFloatColors;</span>
+<span class="fc" id="L698">    }</span>
+
+    /**
+     * Returns float colors, linear and from 0 to 1, with
+     * {@link #getColorComponents()} values per vertex.
+     *
+     * @return float colors, or null.
+     */
+    public float[] getFloatColorData() {
+<span class="fc" id="L707">        return floatColors;</span>
+    }
+
+    /**
+     * Indicates if float colors are available.
+     *
+     * @return true if available, false otherwise.
+     */
+    public boolean isFloatColorDataAvailable() {
+<span class="fc bfc" id="L716" title="All 2 branches covered.">        return floatColors != null;</span>
+    }
+
+    /**
+     * Adds an extra per-vertex attribute, replacing any existing one with the
+     * same name.
+     *
+     * @param attribute attribute to add.
+     */
+    public void addVertexAttribute(final VertexAttribute attribute) {
+<span class="fc bfc" id="L726" title="All 2 branches covered.">        for (var i = 0; i &lt; vertexAttributes.size(); i++) {</span>
+<span class="fc bfc" id="L727" title="All 2 branches covered.">            if (vertexAttributes.get(i).getName().equals(attribute.getName())) {</span>
+<span class="fc" id="L728">                vertexAttributes.set(i, attribute);</span>
+<span class="fc" id="L729">                return;</span>
+            }
+        }
+<span class="fc" id="L732">        vertexAttributes.add(attribute);</span>
+<span class="fc" id="L733">    }</span>
+
+    /**
+     * Returns the extra per-vertex attributes in insertion order.
+     *
+     * @return unmodifiable list of attributes, never null.
+     */
+    public List&lt;VertexAttribute&gt; getVertexAttributes() {
+<span class="fc" id="L741">        return Collections.unmodifiableList(vertexAttributes);</span>
+    }
+
+    /**
+     * Returns the attribute with given name.
+     *
+     * @param attributeName name of the attribute.
+     * @return the attribute, or null if missing.
+     */
+    public VertexAttribute getVertexAttribute(final String attributeName) {
+<span class="fc" id="L751">        return vertexAttributes.stream().filter(a -&gt; a.getName().equals(attributeName)).findFirst().orElse(null);</span>
+    }
+
+    /**
+     * Removes the attribute with given name.
+     *
+     * @param attributeName name of the attribute.
+     * @return true if an attribute was removed, false otherwise.
+     */
+    public boolean removeVertexAttribute(final String attributeName) {
+<span class="fc" id="L761">        return vertexAttributes.removeIf(a -&gt; a.getName().equals(attributeName));</span>
+    }
+
+    /**
+     * Indicates if any extra per-vertex attribute is available.
+     *
+     * @return true if there is at least one attribute.
+     */
+    public boolean areVertexAttributesAvailable() {
+<span class="fc bfc" id="L770" title="All 2 branches covered.">        return !vertexAttributes.isEmpty();</span>
+    }
+
+    /**
+     * Returns the node transformation of this chunk. A null value means the
+     * identity. When there is a transform, coordinates, normals and the
+     * bounding box are local and the transform has &lt;b&gt;not&lt;/b&gt; been applied.
+     * The transformation is kept by reference and is never modified by this
+     * library.
+     *
+     * @return node transformation, or null.
+     */
+    public ProjectiveTransformation3D getTransform() {
+<span class="fc" id="L783">        return transform;</span>
+    }
+
+    /**
+     * Sets the node transformation of this chunk. A null value means the
+     * identity. When there is a transform, coordinates, normals and the
+     * bounding box are local and the transform has &lt;b&gt;not&lt;/b&gt; been applied.
+     *
+     * @param transform node transformation, or null.
+     */
+    public void setTransform(final ProjectiveTransformation3D transform) {
+<span class="fc" id="L794">        this.transform = transform;</span>
+<span class="fc" id="L795">    }</span>
+
+    /**
+     * Indicates if a node transformation has been set.
+     *
+     * @return true if a transform is available, false if it is the identity.
+     */
+    public boolean isTransformAvailable() {
+<span class="fc bfc" id="L803" title="All 2 branches covered.">        return transform != null;</span>
+    }
+
+    /**
+     * Returns the node of the scene containing this chunk. It is null by default, and readers only set it when they are
+     * asked for the hierarchy of the file. With a node, the vertices and the bounding box are in the space of the mesh,
+     * {@link #getTransform()} is the global matrix of the node in the rest pose (null for the identity), and a renderer
+     * uses the matrix of a {@link ScenePose} instead of it, never both.
+     *
+     * @return node containing this chunk, or null.
+     */
+    public SceneNode getNode() {
+<span class="fc" id="L815">        return node;</span>
+    }
+
+    /**
+     * Sets the node of the scene containing this chunk. The vertices and the bounding box must be in the space of the
+     * mesh, and {@link #setTransform(ProjectiveTransformation3D)} must have the global matrix of the node in the rest
+     * pose (null for the identity), so that writers place the chunk correctly.
+     *
+     * @param node node containing this chunk, or null.
+     */
+    public void setNode(final SceneNode node) {
+<span class="fc" id="L826">        this.node = node;</span>
+<span class="fc" id="L827">    }</span>
+
+    /**
+     * Indicates if a node of the scene has been set.
+     *
+     * @return true if available, false otherwise.
+     */
+    public boolean isNodeAvailable() {
+<span class="fc bfc" id="L835" title="All 2 branches covered.">        return node != null;</span>
+    }
+
+    /**
+     * Returns the skin that deforms the vertices of this chunk. It is null by default. The vertices, the normals and
+     * the bounding box of a skinned chunk are those of its bind shape, which is the mesh before the skin deforms it.
+     *
+     * @return skin of this chunk, or null.
+     */
+    public SceneSkin getSkin() {
+<span class="fc" id="L845">        return skin;</span>
+    }
+
+    /**
+     * Sets the skin that deforms the vertices of this chunk. Without a joint palette the joint indices of this chunk
+     * are positions in the joints of this skin. With one they are positions in the palette, whose values are positions
+     * in the joints of this skin ({@link #getJointPalette()}).
+     *
+     * @param skin skin of this chunk, or null.
+     */
+    public void setSkin(final SceneSkin skin) {
+<span class="fc" id="L856">        this.skin = skin;</span>
+<span class="fc" id="L857">    }</span>
+
+    /**
+     * Indicates if a skin has been set.
+     *
+     * @return true if available, false otherwise.
+     */
+    public boolean isSkinAvailable() {
+<span class="fc bfc" id="L865" title="All 2 branches covered.">        return skin != null;</span>
+    }
+
+    /**
+     * Returns the indices of the joints that influence each vertex, stored consecutively with
+     * {@link #getInfluencesPerVertex()} values per vertex. They are unsigned, so they must be read with
+     * {@link Short#toUnsignedInt(short)}. Without a joint palette they are positions in the joints of the skin
+     * ({@link SceneSkin}), not nodes of the scene. With one they are positions in the palette
+     * ({@link #getJointPalette()}). The array can be uploaded as it is to OpenGL ES as unsigned shorts.
+     *
+     * @return unsigned joint indices, or null.
+     */
+    public short[] getJointIndicesData() {
+<span class="fc" id="L878">        return jointIndices;</span>
+    }
+
+    /**
+     * Sets the indices of the joints that influence each vertex, stored consecutively with
+     * {@link #getInfluencesPerVertex()} values per vertex. They are unsigned ({@link Short#toUnsignedInt(short)}).
+     * Without a joint palette they are positions in the joints of the skin ({@link SceneSkin}), not nodes of the scene.
+     * With one they are positions in the palette ({@link #getJointPalette()}). The array is kept by reference.
+     *
+     * @param newJointIndices unsigned joint indices, or null.
+     */
+    public void setJointIndicesData(final short[] newJointIndices) {
+<span class="fc" id="L890">        jointIndices = newJointIndices;</span>
+<span class="fc" id="L891">    }</span>
+
+    /**
+     * Indicates if joint indices are available.
+     *
+     * @return true if available, false otherwise.
+     */
+    public boolean isJointIndicesDataAvailable() {
+<span class="fc bfc" id="L899" title="All 2 branches covered.">        return jointIndices != null;</span>
+    }
+
+    /**
+     * Returns the weight of each joint of {@link #getJointIndicesData()}, stored consecutively with
+     * {@link #getInfluencesPerVertex()} values per vertex.
+     *
+     * @return joint weights, or null.
+     */
+    public float[] getJointWeightsData() {
+<span class="fc" id="L909">        return jointWeights;</span>
+    }
+
+    /**
+     * Sets the weight of each joint of {@link #getJointIndicesData()}, stored consecutively with
+     * {@link #getInfluencesPerVertex()} values per vertex. The array is kept by reference.
+     *
+     * @param newJointWeights joint weights, or null.
+     */
+    public void setJointWeightsData(final float[] newJointWeights) {
+<span class="fc" id="L919">        jointWeights = newJointWeights;</span>
+<span class="fc" id="L920">    }</span>
+
+    /**
+     * Indicates if joint weights are available.
+     *
+     * @return true if available, false otherwise.
+     */
+    public boolean isJointWeightsDataAvailable() {
+<span class="fc bfc" id="L928" title="All 2 branches covered.">        return jointWeights != null;</span>
+    }
+
+    /**
+     * Returns the number of joints that influence each vertex, which is the number of values per vertex of the joint
+     * indices and weights. Every vertex has exactly this number of influences.
+     *
+     * @return number of influences per vertex, {@link #DEFAULT_INFLUENCES_PER_VERTEX} by default.
+     */
+    public int getInfluencesPerVertex() {
+<span class="fc" id="L938">        return influencesPerVertex;</span>
+    }
+
+    /**
+     * Sets the number of joints that influence each vertex, which is the number of values per vertex of the joint
+     * indices and weights.
+     *
+     * @param influencesPerVertex number of influences per vertex.
+     * @throws IllegalArgumentException if the value is less than {@link #MIN_INFLUENCES_PER_VERTEX}.
+     */
+    public void setInfluencesPerVertex(final int influencesPerVertex) {
+<span class="fc bfc" id="L949" title="All 2 branches covered.">        if (influencesPerVertex &lt; MIN_INFLUENCES_PER_VERTEX) {</span>
+<span class="fc" id="L950">            throw new IllegalArgumentException();</span>
+        }
+
+<span class="fc" id="L953">        this.influencesPerVertex = influencesPerVertex;</span>
+<span class="fc" id="L954">    }</span>
+
+    /**
+     * Returns the joint palette of this chunk, which holds the joints of the skin that the joint indices refer to. It
+     * is null by default. With a palette, each joint index is a position in the palette, and each value of the palette
+     * is a position in the joints of the skin ({@link SceneSkin}), not a node of the scene. Without a palette, joint
+     * indices are positions in the joints of the skin.
+     *
+     * @return positions in the joints of the skin, or null.
+     */
+    public int[] getJointPalette() {
+<span class="fc" id="L965">        return jointPalette;</span>
+    }
+
+    /**
+     * Sets the joint palette of this chunk. With a palette, each joint index is a position in the palette, and each
+     * value of the palette is a position in the joints of the skin ({@link SceneSkin}), not a node of the scene.
+     * Without a palette, joint indices are positions in the joints of the skin. The array is kept by reference.
+     *
+     * @param newJointPalette positions in the joints of the skin, or null.
+     */
+    public void setJointPalette(final int[] newJointPalette) {
+<span class="fc" id="L976">        jointPalette = newJointPalette;</span>
+<span class="fc" id="L977">    }</span>
+
+    /**
+     * Indicates if a joint palette is available.
+     *
+     * @return true if available, false otherwise.
+     */
+    public boolean isJointPaletteAvailable() {
+<span class="fc bfc" id="L985" title="All 2 branches covered.">        return jointPalette != null;</span>
+    }
+
+    /**
+     * Returns the number of joints of this chunk, which is the number of matrices that a shader needs to deform it.
+     *
+     * @return length of the joint palette if there is one; otherwise the number of joints of the skin if there is one;
+     * otherwise 0.
+     */
+    public int getJointCount() {
+<span class="fc bfc" id="L995" title="All 2 branches covered.">        if (jointPalette != null) {</span>
+<span class="fc" id="L996">            return jointPalette.length;</span>
+        }
+<span class="fc bfc" id="L998" title="All 2 branches covered.">        return skin != null ? skin.getJointCount() : 0;</span>
+    }
+
+    /**
+     * Returns the morph targets of the vertices of this chunk, in the order of the weights of its node. The list is
+     * empty by default and cannot be modified. The size of a chunk grows with its number of vertices times its number
+     * of targets. The bounding box of a chunk is that of its base shape, so a morphed shape can exceed it.
+     *
+     * @return unmodifiable list of morph targets, empty if there are none.
+     */
+    public List&lt;MorphTarget&gt; getMorphTargets() {
+<span class="fc" id="L1009">        return morphTargets;</span>
+    }
+
+    /**
+     * Sets the morph targets of the vertices of this chunk, in the order of the weights of its node. The list is
+     * copied, but the arrays of each target are kept by reference. The size of a chunk grows with its number of
+     * vertices times its number of targets. The bounding box of a chunk is that of its base shape and is not changed.
+     *
+     * @param newMorphTargets morph targets, or null for none.
+     * @throws IllegalArgumentException if the list has a null element.
+     */
+    public void setMorphTargets(final List&lt;MorphTarget&gt; newMorphTargets) {
+<span class="fc bfc" id="L1021" title="All 2 branches covered.">        if (newMorphTargets == null) {</span>
+<span class="fc" id="L1022">            morphTargets = List.of();</span>
+<span class="fc" id="L1023">            return;</span>
+        }
+<span class="fc bfc" id="L1025" title="All 2 branches covered.">        if (newMorphTargets.stream().anyMatch(Objects::isNull)) {</span>
+<span class="fc" id="L1026">            throw new IllegalArgumentException(&quot;morph targets must not be null&quot;);</span>
+        }
+<span class="fc" id="L1028">        morphTargets = List.copyOf(newMorphTargets);</span>
+<span class="fc" id="L1029">    }</span>
+
+    /**
+     * Indicates if the chunk has morph targets.
+     *
+     * @return true if there is at least one morph target, false otherwise.
+     */
+    public boolean areMorphTargetsAvailable() {
+<span class="fc bfc" id="L1037" title="All 2 branches covered.">        return !morphTargets.isEmpty();</span>
+    }
+
+    /**
+     * Returns the vertex animation of the vertices of this chunk. It is null by default. The vertices, the normals and
+     * the bounding box of the chunk are those that it has without the animation, in the space of the mesh, so an
+     * animated shape can exceed the box.
+     *
+     * @return link to the vertex animation, or null.
+     */
+    public VertexAnimationBinding getVertexAnimation() {
+<span class="fc" id="L1048">        return vertexAnimation;</span>
+    }
+
+    /**
+     * Sets the vertex animation of the vertices of this chunk. The binding must have one element per vertex of this
+     * chunk. The bounding box of the chunk is not changed.
+     *
+     * @param newVertexAnimation link to the vertex animation, or null for none.
+     */
+    public void setVertexAnimation(final VertexAnimationBinding newVertexAnimation) {
+<span class="fc" id="L1058">        vertexAnimation = newVertexAnimation;</span>
+<span class="fc" id="L1059">    }</span>
+
+    /**
+     * Indicates if the chunk has a vertex animation.
+     *
+     * @return true if available, false otherwise.
+     */
+    public boolean isVertexAnimationAvailable() {
+<span class="fc bfc" id="L1067" title="All 2 branches covered.">        return vertexAnimation != null;</span>
+    }
+
+    /**
+     * Applies the node transformation to the data of this chunk, for readers
+     * that flatten a hierarchy. Coordinates and normals are transformed in
+     * place (arrays are modified, not replaced), the bounding box is computed
+     * again from the vertices, and the transform is cleared. If the
+     * transformation inverts the orientation (negative determinant), the last
+     * two indices of each triangle are swapped so that the winding keeps
+     * matching the normals; triangles without indices swap their vertices in
+     * every per-vertex array instead. If the transformation is degenerate,
+     * normals are set to null. The data is not changed if there is no transform.
+     *
+     * &lt;p&gt;The node is always cleared, also when there is no transform, because
+     * the vertices are no longer in the space of the node. For the same reason the
+     * skin, the joint indices, the joint weights and the joint palette are always removed: the
+     * matrices of the skin start at the space of the mesh. The number of
+     * influences per vertex is kept. The morph targets and the vertex animation
+     * are also always removed, because their values are in the space of the mesh.
+     */
+    public void applyTransform() {
+<span class="fc" id="L1089">        node = null;</span>
+<span class="fc" id="L1090">        skin = null;</span>
+<span class="fc" id="L1091">        jointIndices = null;</span>
+<span class="fc" id="L1092">        jointWeights = null;</span>
+<span class="fc" id="L1093">        jointPalette = null;</span>
+<span class="fc" id="L1094">        morphTargets = List.of();</span>
+<span class="fc" id="L1095">        vertexAnimation = null;</span>
+<span class="fc bfc" id="L1096" title="All 2 branches covered.">        if (transform == null) {</span>
+<span class="fc" id="L1097">            return;</span>
+        }
+<span class="fc" id="L1099">        final var transformer = new ChunkTransformer(transform);</span>
+<span class="fc" id="L1100">        transform = null;</span>
+
+<span class="fc bfc" id="L1102" title="All 2 branches covered.">        if (normals != null) {</span>
+<span class="fc bfc" id="L1103" title="All 2 branches covered.">            if (transformer.isDegenerate()) {</span>
+<span class="fc" id="L1104">                normals = null;</span>
+            } else {
+<span class="fc" id="L1106">                transformer.transformNormals(normals, coords);</span>
+            }
+        }
+<span class="fc bfc" id="L1109" title="All 2 branches covered.">        if (coords != null) {</span>
+<span class="fc" id="L1110">            transformer.transformCoordinates(coords);</span>
+<span class="fc" id="L1111">            updateBoundingBox();</span>
+        }
+<span class="pc bpc" id="L1113" title="1 of 4 branches missed.">        if (transformer.isReflection() &amp;&amp; !transformer.isDegenerate()</span>
+<span class="fc bfc" id="L1114" title="All 2 branches covered.">                &amp;&amp; getPrimitiveType() == PrimitiveType.TRIANGLES) {</span>
+<span class="fc" id="L1115">            flipWinding();</span>
+        }
+<span class="fc" id="L1117">    }</span>
+
+    /**
+     * Gets a chunk with the node transformation applied, without modifying this one. Without a transform this chunk
+     * is returned. Otherwise a new chunk shares the arrays that the transformation does not change and has copies of
+     * those that {@link #applyTransform()} modifies: coordinates, normals, indices and, for triangles without
+     * indices, every per-vertex array. The new chunk has no node, skin, joint indices, joint weights, joint
+     * palette, morph targets or vertex animation, while this chunk keeps its own.
+     *
+     * @return this chunk if it has no transform, or a new chunk with the transform applied.
+     */
+    DataChunk withTransformApplied() {
+<span class="fc bfc" id="L1129" title="All 2 branches covered.">        if (transform == null) {</span>
+<span class="fc" id="L1130">            return this;</span>
+        }
+<span class="fc" id="L1132">        final var result = new DataChunk();</span>
+<span class="fc bfc" id="L1133" title="All 4 branches covered.">        final var flatTriangles = indices == null &amp;&amp; getPrimitiveType() == PrimitiveType.TRIANGLES;</span>
+<span class="fc" id="L1134">        result.coords = copyOf(coords);</span>
+<span class="fc" id="L1135">        result.normals = copyOf(normals);</span>
+<span class="fc bfc" id="L1136" title="All 2 branches covered.">        result.indices = indices != null ? indices.clone() : null;</span>
+<span class="fc bfc" id="L1137" title="All 4 branches covered.">        result.colors = flatTriangles &amp;&amp; colors != null ? colors.clone() : colors;</span>
+<span class="fc bfc" id="L1138" title="All 2 branches covered.">        result.textureCoords = flatTriangles ? copyOf(textureCoords) : textureCoords;</span>
+<span class="fc bfc" id="L1139" title="All 2 branches covered.">        result.secondTextureCoords = flatTriangles ? copyOf(secondTextureCoords) : secondTextureCoords;</span>
+<span class="fc bfc" id="L1140" title="All 2 branches covered.">        result.floatColors = flatTriangles ? copyOf(floatColors) : floatColors;</span>
+<span class="fc bfc" id="L1141" title="All 2 branches covered.">        for (final var attribute : vertexAttributes) {</span>
+<span class="fc bfc" id="L1142" title="All 2 branches covered.">            result.vertexAttributes.add(flatTriangles</span>
+<span class="fc" id="L1143">                    ? new VertexAttribute(attribute.getName(), attribute.getComponents(),</span>
+<span class="fc" id="L1144">                    attribute.getValues().clone())</span>
+<span class="fc" id="L1145">                    : attribute);</span>
+<span class="fc" id="L1146">        }</span>
+<span class="fc" id="L1147">        result.colorComponents = colorComponents;</span>
+<span class="fc" id="L1148">        result.minX = minX;</span>
+<span class="fc" id="L1149">        result.minY = minY;</span>
+<span class="fc" id="L1150">        result.minZ = minZ;</span>
+<span class="fc" id="L1151">        result.maxX = maxX;</span>
+<span class="fc" id="L1152">        result.maxY = maxY;</span>
+<span class="fc" id="L1153">        result.maxZ = maxZ;</span>
+<span class="fc" id="L1154">        result.material = material;</span>
+<span class="fc" id="L1155">        result.primitiveType = primitiveType;</span>
+<span class="fc" id="L1156">        result.name = name;</span>
+<span class="fc" id="L1157">        result.transform = transform;</span>
+<span class="fc" id="L1158">        result.applyTransform();</span>
+<span class="fc" id="L1159">        return result;</span>
+    }
+
+    /**
+     * Gets a copy of this chunk that does not refer to a scene, without modifying this one. The copy has no node,
+     * skin, joint indices, joint weights, joint palette, morph targets or vertex animation, and shares every other
+     * array with this chunk. The number of influences per vertex is kept.
+     *
+     * @param newTransform transform of the copy, or null for none.
+     * @return a new chunk.
+     */
+    DataChunk withoutSceneReferences(final ProjectiveTransformation3D newTransform) {
+<span class="fc" id="L1171">        final var result = new DataChunk();</span>
+<span class="fc" id="L1172">        result.coords = coords;</span>
+<span class="fc" id="L1173">        result.colors = colors;</span>
+<span class="fc" id="L1174">        result.indices = indices;</span>
+<span class="fc" id="L1175">        result.textureCoords = textureCoords;</span>
+<span class="fc" id="L1176">        result.normals = normals;</span>
+<span class="fc" id="L1177">        result.colorComponents = colorComponents;</span>
+<span class="fc" id="L1178">        result.minX = minX;</span>
+<span class="fc" id="L1179">        result.minY = minY;</span>
+<span class="fc" id="L1180">        result.minZ = minZ;</span>
+<span class="fc" id="L1181">        result.maxX = maxX;</span>
+<span class="fc" id="L1182">        result.maxY = maxY;</span>
+<span class="fc" id="L1183">        result.maxZ = maxZ;</span>
+<span class="fc" id="L1184">        result.material = material;</span>
+<span class="fc" id="L1185">        result.primitiveType = primitiveType;</span>
+<span class="fc" id="L1186">        result.name = name;</span>
+<span class="fc" id="L1187">        result.secondTextureCoords = secondTextureCoords;</span>
+<span class="fc" id="L1188">        result.floatColors = floatColors;</span>
+<span class="fc" id="L1189">        result.vertexAttributes.addAll(vertexAttributes);</span>
+<span class="fc" id="L1190">        result.influencesPerVertex = influencesPerVertex;</span>
+<span class="fc" id="L1191">        result.transform = newTransform;</span>
+<span class="fc" id="L1192">        return result;</span>
+    }
+
+    /**
+     * Copies an array.
+     *
+     * @param values array to copy or null.
+     * @return copy of the array, or null if it is null.
+     */
+    private static float[] copyOf(final float[] values) {
+<span class="fc bfc" id="L1202" title="All 2 branches covered.">        return values != null ? values.clone() : null;</span>
+    }
+
+    /**
+     * Computes the bounding box from the coordinates of the vertices.
+     */
+    private void updateBoundingBox() {
+<span class="fc" id="L1209">        minX = minY = minZ = Float.MAX_VALUE;</span>
+<span class="fc" id="L1210">        maxX = maxY = maxZ = -Float.MAX_VALUE;</span>
+<span class="fc bfc" id="L1211" title="All 2 branches covered.">        for (var i = 0; i + 2 &lt; coords.length; i += TRIANGLE_SIZE) {</span>
+<span class="fc" id="L1212">            minX = Math.min(minX, coords[i]);</span>
+<span class="fc" id="L1213">            maxX = Math.max(maxX, coords[i]);</span>
+<span class="fc" id="L1214">            minY = Math.min(minY, coords[i + 1]);</span>
+<span class="fc" id="L1215">            maxY = Math.max(maxY, coords[i + 1]);</span>
+<span class="fc" id="L1216">            minZ = Math.min(minZ, coords[i + 2]);</span>
+<span class="fc" id="L1217">            maxZ = Math.max(maxZ, coords[i + 2]);</span>
+        }
+<span class="fc" id="L1219">    }</span>
+
+    /**
+     * Swaps the last two vertices of every triangle.
+     */
+    private void flipWinding() {
+<span class="fc bfc" id="L1225" title="All 2 branches covered.">        if (indices != null) {</span>
+<span class="fc bfc" id="L1226" title="All 2 branches covered.">            for (var i = 0; i + 2 &lt; indices.length; i += TRIANGLE_SIZE) {</span>
+<span class="fc" id="L1227">                final var tmp = indices[i + 1];</span>
+<span class="fc" id="L1228">                indices[i + 1] = indices[i + 2];</span>
+<span class="fc" id="L1229">                indices[i + 2] = tmp;</span>
+            }
+<span class="fc" id="L1231">            return;</span>
+        }
+<span class="fc" id="L1233">        swapVertices(coords, TRIANGLE_SIZE);</span>
+<span class="fc" id="L1234">        swapVertices(normals, TRIANGLE_SIZE);</span>
+<span class="fc" id="L1235">        swapVertices(textureCoords, 2);</span>
+<span class="fc" id="L1236">        swapVertices(secondTextureCoords, 2);</span>
+<span class="fc" id="L1237">        swapVertices(floatColors, colorComponents);</span>
+<span class="fc bfc" id="L1238" title="All 2 branches covered.">        for (final var attribute : vertexAttributes) {</span>
+<span class="fc" id="L1239">            swapVertices(attribute.getValues(), attribute.getComponents());</span>
+<span class="fc" id="L1240">        }</span>
+<span class="fc bfc" id="L1241" title="All 2 branches covered.">        if (colors != null) {</span>
+<span class="fc" id="L1242">            final var stride = TRIANGLE_SIZE * colorComponents;</span>
+<span class="fc bfc" id="L1243" title="All 2 branches covered.">            for (var i = 0; i + stride &lt;= colors.length; i += stride) {</span>
+<span class="fc bfc" id="L1244" title="All 2 branches covered.">                for (var k = 0; k &lt; colorComponents; k++) {</span>
+<span class="fc" id="L1245">                    final var tmp = colors[i + colorComponents + k];</span>
+<span class="fc" id="L1246">                    colors[i + colorComponents + k] = colors[i + 2 * colorComponents + k];</span>
+<span class="fc" id="L1247">                    colors[i + 2 * colorComponents + k] = tmp;</span>
+                }
+            }
+        }
+<span class="fc" id="L1251">    }</span>
+
+    /**
+     * Swaps the second and third vertex of each consecutive triangle in a
+     * per-vertex array.
+     *
+     * @param values     array to be modified, or null to do nothing.
+     * @param components number of values per vertex.
+     */
+    private static void swapVertices(final float[] values, final int components) {
+<span class="fc bfc" id="L1261" title="All 2 branches covered.">        if (values == null) {</span>
+<span class="fc" id="L1262">            return;</span>
+        }
+<span class="fc bfc" id="L1264" title="All 2 branches covered.">        for (var i = 0; i + TRIANGLE_SIZE * components &lt;= values.length; i += TRIANGLE_SIZE * components) {</span>
+<span class="fc bfc" id="L1265" title="All 2 branches covered.">            for (var k = 0; k &lt; components; k++) {</span>
+<span class="fc" id="L1266">                final var tmp = values[i + components + k];</span>
+<span class="fc" id="L1267">                values[i + components + k] = values[i + 2 * components + k];</span>
+<span class="fc" id="L1268">                values[i + 2 * components + k] = tmp;</span>
+            }
+        }
+<span class="fc" id="L1271">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

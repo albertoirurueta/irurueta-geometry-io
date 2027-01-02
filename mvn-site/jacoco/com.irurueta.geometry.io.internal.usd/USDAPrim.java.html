@@ -1,0 +1,460 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>USDAPrim.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.usd</a> &gt; <span class="el_source">USDAPrim.java</span></div><h1>USDAPrim.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.usd;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+
+/**
+ * A prim that gives a node of the scene of an animated layer, or that animates one, as {@link USDASceneReader} read it.
+ * &lt;p&gt;
+ * Its attributes are kept by name. A value is what the parser gives for an attribute that is not a numeric array (a
+ * {@link Number}, a {@link String} or a {@link List}), a {@code double[]} for a numeric array that is held in the heap
+ * (those of skeletons and skeletal animations), a {@link USDAModel.StagedArray} for an array of a blend shape, which
+ * was staged, or a list of paths for a relationship. Time samples are kept apart, and those of transform operations and
+ * cameras are given to {@link #transform()} and {@link #camera()}.
+ */
+final class USDAPrim {
+
+    /**
+     * Type of the prim.
+     */
+    private final Type type;
+
+    /**
+     * Path of the prim.
+     */
+    private final String path;
+
+    /**
+     * Name of the node: the display name of the prim, or its name.
+     */
+    private final String name;
+
+    /**
+     * Parent, or null for a root prim.
+     */
+    private final USDAPrim parent;
+
+    /**
+     * Creates the exception of an error of this prim from its message.
+     */
+    private final Function&lt;String, GeometryDataException&gt; errors;
+
+    /**
+     * Transform of the prim.
+     */
+    private final USDATransform transform;
+
+    /**
+     * Camera, or null if the prim is not one.
+     */
+    private final USDACamera camera;
+
+    /**
+     * Default values of the attributes and targets of the relationships, by name.
+     */
+<span class="fc" id="L73">    private final Map&lt;String, Object&gt; values = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Time samples of the attributes, by name.
+     */
+<span class="fc" id="L78">    private final Map&lt;String, USDASamples&gt; samples = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Primvars of the joint influences, or null.
+     */
+    private USDAInfluences.Primvars influences;
+
+    /**
+     * Geometry bind transform, or null if it is not declared.
+     */
+    private double[] geomBindTransform;
+
+    /**
+     * Frames of the points.
+     */
+<span class="fc" id="L93">    private List&lt;USDAModel.Frame&gt; pointFrames = List.of();</span>
+
+    /**
+     * Frames of the normals.
+     */
+<span class="fc" id="L98">    private List&lt;USDAModel.Frame&gt; normalFrames = List.of();</span>
+
+    /**
+     * Position of the primitive of the prim in those of the model, or -1 if it has none.
+     */
+<span class="fc" id="L103">    private int primitive = -1;</span>
+
+    /**
+     * Constructor.
+     *
+     * @param type      type of the prim.
+     * @param path      path of the prim.
+     * @param name      name of the node.
+     * @param parent    parent, or null.
+     * @param transform transform of the prim.
+     * @param errors    creates the exception of an error from its message; it is expected to add the path of the prim.
+     */
+    USDAPrim(final Type type, final String path, final String name, final USDAPrim parent,
+<span class="fc" id="L116">             final USDATransform transform, final Function&lt;String, GeometryDataException&gt; errors) {</span>
+<span class="fc" id="L117">        this.type = type;</span>
+<span class="fc" id="L118">        this.path = path;</span>
+<span class="fc" id="L119">        this.name = name;</span>
+<span class="fc" id="L120">        this.parent = parent;</span>
+<span class="fc" id="L121">        this.transform = transform;</span>
+<span class="fc" id="L122">        this.errors = errors;</span>
+<span class="fc bfc" id="L123" title="All 2 branches covered.">        camera = type == Type.CAMERA ? new USDACamera(errors) : null;</span>
+<span class="fc" id="L124">    }</span>
+
+    /**
+     * Gets the type of the prim.
+     *
+     * @return type.
+     */
+    Type type() {
+<span class="fc" id="L132">        return type;</span>
+    }
+
+    /**
+     * Gets the path of the prim.
+     *
+     * @return path.
+     */
+    String path() {
+<span class="fc" id="L141">        return path;</span>
+    }
+
+    /**
+     * Gets the name of the node.
+     *
+     * @return the display name of the prim, or its name.
+     */
+    String name() {
+<span class="fc" id="L150">        return name;</span>
+    }
+
+    /**
+     * Gets the parent of the prim.
+     *
+     * @return parent, or null for a root prim.
+     */
+    USDAPrim parent() {
+<span class="fc" id="L159">        return parent;</span>
+    }
+
+    /**
+     * Gets the transform of the prim. {@link USDATransform#animate(USDATimeline)} gives the transform of its node and
+     * its curves, and {@link USDATransform#resetsStack()} tells whether it is a root node.
+     *
+     * @return transform.
+     */
+    USDATransform transform() {
+<span class="fc" id="L169">        return transform;</span>
+    }
+
+    /**
+     * Gets the camera of a {@code Camera} prim.
+     *
+     * @return camera, or null if the prim is not one.
+     */
+    USDACamera camera() {
+<span class="fc" id="L178">        return camera;</span>
+    }
+
+    /**
+     * Gets the default value of an attribute, or the targets of a relationship.
+     *
+     * @param attribute name of the attribute.
+     * @return value, or null if it has none.
+     */
+    Object value(final String attribute) {
+<span class="fc" id="L188">        return values.get(attribute);</span>
+    }
+
+    /**
+     * Gets the time samples of an attribute. Those of transform operations and cameras are not here.
+     *
+     * @param attribute name of the attribute, without {@code .timeSamples}.
+     * @return samples, or null if it has none.
+     */
+    USDASamples samples(final String attribute) {
+<span class="fc" id="L198">        final var result = samples.get(attribute);</span>
+<span class="fc bfc" id="L199" title="All 4 branches covered.">        return result != null &amp;&amp; !result.isEmpty() ? result : null;</span>
+    }
+
+    /**
+     * Gets an array of tokens or the targets of a relationship.
+     *
+     * @param attribute name of the attribute.
+     * @return texts, or null if there is no value or it is not a list.
+     */
+    List&lt;String&gt; tokens(final String attribute) {
+<span class="fc bfc" id="L209" title="All 2 branches covered.">        return values.get(attribute) instanceof List&lt;?&gt; list ? list.stream().map(String::valueOf).toList() : null;</span>
+    }
+
+    /**
+     * Gets an array of tokens of the prim or of the nearest ancestor that declares it, as the bindings of UsdSkel are
+     * inherited.
+     *
+     * @param attribute name of the attribute.
+     * @return texts, or null if none declares it.
+     */
+    List&lt;String&gt; inheritedTokens(final String attribute) {
+<span class="fc" id="L220">        final var result = tokens(attribute);</span>
+<span class="fc bfc" id="L221" title="All 4 branches covered.">        if (result != null || parent == null) {</span>
+<span class="fc" id="L222">            return result;</span>
+        }
+<span class="fc" id="L224">        return parent.inheritedTokens(attribute);</span>
+    }
+
+    /**
+     * Gets the default value of a numeric array held in the heap.
+     *
+     * @param attribute name of the attribute.
+     * @return the numbers, flattened, which must not be modified; or null if it has no default value.
+     */
+    double[] numbers(final String attribute) {
+<span class="fc bfc" id="L234" title="All 2 branches covered.">        return values.get(attribute) instanceof double[] result ? result : null;</span>
+    }
+
+    /**
+     * Gets the position of a staged array.
+     *
+     * @param attribute name of the attribute.
+     * @return position, or null if it has no default value.
+     */
+    USDAModel.StagedArray stagedArray(final String attribute) {
+<span class="fc bfc" id="L244" title="All 2 branches covered.">        return values.get(attribute) instanceof USDAModel.StagedArray result ? result : null;</span>
+    }
+
+    /**
+     * Gets the skeleton that the prim is bound to, which it can inherit from its ancestors.
+     *
+     * @return path of the {@code Skeleton} of {@code skel:skeleton}, or null.
+     */
+    String skeleton() {
+<span class="fc" id="L253">        return inheritedTarget(USDFormat.REL_SKELETON);</span>
+    }
+
+    /**
+     * Gets the animation that the prim is bound to, which it can inherit from its ancestors.
+     *
+     * @return path of the {@code SkelAnimation} of {@code skel:animationSource}, or null.
+     */
+    String animationSource() {
+<span class="fc" id="L262">        return inheritedTarget(USDFormat.REL_ANIMATION_SOURCE);</span>
+    }
+
+    /**
+     * Tells whether the prim is a {@code SkelRoot} or is inside one.
+     *
+     * @return true if it is.
+     */
+    boolean isInSkelRoot() {
+<span class="fc bfc" id="L271" title="All 6 branches covered.">        return type == Type.SKEL_ROOT || parent != null &amp;&amp; parent.isInSkelRoot();</span>
+    }
+
+    /**
+     * Gets the primvars of the joint influences of a geometry prim, to be given to {@link USDAInfluences#stage}. Both
+     * have the same element size.
+     *
+     * @return primvars, or null if the prim has none.
+     */
+    USDAInfluences.Primvars influences() {
+<span class="fc" id="L281">        return influences;</span>
+    }
+
+    /**
+     * Gets {@code primvars:skel:geomBindTransform}.
+     *
+     * @return 4x4 matrix with column vectors in column-major order, or null if it is not declared. It must not be
+     * modified.
+     */
+    double[] geomBindTransform() {
+<span class="fc" id="L291">        return geomBindTransform;</span>
+    }
+
+    /**
+     * Gets the frames of the points of a geometry prim. Each one has as many elements as the points of its primitive.
+     *
+     * @return frames in strictly ascending order of time, empty if the points have no time samples.
+     */
+    List&lt;USDAModel.Frame&gt; pointFrames() {
+<span class="fc" id="L300">        return pointFrames;</span>
+    }
+
+    /**
+     * Gets the frames of the normals of a geometry prim. Each one has as many elements as the normals of its primitive.
+     *
+     * @return frames in strictly ascending order of time, empty if the normals have no time samples or
+     * {@code primvars:normals} wins over them.
+     */
+    List&lt;USDAModel.Frame&gt; normalFrames() {
+<span class="fc" id="L310">        return normalFrames;</span>
+    }
+
+    /**
+     * Tells whether the points or the normals have frames.
+     *
+     * @return true if they do.
+     */
+    boolean hasFrames() {
+<span class="fc bfc" id="L319" title="All 4 branches covered.">        return !pointFrames.isEmpty() || !normalFrames.isEmpty();</span>
+    }
+
+    /**
+     * Gets the primitive of a geometry prim.
+     *
+     * @return position in {@link USDAModel#getPrimitives()}, or -1 if the prim has none.
+     */
+    int primitive() {
+<span class="fc" id="L328">        return primitive;</span>
+    }
+
+    /**
+     * Creates the exception of an error of this prim.
+     *
+     * @param message what is wrong.
+     * @return the exception to throw.
+     */
+    GeometryDataException error(final String message) {
+<span class="fc" id="L338">        return errors.apply(message);</span>
+    }
+
+    /**
+     * Keeps the default value of an attribute, or the targets of a relationship.
+     *
+     * @param attribute name of the attribute.
+     * @param value     value.
+     */
+    void put(final String attribute, final Object value) {
+<span class="fc" id="L348">        values.put(attribute, value);</span>
+<span class="fc" id="L349">    }</span>
+
+    /**
+     * Keeps the time samples of an attribute.
+     *
+     * @param attributeSamples samples.
+     */
+    void putSamples(final USDASamples attributeSamples) {
+<span class="fc" id="L357">        samples.put(attributeSamples.name(), attributeSamples);</span>
+<span class="fc" id="L358">    }</span>
+
+    /**
+     * Sets the primvars of the joint influences.
+     *
+     * @param newInfluences primvars.
+     */
+    void setInfluences(final USDAInfluences.Primvars newInfluences) {
+<span class="fc" id="L366">        influences = newInfluences;</span>
+<span class="fc" id="L367">    }</span>
+
+    /**
+     * Sets the geometry bind transform.
+     *
+     * @param matrix 4x4 matrix in column-major order.
+     */
+    void setGeomBindTransform(final double[] matrix) {
+<span class="fc" id="L375">        geomBindTransform = matrix;</span>
+<span class="fc" id="L376">    }</span>
+
+    /**
+     * Sets the frames of the points.
+     *
+     * @param frames frames in the order of their times.
+     */
+    void setPointFrames(final List&lt;USDAModel.Frame&gt; frames) {
+<span class="fc" id="L384">        pointFrames = List.copyOf(frames);</span>
+<span class="fc" id="L385">    }</span>
+
+    /**
+     * Sets the frames of the normals.
+     *
+     * @param frames frames in the order of their times.
+     */
+    void setNormalFrames(final List&lt;USDAModel.Frame&gt; frames) {
+<span class="fc" id="L393">        normalFrames = List.copyOf(frames);</span>
+<span class="fc" id="L394">    }</span>
+
+    /**
+     * Sets the primitive of the prim.
+     *
+     * @param index position in the primitives of the model.
+     */
+    void setPrimitive(final int index) {
+<span class="fc" id="L402">        primitive = index;</span>
+<span class="fc" id="L403">    }</span>
+
+    /**
+     * Gets the first target of a relationship of the prim or of the nearest ancestor that declares it.
+     *
+     * @param relationship name of the relationship.
+     * @return the target, or null if none declares it or the one that does it has no target.
+     */
+    private String inheritedTarget(final String relationship) {
+<span class="fc" id="L412">        final var targets = tokens(relationship);</span>
+<span class="fc bfc" id="L413" title="All 2 branches covered.">        if (targets != null) {</span>
+<span class="fc bfc" id="L414" title="All 2 branches covered.">            return targets.isEmpty() ? null : targets.getFirst();</span>
+        }
+<span class="fc bfc" id="L416" title="All 2 branches covered.">        return parent != null ? parent.inheritedTarget(relationship) : null;</span>
+    }
+
+    /**
+     * Type of a prim that is kept for the scene.
+     */
+<span class="fc" id="L422">    enum Type {</span>
+
+        /**
+         * {@code Xform}, {@code Scope} or a prim without type.
+         */
+<span class="fc" id="L427">        CONTAINER,</span>
+
+        /**
+         * {@code SkelRoot}.
+         */
+<span class="fc" id="L432">        SKEL_ROOT,</span>
+
+        /**
+         * {@code Mesh}, {@code Points} or {@code BasisCurves}.
+         */
+<span class="fc" id="L437">        GEOMETRY,</span>
+
+        /**
+         * {@code Camera}.
+         */
+<span class="fc" id="L442">        CAMERA,</span>
+
+        /**
+         * {@code Skeleton}.
+         */
+<span class="fc" id="L447">        SKELETON,</span>
+
+        /**
+         * {@code SkelAnimation}.
+         */
+<span class="fc" id="L452">        SKEL_ANIMATION,</span>
+
+        /**
+         * {@code BlendShape}.
+         */
+<span class="fc" id="L457">        BLEND_SHAPE</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

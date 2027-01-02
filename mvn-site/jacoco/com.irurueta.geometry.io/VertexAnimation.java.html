@@ -1,0 +1,239 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>VertexAnimation.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">VertexAnimation.java</span></div><h1>VertexAnimation.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2027 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+/**
+ * Animation of the vertices of a mesh: their positions, their normals, or both, at a sequence of times. Each one has
+ * its own times, in seconds, and its own frames, one per time.
+ * &lt;p&gt;
+ * It belongs to a {@link Scene}, which closes it. Chunks refer to it through a {@link VertexAnimationBinding}. Its
+ * getters also work after it has been closed, but its frames cannot be read anymore.
+ * &lt;p&gt;
+ * Instances are immutable, apart from being closed, hence they can be shared by several threads. Times are held in
+ * the heap; frames are where their {@link VertexFrames} keep them.
+ * &lt;p&gt;
+ * This is a local type because no irurueta dependency has vertex animations.
+ */
+public final class VertexAnimation {
+
+    /**
+     * Name, or null.
+     */
+    private final String name;
+
+    /**
+     * Times of the frames of the positions, empty if they are not animated.
+     */
+    private final double[] positionTimes;
+
+    /**
+     * Frames of the positions, or null.
+     */
+    private final VertexFrames positionFrames;
+
+    /**
+     * Times of the frames of the normals, empty if they are not animated.
+     */
+    private final double[] normalTimes;
+
+    /**
+     * Frames of the normals, or null.
+     */
+    private final VertexFrames normalFrames;
+
+    /**
+     * Constructor. This instance takes the ownership of the frames, which are closed with its scene.
+     *
+     * @param name           name of the animation, or null.
+     * @param positionTimes  times in seconds of the frames of the positions, or null if they are not animated. It is
+     *                       copied.
+     * @param positionFrames frames of the positions, or null if they are not animated.
+     * @param normalTimes    times in seconds of the frames of the normals, or null if they are not animated. It is
+     *                       copied.
+     * @param normalFrames   frames of the normals, or null if they are not animated.
+     * @throws IllegalArgumentException if neither positions nor normals are animated, only one of the times and the
+     *                                  frames of positions or normals is null, times are empty, not finite or not
+     *                                  strictly ascending, or their number is not the number of frames.
+     */
+    public VertexAnimation(final String name, final double[] positionTimes, final VertexFrames positionFrames,
+<span class="fc" id="L72">                           final double[] normalTimes, final VertexFrames normalFrames) {</span>
+<span class="fc bfc" id="L73" title="All 4 branches covered.">        if (positionFrames == null &amp;&amp; normalFrames == null) {</span>
+<span class="fc" id="L74">            throw new IllegalArgumentException(&quot;positions or normals must be animated&quot;);</span>
+        }
+<span class="fc" id="L76">        this.name = name;</span>
+<span class="fc" id="L77">        this.positionTimes = checkTimes(positionTimes, positionFrames, &quot;position&quot;);</span>
+<span class="fc" id="L78">        this.positionFrames = positionFrames;</span>
+<span class="fc" id="L79">        this.normalTimes = checkTimes(normalTimes, normalFrames, &quot;normal&quot;);</span>
+<span class="fc" id="L80">        this.normalFrames = normalFrames;</span>
+<span class="fc" id="L81">    }</span>
+
+    /**
+     * Gets the name of this animation.
+     *
+     * @return name, or null.
+     */
+    public String getName() {
+<span class="fc" id="L89">        return name;</span>
+    }
+
+    /**
+     * Gets the number of frames of the positions.
+     *
+     * @return number of frames, or 0 if positions are not animated.
+     */
+    public int getPositionFrameCount() {
+<span class="fc" id="L98">        return positionTimes.length;</span>
+    }
+
+    /**
+     * Gets the time of a frame of the positions.
+     *
+     * @param frame index of the frame.
+     * @return time in seconds.
+     * @throws IllegalArgumentException if there is no such frame.
+     */
+    public double getPositionTime(final int frame) {
+<span class="fc" id="L109">        return getTime(positionTimes, frame);</span>
+    }
+
+    /**
+     * Gets the number of points of each frame of the positions.
+     *
+     * @return number of points, or 0 if positions are not animated.
+     */
+    public long getPositionElementCount() {
+<span class="fc bfc" id="L118" title="All 2 branches covered.">        return positionFrames == null ? 0L : positionFrames.getElementCount();</span>
+    }
+
+    /**
+     * Gets the number of frames of the normals.
+     *
+     * @return number of frames, or 0 if normals are not animated.
+     */
+    public int getNormalFrameCount() {
+<span class="fc" id="L127">        return normalTimes.length;</span>
+    }
+
+    /**
+     * Gets the time of a frame of the normals.
+     *
+     * @param frame index of the frame.
+     * @return time in seconds.
+     * @throws IllegalArgumentException if there is no such frame.
+     */
+    public double getNormalTime(final int frame) {
+<span class="fc" id="L138">        return getTime(normalTimes, frame);</span>
+    }
+
+    /**
+     * Gets the number of normals of each frame of the normals.
+     *
+     * @return number of normals, or 0 if normals are not animated.
+     */
+    public long getNormalElementCount() {
+<span class="fc bfc" id="L147" title="All 2 branches covered.">        return normalFrames == null ? 0L : normalFrames.getElementCount();</span>
+    }
+
+    /**
+     * Indicates whether all the frames of this animation are held in the heap.
+     *
+     * @return true if no frame needs any input to be read, false otherwise.
+     */
+    public boolean isInMemory() {
+<span class="fc bfc" id="L156" title="All 6 branches covered.">        return (positionFrames == null || positionFrames.isInMemory())</span>
+<span class="fc bfc" id="L157" title="All 2 branches covered.">                &amp;&amp; (normalFrames == null || normalFrames.isInMemory());</span>
+    }
+
+    /**
+     * Gets the frames of the positions.
+     *
+     * @return frames, or null if positions are not animated.
+     */
+    VertexFrames getPositionFrames() {
+<span class="fc" id="L166">        return positionFrames;</span>
+    }
+
+    /**
+     * Gets the frames of the normals.
+     *
+     * @return frames, or null if normals are not animated.
+     */
+    VertexFrames getNormalFrames() {
+<span class="fc" id="L175">        return normalFrames;</span>
+    }
+
+    /**
+     * Closes the frames of the positions and of the normals. The frames of the normals are closed even if closing
+     * those of the positions fails.
+     */
+    void close() {
+        try {
+<span class="fc bfc" id="L184" title="All 2 branches covered.">            if (positionFrames != null) {</span>
+<span class="fc" id="L185">                positionFrames.close();</span>
+            }
+        } finally {
+<span class="fc bfc" id="L188" title="All 2 branches covered.">            if (normalFrames != null) {</span>
+<span class="fc" id="L189">                normalFrames.close();</span>
+            }
+        }
+<span class="fc" id="L192">    }</span>
+
+    /**
+     * Checks the times of some frames.
+     *
+     * @param times  times, or null.
+     * @param frames frames, or null.
+     * @param kind   what is animated, for the message.
+     * @return a copy of the times, empty if there are neither times nor frames.
+     * @throws IllegalArgumentException if only one of them is null, times are empty, not finite or not strictly
+     *                                  ascending, or their number is not the number of frames.
+     */
+    private static double[] checkTimes(final double[] times, final VertexFrames frames, final String kind) {
+<span class="fc bfc" id="L205" title="All 4 branches covered.">        if (times == null &amp;&amp; frames == null) {</span>
+<span class="fc" id="L206">            return new double[0];</span>
+        }
+<span class="fc bfc" id="L208" title="All 4 branches covered.">        if (times == null || frames == null) {</span>
+<span class="fc" id="L209">            throw new IllegalArgumentException(&quot;both &quot; + kind + &quot; times and frames are needed&quot;);</span>
+        }
+<span class="fc bfc" id="L211" title="All 4 branches covered.">        if (times.length == 0 || times.length != frames.getFrameCount()) {</span>
+<span class="fc" id="L212">            throw new IllegalArgumentException(&quot;there must be at least one frame and one &quot; + kind</span>
+                    + &quot; time for each one&quot;);
+        }
+<span class="fc" id="L215">        final var copy = times.clone();</span>
+<span class="fc bfc" id="L216" title="All 2 branches covered.">        for (var i = 0; i &lt; copy.length; i++) {</span>
+<span class="fc bfc" id="L217" title="All 6 branches covered.">            if (!Double.isFinite(copy[i]) || i &gt; 0 &amp;&amp; copy[i] &lt;= copy[i - 1]) {</span>
+<span class="fc" id="L218">                throw new IllegalArgumentException(kind + &quot; times must be finite and strictly ascending&quot;);</span>
+            }
+        }
+<span class="fc" id="L221">        return copy;</span>
+    }
+
+    /**
+     * Gets one of some times.
+     *
+     * @param times times.
+     * @param frame index of the frame.
+     * @return the time.
+     * @throws IllegalArgumentException if there is no such frame.
+     */
+    private static double getTime(final double[] times, final int frame) {
+<span class="fc bfc" id="L233" title="All 4 branches covered.">        if (frame &lt; 0 || frame &gt;= times.length) {</span>
+<span class="fc" id="L234">            throw new IllegalArgumentException(&quot;there is no frame &quot; + frame);</span>
+        }
+<span class="fc" id="L236">        return times[frame];</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

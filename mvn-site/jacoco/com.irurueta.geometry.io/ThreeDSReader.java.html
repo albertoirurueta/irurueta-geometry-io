@@ -1,0 +1,537 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ThreeDSReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">ThreeDSReader.java</span></div><h1>ThreeDSReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.io.internal.threeds.ThreeDSChunkBuilder;
+import com.irurueta.geometry.io.internal.threeds.ThreeDSChunkReader;
+import com.irurueta.geometry.io.internal.threeds.ThreeDSFormat;
+import com.irurueta.geometry.io.internal.threeds.ThreeDSMaterialDecoder;
+import com.irurueta.geometry.io.internal.threeds.ThreeDSMesh;
+import com.irurueta.geometry.io.internal.threeds.ThreeDSMeshReader;
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Reads 3D meshes and materials stored in 3DS files of Autodesk 3D Studio.
+ * Data is read in chunks containing a limited number of vertices.
+ * &lt;p&gt;
+ * A 3DS file is a tree of chunks, each one made of an identifier (16 bits), a size (32 bits, header included) and its
+ * content, all little endian. The subset that is read is: the materials ({@code MAT_ENTRY}: name, ambient, diffuse
+ * and specular colours, shininess, transparency, two sided flag and the file name of the texture map, returned as the
+ * diffuse texture map of a {@link ThreeDSMaterial}) and the triangle meshes ({@code N_TRI_OBJECT}: points, texture
+ * coordinates, faces, material groups, smoothing groups and the mesh matrix of each named object). The keyframer
+ * ({@code KFDATA}: hierarchy, pivots and animation), cameras, lights, texture maps other than the diffuse one, scale,
+ * offset and tiling of maps, {@code MASTER_SCALE}, objects without faces and unknown chunks are skipped.
+ * &lt;p&gt;
+ * Rules followed when reading:
+ * &lt;ul&gt;
+ * &lt;li&gt;One chunk is returned for each object and material, split again when it exceeds the maximum number of vertices
+ * in a chunk. The name of the object is the name of its chunks. A face listed in several material groups takes the
+ * last one, and a group that names an unknown material gives chunks without material. When several materials share
+ * a name, the first one is used.&lt;/li&gt;
+ * &lt;li&gt;Normals are computed from the smoothing groups: each corner receives the area weighted sum of the normals of
+ * the faces that share its position and a smoothing group with its face. A face without smoothing group is flat.&lt;/li&gt;
+ * &lt;li&gt;Coordinates are returned as stored (world space, Z up, in the units of the file): {@code MASTER_SCALE} is not
+ * applied. When the determinant of the mesh matrix is negative (a mirrored object), its vertices are reflected through
+ * the plane of the local Y and Z axes of the object, as lib3ds, MeshLab and Assimp do. Texture coordinates are not
+ * flipped, because 3DS has the origin at the bottom as this library. They are used only when there is one for each
+ * point.&lt;/li&gt;
+ * &lt;li&gt;Shininess {@code s} (0 to 1) is stored as the specular coefficient {@code 2^(10 s)} and transparency as the
+ * percentage of the file (0 opaque, 100 transparent). Names are decoded as ISO-8859-1.&lt;/li&gt;
+ * &lt;li&gt;Texture maps are referred to by file name, as in PLY: the diffuse texture map of the material has the name
+ * stored in the file, and writers request the image from their listener or find it next to the source file.&lt;/li&gt;
+ * &lt;/ul&gt;
+ * Limits of the format: an object has at most 65535 vertices and 65535 faces, so each object is processed in memory
+ * and the heap never grows with the size of the file. Only the materials and one object are kept at any time. Only the
+ * first {@code MDATA} chunk of the file is read. A malformed chunk (smaller than its header, ending after its parent,
+ * truncated or with a face index out of range) is a {@link GeometryDataException}.
+ */
+public class ThreeDSReader extends GeometryReader {
+
+    /**
+     * Amount of progress variation (1%) used to notify progress.
+     */
+    public static final float PROGRESS_DELTA = 0.01f;
+
+    /**
+     * Iterator in charge of reading file data in chunks.
+     */
+    private ThreeDSReaderIterator readerIterator;
+
+    /**
+     * Materials of the last reading, in file order.
+     */
+<span class="fc" id="L81">    private List&lt;ThreeDSMaterial&gt; materials = List.of();</span>
+
+    /**
+     * Constructor.
+     */
+<span class="fc" id="L86">    public ThreeDSReader() {</span>
+<span class="fc" id="L87">        readerIterator = null;</span>
+<span class="fc" id="L88">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
+     *                           created.
+     * @throws IllegalArgumentException if maximum number of vertices allowed in
+     *                                  a chunk is lower than 1.
+     */
+<span class="fc" id="L99">    public ThreeDSReader(final int maxVerticesInChunk) {</span>
+<span class="fc" id="L100">        readerIterator = null;</span>
+<span class="fc" id="L101">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L102">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f file to be read.
+     * @throws IOException if an I/O error occurs.
+     */
+    public ThreeDSReader(final File f) throws IOException {
+<span class="fc" id="L111">        super(f);</span>
+<span class="fc" id="L112">        readerIterator = null;</span>
+<span class="fc" id="L113">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                  file to be read.
+     * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
+     *                           created.
+     * @throws IllegalArgumentException if maximum number of vertices allowed in
+     *                                  a chunk is lower than 1.
+     * @throws IOException              if an I/O error occurs.
+     */
+    public ThreeDSReader(final File f, final int maxVerticesInChunk) throws IOException {
+<span class="fc" id="L127">        super(f);</span>
+<span class="fc" id="L128">        readerIterator = null;</span>
+<span class="fc" id="L129">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L130">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener listener to be notified of reading progress and when
+     *                 reading process starts or finishes.
+     */
+    public ThreeDSReader(final GeometryReaderListener listener) {
+<span class="fc" id="L139">        super(listener);</span>
+<span class="fc" id="L140">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener           listener to be notified of reading progress and when
+     *                           reading process starts or finishes.
+     * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
+     *                           created.
+     * @throws IllegalArgumentException if maximum number of vertices allowed in
+     *                                  a chunk is lower than 1.
+     */
+    public ThreeDSReader(final GeometryReaderListener listener, final int maxVerticesInChunk) {
+<span class="fc" id="L154">        super(listener);</span>
+<span class="fc" id="L155">        readerIterator = null;</span>
+<span class="fc" id="L156">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L157">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading progress and when
+     *                 reading process starts or finishes.
+     * @throws IOException if an I/O error occurs.
+     */
+    public ThreeDSReader(final File f, final GeometryReaderListener listener) throws IOException {
+<span class="fc" id="L168">        super(f, listener);</span>
+<span class="fc" id="L169">        readerIterator = null;</span>
+<span class="fc" id="L170">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                  file to be read.
+     * @param listener           listener to be notified of reading progress and when
+     *                           reading process starts or finishes.
+     * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
+     *                           created.
+     * @throws IllegalArgumentException if maximum number of vertices allowed in
+     *                                  a chunk is lower than 1.
+     * @throws IOException              if an I/O error occurs.
+     */
+    public ThreeDSReader(final File f, final GeometryReaderListener listener, final int maxVerticesInChunk)
+            throws IOException {
+<span class="fc" id="L187">        super(f, listener);</span>
+<span class="fc" id="L188">        readerIterator = null;</span>
+<span class="fc" id="L189">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L190">    }</span>
+
+    /**
+     * If reader is ready to start reading a file.
+     * This is true once a file has been provided.
+     *
+     * @return true if ready to start reading a file, false otherwise.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc" id="L200">        return hasFile();</span>
+    }
+
+    /**
+     * Returns mesh format supported by this class, which is {@link GeometryFormat#THREE_DS}.
+     *
+     * @return mesh format supported by this class.
+     */
+    @Override
+    public GeometryFormat getGeometryFormat() {
+<span class="fc" id="L210">        return GeometryFormat.THREE_DS;</span>
+    }
+
+    /**
+     * Determines if provided file is a valid file that can be read by this reader.
+     * A file is valid if it starts with a {@code M3DMAGIC} chunk that fits in the file and, when it has room for a
+     * child, whose first child is a version, a mesh data or a keyframer chunk. A file without mesh data is valid and
+     * gives no chunks. The file access is left at the start of the file, so the file can be validated several times and
+     * read afterwards.
+     *
+     * @return true if file is valid, false otherwise.
+     * @throws LockedException raised if this instance is already locked.
+     * @throws IOException     if an I/O error occurs.
+     */
+    @Override
+    public boolean isValidFile() throws LockedException, IOException {
+<span class="fc" id="L226">        checkCanValidateFile();</span>
+        try {
+<span class="fc" id="L228">            final var head = new byte[ThreeDSFormat.HEAD_SIZE];</span>
+<span class="fc" id="L229">            fileAccess.seek(0);</span>
+<span class="fc" id="L230">            final var length = Math.max(fileAccess.read(head, 0, ThreeDSFormat.HEAD_SIZE), 0);</span>
+<span class="fc" id="L231">            return ThreeDSFormat.isThreeDSHead(head, length, file.length());</span>
+        } finally {
+<span class="fc" id="L233">            fileAccess.seek(0);</span>
+        }
+    }
+
+    /**
+     * Starts the reading process of provided file.
+     * This method returns a DataChunkIterator to start the iterative process to
+     * read a file in small chunks of data.
+     *
+     * @return a reader iterator to read the file in a step-by-step process.
+     * @throws LockedException       raised if this instance is already locked.
+     * @throws NotReadyException     raised if this instance is not yet ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
+     */
+    @Override
+    public DataChunkIterator read() throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc" id="L250">        prepareReading();</span>
+
+        // do not leave this reader locked if file cannot be read
+<span class="fc" id="L253">        readerIterator = readReleasingLockOnFailure(this::createIterator);</span>
+<span class="fc" id="L254">        readerIterator.setListener(createRestartingIteratorListener());</span>
+<span class="fc bfc" id="L255" title="All 2 branches covered.">        if (!readerIterator.hasNext()) {</span>
+            // nothing to iterate (no objects with faces), so reading is over
+<span class="fc" id="L257">            readerIterator.finish();</span>
+        }
+<span class="fc" id="L259">        return readerIterator;</span>
+    }
+
+    /**
+     * Gets the materials of the last reading that have a diffuse texture map.
+     *
+     * @return materials with texture, empty before reading.
+     */
+    @Override
+    List&lt;Material&gt; getTextureMaterials() {
+<span class="fc" id="L269">        final var result = new ArrayList&lt;Material&gt;();</span>
+<span class="fc bfc" id="L270" title="All 2 branches covered.">        for (final var material : materials) {</span>
+<span class="fc bfc" id="L271" title="All 2 branches covered.">            if (material.getDiffuseTextureMap() != null) {</span>
+<span class="fc" id="L272">                result.add(material);</span>
+            }
+<span class="fc" id="L274">        }</span>
+<span class="fc" id="L275">        return result;</span>
+    }
+
+    /**
+     * Reads the materials of the file and creates the iterator over its objects.
+     *
+     * @return iterator.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file data is corrupt or cannot be understood.
+     */
+    private ThreeDSReaderIterator createIterator() throws IOException, GeometryDataException {
+<span class="fc" id="L286">        final var fileLength = file.length();</span>
+<span class="fc" id="L287">        fileAccess.seek(0);</span>
+<span class="fc" id="L288">        final var root = ThreeDSChunkReader.readChild(fileAccess, fileLength);</span>
+<span class="fc bfc" id="L289" title="All 2 branches covered.">        if (root.getChunkId() != ThreeDSChunk.M3DMAGIC) {</span>
+<span class="fc" id="L290">            throw new GeometryDataException(&quot;File does not start with a 3DS main chunk&quot;);</span>
+        }
+
+<span class="fc" id="L293">        final var fileMaterials = new ArrayList&lt;ThreeDSMaterial&gt;();</span>
+<span class="fc" id="L294">        var dataStart = -1L;</span>
+<span class="fc" id="L295">        var dataEnd = -1L;</span>
+<span class="fc" id="L296">        final var rootEnd = root.getEndStreamPosition();</span>
+<span class="fc bfc" id="L297" title="All 4 branches covered.">        while (dataStart &lt; 0 &amp;&amp; fileAccess.getPosition() &lt; rootEnd) {</span>
+<span class="fc" id="L298">            final var child = ThreeDSChunkReader.readChild(fileAccess, rootEnd);</span>
+<span class="fc bfc" id="L299" title="All 2 branches covered.">            if (child.getChunkId() == ThreeDSChunk.MDATA) {</span>
+<span class="fc" id="L300">                dataStart = fileAccess.getPosition();</span>
+<span class="fc" id="L301">                dataEnd = child.getEndStreamPosition();</span>
+<span class="fc" id="L302">                readMaterials(dataEnd, fileMaterials);</span>
+            }
+<span class="fc" id="L304">            ThreeDSChunkReader.skip(fileAccess, child);</span>
+<span class="fc" id="L305">        }</span>
+<span class="fc bfc" id="L306" title="All 2 branches covered.">        if (dataStart &lt; 0) {</span>
+<span class="fc" id="L307">            dataStart = dataEnd = 0;</span>
+        }
+<span class="fc" id="L309">        materials = fileMaterials;</span>
+<span class="fc" id="L310">        return new ThreeDSReaderIterator(this, fileLength, dataStart, dataEnd);</span>
+    }
+
+    /**
+     * Reads every material of the mesh data chunk, leaving the file access at the end of the chunk.
+     *
+     * @param dataEnd  end of the mesh data chunk.
+     * @param produced list where materials are added in file order.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file data is corrupt or cannot be understood.
+     */
+    private void readMaterials(final long dataEnd, final List&lt;ThreeDSMaterial&gt; produced)
+            throws IOException, GeometryDataException {
+<span class="fc bfc" id="L323" title="All 2 branches covered.">        while (fileAccess.getPosition() &lt; dataEnd) {</span>
+<span class="fc" id="L324">            final var child = ThreeDSChunkReader.readChild(fileAccess, dataEnd);</span>
+<span class="fc bfc" id="L325" title="All 2 branches covered.">            if (child.getChunkId() == ThreeDSChunk.MAT_ENTRY) {</span>
+<span class="fc" id="L326">                produced.add(ThreeDSMaterialDecoder.read(fileAccess, child, produced.size()));</span>
+            }
+<span class="fc" id="L328">            ThreeDSChunkReader.skip(fileAccess, child);</span>
+<span class="fc" id="L329">        }</span>
+<span class="fc" id="L330">    }</span>
+
+    /**
+     * Iterator that reads the objects of the file one by one and returns their chunks.
+     */
+    private static class ThreeDSReaderIterator implements DataChunkIterator {
+
+        /**
+         * Reference to reader reading the file.
+         */
+        private final ThreeDSReader reader;
+
+        /**
+         * Length of the file in bytes.
+         */
+        private final long fileLength;
+
+        /**
+         * End of the mesh data chunk.
+         */
+        private final long dataEnd;
+
+        /**
+         * Index of each material by name.
+         */
+<span class="fc" id="L355">        private final Map&lt;String, Integer&gt; materialIndices = new HashMap&lt;&gt;();</span>
+
+        /**
+         * Reader of the meshes.
+         */
+<span class="fc" id="L360">        private final ThreeDSMeshReader meshReader = new ThreeDSMeshReader();</span>
+
+        /**
+         * Mesh being converted into chunks.
+         */
+<span class="fc" id="L365">        private final ThreeDSMesh mesh = new ThreeDSMesh();</span>
+
+        /**
+         * Builder of chunks.
+         */
+        private final ThreeDSChunkBuilder builder;
+
+        /**
+         * Position of the next child of the mesh data chunk to be read.
+         */
+        private long childPosition;
+
+        /**
+         * Progress last notified.
+         */
+        private float lastProgress;
+
+        /**
+         * Listener notified when the iterator finishes.
+         */
+        private DataChunkIteratorListener listener;
+
+        /**
+         * Constructor. It prepares the first chunk.
+         *
+         * @param reader     reader reading the file.
+         * @param fileLength length of the file in bytes.
+         * @param dataStart  start of the children of the mesh data chunk.
+         * @param dataEnd    end of the mesh data chunk.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         */
+        ThreeDSReaderIterator(final ThreeDSReader reader, final long fileLength, final long dataStart,
+<span class="fc" id="L398">                              final long dataEnd) throws IOException, GeometryDataException {</span>
+<span class="fc" id="L399">            this.reader = reader;</span>
+<span class="fc" id="L400">            this.fileLength = fileLength;</span>
+<span class="fc" id="L401">            this.dataEnd = dataEnd;</span>
+<span class="fc" id="L402">            childPosition = dataStart;</span>
+<span class="fc" id="L403">            builder = new ThreeDSChunkBuilder(reader.getEffectiveMaxVerticesInChunk());</span>
+<span class="fc bfc" id="L404" title="All 2 branches covered.">            for (var i = 0; i &lt; reader.materials.size(); i++) {</span>
+<span class="fc" id="L405">                final var name = reader.materials.get(i).getMaterialName();</span>
+<span class="pc bpc" id="L406" title="1 of 2 branches missed.">                if (name != null) {</span>
+<span class="fc" id="L407">                    materialIndices.putIfAbsent(name, i);</span>
+                }
+            }
+<span class="fc" id="L410">            prepareNext();</span>
+<span class="fc" id="L411">        }</span>
+
+        /**
+         * Sets the listener notified when the iterator finishes.
+         *
+         * @param listener listener to be set.
+         */
+        public void setListener(final DataChunkIteratorListener listener) {
+<span class="fc" id="L419">            this.listener = listener;</span>
+<span class="fc" id="L420">        }</span>
+
+        /**
+         * Indicates if there is another chunk of data to be read.
+         *
+         * @return true if there is another chunk of data, false otherwise.
+         */
+        @Override
+        public boolean hasNext() {
+<span class="fc" id="L429">            return builder.hasNext();</span>
+        }
+
+        /**
+         * Reads and returns next chunk of data, if available.
+         *
+         * @return next chunk of data.
+         * @throws NotAvailableException thrown if no more data is available.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        @Override
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
+<span class="pc bpc" id="L442" title="1 of 2 branches missed.">            if (reader.fileAccess == null) {</span>
+<span class="nc" id="L443">                throw new IOException();</span>
+            }
+<span class="fc bfc" id="L445" title="All 2 branches covered.">            if (!hasNext()) {</span>
+<span class="fc" id="L446">                throw new NotAvailableException();</span>
+            }
+<span class="fc" id="L448">            return reader.readChunkReleasingLockOnFailure(this::readNextChunk);</span>
+        }
+
+        /**
+         * Notifies that the iterator finished and closes the file access.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        void finish() throws IOException {
+<span class="pc bpc" id="L457" title="1 of 2 branches missed.">            if (listener != null) {</span>
+<span class="fc" id="L458">                listener.onIteratorFinished(this);</span>
+            }
+<span class="fc" id="L460">            reader.fileAccess.close();</span>
+<span class="fc" id="L461">        }</span>
+
+        /**
+         * Builds the next chunk, prepares the following one and notifies progress and the end.
+         *
+         * @return chunk.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         */
+        private DataChunk readNextChunk() throws IOException, GeometryDataException {
+<span class="fc" id="L471">            final var chunk = builder.next();</span>
+<span class="fc bfc" id="L472" title="All 2 branches covered.">            if (!builder.hasNext()) {</span>
+<span class="fc" id="L473">                prepareNext();</span>
+            }
+
+<span class="fc bfc" id="L476" title="All 2 branches covered.">            final var finished = !builder.hasNext();</span>
+<span class="fc bfc" id="L477" title="All 2 branches covered.">            if (reader.listener != null) {</span>
+<span class="fc bfc" id="L478" title="All 2 branches covered.">                final var progress = finished ? 1.0f : (float) reader.fileAccess.getPosition() / fileLength;</span>
+<span class="pc bpc" id="L479" title="1 of 6 branches missed.">                if (finished || (progress &lt; 1.0f &amp;&amp; progress - lastProgress &gt;= PROGRESS_DELTA)) {</span>
+<span class="fc" id="L480">                    lastProgress = progress;</span>
+<span class="fc" id="L481">                    reader.listener.onReadProgressChange(reader, progress);</span>
+                }
+            }
+<span class="fc bfc" id="L484" title="All 2 branches covered.">            if (finished) {</span>
+<span class="fc" id="L485">                finish();</span>
+            }
+<span class="fc" id="L487">            return chunk;</span>
+        }
+
+        /**
+         * Reads objects until one has faces and its chunks are ready, or the end of the mesh data is reached.
+         *
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         */
+        private void prepareNext() throws IOException, GeometryDataException {
+<span class="fc" id="L497">            final var fileAccess = reader.fileAccess;</span>
+<span class="fc bfc" id="L498" title="All 2 branches covered.">            while (childPosition &lt; dataEnd) {</span>
+<span class="fc" id="L499">                fileAccess.seek(childPosition);</span>
+<span class="fc" id="L500">                final var child = ThreeDSChunkReader.readChild(fileAccess, dataEnd);</span>
+<span class="fc" id="L501">                childPosition = child.getEndStreamPosition();</span>
+<span class="fc bfc" id="L502" title="All 2 branches covered.">                if (child.getChunkId() == ThreeDSChunk.NAMED_OBJECT</span>
+<span class="fc bfc" id="L503" title="All 2 branches covered.">                        &amp;&amp; readObject(fileAccess, child)) {</span>
+<span class="fc" id="L504">                    return;</span>
+                }
+<span class="fc" id="L506">            }</span>
+<span class="fc" id="L507">        }</span>
+
+        /**
+         * Reads a named object.
+         *
+         * @param fileAccess file access positioned after the header of the object.
+         * @param object the {@code NAMED_OBJECT} chunk.
+         * @return true if the object has a triangle mesh with faces, whose chunks are ready.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         */
+        private boolean readObject(final AbstractFileAccess fileAccess, final ThreeDSChunk object)
+                throws IOException, GeometryDataException {
+<span class="fc" id="L520">            final var name = ThreeDSChunkReader.readName(fileAccess, object.getEndStreamPosition());</span>
+<span class="fc" id="L521">            final var end = object.getEndStreamPosition();</span>
+<span class="fc bfc" id="L522" title="All 2 branches covered.">            while (fileAccess.getPosition() &lt; end) {</span>
+<span class="fc" id="L523">                final var child = ThreeDSChunkReader.readChild(fileAccess, end);</span>
+<span class="fc bfc" id="L524" title="All 2 branches covered.">                if (child.getChunkId() == ThreeDSChunk.N_TRI_OBJECT) {</span>
+<span class="fc bfc" id="L525" title="All 2 branches covered.">                    if (meshReader.read(fileAccess, child, name, materialIndices, mesh)) {</span>
+<span class="fc" id="L526">                        builder.start(mesh, reader.materials);</span>
+<span class="fc" id="L527">                        return true;</span>
+                    }
+<span class="fc" id="L529">                    return false;</span>
+                }
+<span class="fc" id="L531">                ThreeDSChunkReader.skip(fileAccess, child);</span>
+<span class="fc" id="L532">            }</span>
+<span class="fc" id="L533">            return false;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

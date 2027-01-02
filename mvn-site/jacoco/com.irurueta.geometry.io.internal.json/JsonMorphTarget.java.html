@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>JsonMorphTarget.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.json</a> &gt; <span class="el_source">JsonMorphTarget.java</span></div><h1>JsonMorphTarget.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.json;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.internal.binary.BinaryV3Format;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Morph target of a chunk of a document, whose arrays of deltas are either held in the heap or staged in a file.
+ *
+ * @param name          name of the target, or null.
+ * @param defaultWeight weight of the target in the rest pose, which is finite.
+ * @param positions     deltas of the positions, or null.
+ * @param normals       deltas of the normals, or null.
+ * @param &lt;T&gt;           type of the arrays of deltas.
+ */
+<span class="fc" id="L35">record JsonMorphTarget&lt;T&gt;(String name, double defaultWeight, T positions, T normals) {</span>
+
+    /**
+     * Keys of a morph target that cannot be repeated.
+     */
+<span class="fc" id="L40">    private static final Set&lt;String&gt; KEYS = Set.of(JsonV2Format.KEY_NAME, JsonV2Format.KEY_DEFAULT_WEIGHT,</span>
+            JsonV2Format.KEY_POSITIONS, JsonV2Format.KEY_NORMALS);
+
+    /**
+     * Reads the array of morph targets of a chunk. Unknown members are skipped, and a missing default weight is zero.
+     *
+     * @param parser parser of the document, placed at the value of the member.
+     * @param deltas reads an array of deltas, which the parser is placed at.
+     * @param &lt;T&gt;    type of the arrays of deltas.
+     * @return the morph targets.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a morph target is not valid.
+     */
+    static &lt;T&gt; List&lt;JsonMorphTarget&lt;T&gt;&gt; parse(final JsonParser parser, final DeltaReader&lt;T&gt; deltas)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L55">        final var result = new ArrayList&lt;JsonMorphTarget&lt;T&gt;&gt;();</span>
+<span class="fc" id="L56">        parser.beginArray();</span>
+<span class="fc bfc" id="L57" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc" id="L58">            result.add(parseTarget(parser, deltas));</span>
+        }
+<span class="fc" id="L60">        parser.endArray();</span>
+<span class="fc" id="L61">        return result;</span>
+    }
+
+    /**
+     * Reads a morph target.
+     *
+     * @param parser parser of the document.
+     * @param deltas reads an array of deltas.
+     * @param &lt;T&gt;    type of the arrays of deltas.
+     * @return the morph target.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the morph target is not valid.
+     */
+    private static &lt;T&gt; JsonMorphTarget&lt;T&gt; parseTarget(final JsonParser parser, final DeltaReader&lt;T&gt; deltas)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L76">        String name = null;</span>
+<span class="fc" id="L77">        var defaultWeight = 0.0;</span>
+<span class="fc" id="L78">        T positions = null;</span>
+<span class="fc" id="L79">        T normals = null;</span>
+<span class="fc" id="L80">        final var seen = new HashSet&lt;String&gt;();</span>
+<span class="fc" id="L81">        parser.beginObject();</span>
+<span class="fc bfc" id="L82" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc" id="L83">            final var key = parser.nextName();</span>
+<span class="fc" id="L84">            AbstractJsonGeometryParser.checkRepeated(KEYS, seen, key);</span>
+<span class="fc bfc" id="L85" title="All 5 branches covered.">            switch (key) {</span>
+                case JsonV2Format.KEY_NAME -&gt; {
+<span class="fc" id="L87">                    name = parser.nextString();</span>
+<span class="fc bfc" id="L88" title="All 2 branches covered.">                    if (name.length() &gt; BinaryV3Format.MAX_NAME_LENGTH) {</span>
+<span class="fc" id="L89">                        throw new GeometryDataException(&quot;The name is too long&quot;);</span>
+                    }
+                }
+                case JsonV2Format.KEY_DEFAULT_WEIGHT -&gt; {
+<span class="fc" id="L93">                    defaultWeight = parser.nextDouble();</span>
+<span class="pc bpc" id="L94" title="1 of 2 branches missed.">                    if (!Double.isFinite(defaultWeight)) {</span>
+<span class="nc" id="L95">                        throw new GeometryDataException(&quot;The default weight is not finite&quot;);</span>
+                    }
+                }
+<span class="fc" id="L98">                case JsonV2Format.KEY_POSITIONS -&gt; positions = deltas.read();</span>
+<span class="fc" id="L99">                case JsonV2Format.KEY_NORMALS -&gt; normals = deltas.read();</span>
+<span class="fc" id="L100">                default -&gt; parser.skipValue();</span>
+            }
+<span class="fc" id="L102">        }</span>
+<span class="fc" id="L103">        parser.endObject();</span>
+<span class="fc" id="L104">        return new JsonMorphTarget&lt;&gt;(name, defaultWeight, positions, normals);</span>
+    }
+
+    /**
+     * Reader of an array of deltas.
+     *
+     * @param &lt;T&gt; type of the result.
+     */
+    @FunctionalInterface
+    interface DeltaReader&lt;T&gt; {
+
+        /**
+         * Reads the array.
+         *
+         * @return the array, or its location.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the array is not valid.
+         */
+        T read() throws IOException, GeometryDataException;
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

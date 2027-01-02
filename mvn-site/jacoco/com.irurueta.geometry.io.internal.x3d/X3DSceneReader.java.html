@@ -1,0 +1,1255 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>X3DSceneReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.x3d</a> &gt; <span class="el_source">X3DSceneReader.java</span></div><h1>X3DSceneReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.x3d;
+
+import com.irurueta.geometry.Quaternion;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.Texture;
+import com.irurueta.geometry.io.TextureWrapMode;
+import com.irurueta.geometry.io.internal.core.MeshStager;
+import com.irurueta.geometry.io.internal.core.StagedMesh;
+import com.irurueta.geometry.io.internal.core.StagedScene;
+import com.irurueta.geometry.io.internal.gltf.GLTFScene;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.Function;
+
+/**
+ * Reads the scene of VRML 2.0 and X3D from the events of {@link X3DClassicParser} or {@link X3DXmlParser} into a
+ * {@link StagedScene}: a mesh for each {@code Shape}, with the transforms of its ancestors applied to its instance.
+ * &lt;p&gt;
+ * The nodes of the mapping are {@code Group}, {@code Transform} ({@code translation}, {@code rotation},
+ * {@code scale}, {@code scaleOrientation}, {@code center}), {@code Anchor}, {@code Billboard}, {@code Collision}
+ * (without its {@code proxy}), {@code StaticGroup}, {@code Switch} ({@code whichChoice}), {@code LOD} (its first
+ * level), {@code Shape}, {@code IndexedFaceSet}, {@code IndexedLineSet}, {@code PointSet}, {@code TriangleSet},
+ * {@code IndexedTriangleSet}, {@code Coordinate}, {@code Normal}, {@code TextureCoordinate}, {@code Color},
+ * {@code ColorRGBA}, {@code Appearance}, {@code Material} ({@code diffuseColor}, {@code ambientIntensity} times the
+ * diffuse color, {@code specularColor}, {@code emissiveColor}, {@code shininess} times 128, {@code transparency}),
+ * {@code ImageTexture} (the first {@code url} that is not a remote address, {@code repeatS}, {@code repeatT}) and
+ * {@code TextureTransform} ({@code scale}, {@code translation}). Any other node is skipped, whole, with everything
+ * inside. The name of the chunks of a shape is its {@code DEF} or that of its nearest named ancestor.
+ * &lt;p&gt;
+ * Every node has a record. A {@code DEF} is registered when it begins and a {@code USE} resolves to that record: a used
+ * group or shape gives again the instances it produced (so the file is not read twice), and a used array, appearance
+ * or geometry is shared. A {@code USE} of a name that was not defined (for instance, inside a skipped node) is ignored,
+ * and one of a node that is still open is a cycle and a {@link GeometryDataException}. The arrays and indices of the
+ * geometries are kept in temporary files and the meshes are built when the geometry ends, so that they can come in any
+ * order; only the records of the nodes are in memory. Nesting is limited to {@link #MAX_DEPTH} levels and the instances
+ * to {@link #MAX_INSTANCES}.
+ * &lt;p&gt;
+ * After {@link #endDocument()}, {@link #getScene()} gives the scene, which the caller closes. Until then, and when a
+ * failure happens, {@link #close()} deletes everything. Instances are not thread safe.
+ */
+public final class X3DSceneReader implements X3DHandler, AutoCloseable {
+
+    /**
+     * Maximum number of levels of nested nodes that are read.
+     */
+    static final int MAX_DEPTH = 64;
+
+    /**
+     * Maximum number of instances of meshes that a scene can have.
+     */
+    static final int MAX_INSTANCES = 1_000_000;
+
+    /**
+     * Number of values of a vector.
+     */
+    private static final int VECTOR = 3;
+
+    /**
+     * Number of values of an axis and an angle.
+     */
+    private static final int AXIS_ANGLE = 4;
+
+    /**
+     * Number of floats of a matrix.
+     */
+    private static final int MATRIX_SIZE = 16;
+
+    /**
+     * Maximum value of a component of a color of a material.
+     */
+    private static final double COLOR_SCALE = 255.0;
+
+    /**
+     * Factor of the shininess of X3D (0 to 1) to the specular coefficient.
+     */
+    private static final double SHININESS_SCALE = 128.0;
+
+    /**
+     * Factor of the transparency (0 to 1) to a percentage.
+     */
+    private static final double PERCENT = 100.0;
+
+    /**
+     * Name of the field {@code diffuseColor}.
+     */
+    private static final String DIFFUSE_COLOR = &quot;diffuseColor&quot;;
+
+    /**
+     * Name of the field {@code specularColor}.
+     */
+    private static final String SPECULAR_COLOR = &quot;specularColor&quot;;
+
+    /**
+     * Name of the field {@code emissiveColor}.
+     */
+    private static final String EMISSIVE_COLOR = &quot;emissiveColor&quot;;
+
+    /**
+     * Name of the field {@code ambientIntensity}.
+     */
+    private static final String AMBIENT_INTENSITY = &quot;ambientIntensity&quot;;
+
+    /**
+     * Name of the field {@code shininess}.
+     */
+    private static final String SHININESS = &quot;shininess&quot;;
+
+    /**
+     * Name of the field {@code transparency}.
+     */
+    private static final String TRANSPARENCY = &quot;transparency&quot;;
+
+    /**
+     * Name of the field {@code scale}.
+     */
+    private static final String SCALE = &quot;scale&quot;;
+
+    /**
+     * Name of the field {@code translation}.
+     */
+    private static final String TRANSLATION = &quot;translation&quot;;
+
+    /**
+     * Name of the field {@code rotation}.
+     */
+    private static final String ROTATION = &quot;rotation&quot;;
+
+    /**
+     * Name of the field {@code scaleOrientation}.
+     */
+    private static final String SCALE_ORIENTATION = &quot;scaleOrientation&quot;;
+
+    /**
+     * Name of the field {@code center}.
+     */
+    private static final String CENTER = &quot;center&quot;;
+
+    /**
+     * Name of the field of the points of a coordinate and a texture coordinate.
+     */
+    private static final String POINT = &quot;point&quot;;
+
+    /**
+     * Prefix of the urls of files.
+     */
+    private static final String FILE_SCHEME = &quot;file:&quot;;
+
+    /**
+     * Prefix of the urls of files with an authority.
+     */
+    private static final String FILE_AUTHORITY_SCHEME = &quot;file://&quot;;
+
+    /**
+     * Type of node {@code IndexedLineSet}.
+     */
+    private static final String INDEXED_LINE_SET = &quot;IndexedLineSet&quot;;
+
+    /**
+     * Type of node {@code PointSet}.
+     */
+    private static final String POINT_SET = &quot;PointSet&quot;;
+
+    /**
+     * Type of node {@code TriangleSet}.
+     */
+    private static final String TRIANGLE_SET = &quot;TriangleSet&quot;;
+
+    /**
+     * Type of node {@code IndexedTriangleSet}.
+     */
+    private static final String INDEXED_TRIANGLE_SET = &quot;IndexedTriangleSet&quot;;
+
+    /**
+     * Default diffuse color of a material.
+     */
+    private static final double DEFAULT_DIFFUSE = 0.8;
+
+    /**
+     * Default value of the ambient intensity and the shininess of a material.
+     */
+    private static final double DEFAULT_INTENSITY = 0.2;
+
+    /**
+     * Stager of the meshes.
+     */
+    private final MeshStager&lt;Integer&gt; stager;
+
+    /**
+     * Scene that is read.
+     */
+<span class="fc" id="L212">    private final StagedScene scene = new StagedScene();</span>
+
+    /**
+     * Nodes with a {@code DEF}, by name.
+     */
+<span class="fc" id="L217">    private final Map&lt;String, Node&gt; definitions = new HashMap&lt;&gt;();</span>
+
+    /**
+     * All the meshes that were built.
+     */
+<span class="fc" id="L222">    private final List&lt;StagedMesh&lt;Integer&gt;&gt; meshes = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Node that holds the top level nodes.
+     */
+<span class="fc" id="L227">    private final Node root = new Node(Kind.GROUP, null);</span>
+
+    /**
+     * Node that is being read.
+     */
+<span class="fc" id="L232">    private Node top = root;</span>
+
+    /**
+     * Number of levels of nodes that are skipped, whole.
+     */
+    private int skipDepth;
+
+    /**
+     * Number of nodes that are open.
+     */
+    private int depth;
+
+    /**
+     * Number of instances of meshes.
+     */
+    private int instances;
+
+    /**
+     * Identifier of the last material.
+     */
+    private int materialId;
+
+    /**
+     * Indicates whether the document ended and the scene was handed over.
+     */
+    private boolean finished;
+
+    /**
+     * Constructor.
+     *
+     * @param stager stager of the meshes, which the caller closes. It must not have a mesh in progress.
+     */
+<span class="fc" id="L264">    public X3DSceneReader(final MeshStager&lt;Integer&gt; stager) {</span>
+<span class="fc" id="L265">        this.stager = stager;</span>
+<span class="fc" id="L266">    }</span>
+
+    @Override
+    public void beginNode(final String type) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L270" title="All 2 branches covered.">        if (skipDepth &gt; 0) {</span>
+<span class="fc" id="L271">            skipDepth++;</span>
+<span class="fc" id="L272">            return;</span>
+        }
+<span class="fc" id="L274">        final var kind = Kind.of(type);</span>
+<span class="fc bfc" id="L275" title="All 4 branches covered.">        if (kind == null || &quot;proxy&quot;.equals(top.field)) {</span>
+<span class="fc" id="L276">            skipDepth = 1;</span>
+<span class="fc" id="L277">            return;</span>
+        }
+<span class="fc bfc" id="L279" title="All 2 branches covered.">        if (depth &gt;= MAX_DEPTH) {</span>
+<span class="fc" id="L280">            throw new GeometryDataException(&quot;Nodes are nested deeper than &quot; + MAX_DEPTH + &quot; levels&quot;);</span>
+        }
+<span class="fc" id="L282">        final var node = new Node(kind, top);</span>
+<span class="fc bfc" id="L283" title="All 2 branches covered.">        if (kind == Kind.GEOMETRY) {</span>
+<span class="fc" id="L284">            node.data = new X3DGeometryData(geometryType(type));</span>
+<span class="fc" id="L285">            node.arrays = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L286" title="All 2 branches covered.">        } else if (kind.isArray()) {</span>
+<span class="fc" id="L287">            node.store = new X3DStore();</span>
+        }
+<span class="fc" id="L289">        top = node;</span>
+<span class="fc" id="L290">        depth++;</span>
+<span class="fc" id="L291">    }</span>
+
+    @Override
+    public void nodeName(final String name) {
+<span class="pc bpc" id="L295" title="1 of 4 branches missed.">        if (skipDepth &gt; 0 || top == root) {</span>
+<span class="fc" id="L296">            return;</span>
+        }
+<span class="fc" id="L298">        top.def = name;</span>
+<span class="fc" id="L299">        definitions.put(name, top);</span>
+<span class="fc" id="L300">    }</span>
+
+    @Override
+    public void useNode(final String name) throws GeometryDataException {
+<span class="pc bpc" id="L304" title="1 of 2 branches missed.">        if (skipDepth &gt; 0) {</span>
+<span class="nc" id="L305">            return;</span>
+        }
+<span class="fc" id="L307">        final var node = definitions.get(name);</span>
+<span class="fc bfc" id="L308" title="All 2 branches covered.">        if (node == null) {</span>
+<span class="fc" id="L309">            return;</span>
+        }
+<span class="fc bfc" id="L311" title="All 2 branches covered.">        if (node.open) {</span>
+<span class="fc" id="L312">            throw new GeometryDataException(&quot;The node &quot; + name + &quot; uses itself&quot;);</span>
+        }
+<span class="fc bfc" id="L314" title="All 2 branches covered.">        if (node.exported != null) {</span>
+<span class="fc" id="L315">            countInstances(node.exported.size());</span>
+        }
+<span class="fc" id="L317">        attach(top, node);</span>
+<span class="fc" id="L318">    }</span>
+
+    @Override
+    public void endNode() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L322" title="All 2 branches covered.">        if (skipDepth &gt; 0) {</span>
+<span class="fc" id="L323">            skipDepth--;</span>
+<span class="fc" id="L324">            return;</span>
+        }
+<span class="fc" id="L326">        final var node = top;</span>
+<span class="fc" id="L327">        top = node.parent;</span>
+<span class="fc" id="L328">        depth--;</span>
+<span class="fc" id="L329">        node.open = false;</span>
+<span class="fc" id="L330">        finish(node);</span>
+<span class="fc bfc" id="L331" title="All 6 branches covered.">        if (!attach(top, node) &amp;&amp; node.store != null &amp;&amp; node.def == null) {</span>
+<span class="fc" id="L332">            node.store.close();</span>
+        }
+<span class="fc" id="L334">    }</span>
+
+    @Override
+    public void beginField(final String name) {
+<span class="fc bfc" id="L338" title="All 2 branches covered.">        if (skipDepth == 0) {</span>
+<span class="fc" id="L339">            top.field = name;</span>
+<span class="fc" id="L340">            top.fieldIndex = 0;</span>
+        }
+<span class="fc" id="L342">    }</span>
+
+    @Override
+    public void number(final double value) throws IOException {
+<span class="pc bpc" id="L346" title="1 of 4 branches missed.">        if (skipDepth &gt; 0 || top.field == null) {</span>
+<span class="fc" id="L347">            return;</span>
+        }
+<span class="fc" id="L349">        final var field = top.field;</span>
+<span class="fc bfc" id="L350" title="All 7 branches covered.">        switch (top.kind) {</span>
+            case GEOMETRY -&gt; {
+<span class="fc" id="L352">                final var store = top.data.indexFor(field);</span>
+<span class="pc bpc" id="L353" title="1 of 2 branches missed.">                if (store != null) {</span>
+<span class="fc" id="L354">                    store.addInt((int) value);</span>
+                }
+<span class="fc" id="L356">            }</span>
+<span class="fc" id="L357">            case COORDINATE -&gt; addFloat(POINT, value);</span>
+<span class="fc" id="L358">            case NORMAL -&gt; addFloat(&quot;vector&quot;, value);</span>
+<span class="fc" id="L359">            case TEXTURE_COORDINATE -&gt; addFloat(POINT, value);</span>
+<span class="fc" id="L360">            case COLOR, COLOR_RGBA -&gt; addFloat(&quot;color&quot;, value);</span>
+            case SWITCH -&gt; {
+<span class="pc bpc" id="L362" title="1 of 2 branches missed.">                if (&quot;whichChoice&quot;.equals(field)) {</span>
+<span class="fc" id="L363">                    top.whichChoice = (int) value;</span>
+                }
+            }
+            default -&gt; {
+<span class="pc bpc" id="L367" title="1 of 2 branches missed.">                final var target = top.values == null ? null : top.values.get(field);</span>
+<span class="pc bpc" id="L368" title="1 of 4 branches missed.">                if (target != null &amp;&amp; top.fieldIndex &lt; target.length) {</span>
+<span class="fc" id="L369">                    target[top.fieldIndex] = value;</span>
+                }
+            }
+        }
+<span class="fc" id="L373">        top.fieldIndex++;</span>
+<span class="fc" id="L374">    }</span>
+
+    @Override
+    public void string(final String value) {
+<span class="pc bpc" id="L378" title="1 of 8 branches missed.">        if (skipDepth == 0 &amp;&amp; top.kind == Kind.IMAGE_TEXTURE &amp;&amp; &quot;url&quot;.equals(top.field) &amp;&amp; top.url == null</span>
+<span class="fc bfc" id="L379" title="All 2 branches covered.">                &amp;&amp; isLocal(value)) {</span>
+<span class="fc" id="L380">            top.url = withoutScheme(value);</span>
+        }
+<span class="fc" id="L382">    }</span>
+
+    @Override
+    public void bool(final boolean value) {
+<span class="pc bpc" id="L386" title="2 of 4 branches missed.">        if (skipDepth &gt; 0 || top.field == null) {</span>
+<span class="nc" id="L387">            return;</span>
+        }
+<span class="fc bfc" id="L389" title="All 2 branches covered.">        if (top.kind == Kind.GEOMETRY) {</span>
+<span class="fc" id="L390">            top.data.setFlag(top.field, value);</span>
+<span class="fc bfc" id="L391" title="All 2 branches covered.">        } else if (top.kind == Kind.IMAGE_TEXTURE) {</span>
+<span class="fc bfc" id="L392" title="All 2 branches covered.">            if (&quot;repeatS&quot;.equals(top.field)) {</span>
+<span class="fc" id="L393">                top.repeatS = value;</span>
+<span class="pc bpc" id="L394" title="1 of 2 branches missed.">            } else if (&quot;repeatT&quot;.equals(top.field)) {</span>
+<span class="fc" id="L395">                top.repeatT = value;</span>
+            }
+        }
+<span class="fc" id="L398">    }</span>
+
+    @Override
+    public void endField() {
+<span class="fc bfc" id="L402" title="All 2 branches covered.">        if (skipDepth == 0) {</span>
+<span class="fc" id="L403">            top.field = null;</span>
+        }
+<span class="fc" id="L405">    }</span>
+
+    @Override
+    public void endDocument() throws IOException, GeometryDataException {
+<span class="fc" id="L409">        final var placedMeshes = new IdentityHashMap&lt;StagedMesh&lt;Integer&gt;, Boolean&gt;();</span>
+<span class="fc bfc" id="L410" title="All 2 branches covered.">        for (final var placed : root.placed) {</span>
+<span class="fc" id="L411">            placedMeshes.put(placed.mesh, Boolean.TRUE);</span>
+<span class="fc" id="L412">            final var material = placed.material;</span>
+<span class="fc bfc" id="L413" title="All 2 branches covered.">            final Function&lt;Integer, Material&gt; materials = material == null ? null : key -&gt; material;</span>
+<span class="fc" id="L414">            scene.add(placed.mesh, placed.matrix, placed.name, materials);</span>
+<span class="fc bfc" id="L415" title="All 4 branches covered.">            if (material != null &amp;&amp; material.isDiffuseTextureMapAvailable()</span>
+<span class="pc bpc" id="L416" title="1 of 2 branches missed.">                    &amp;&amp; material.getDiffuseTextureMap().isFileNameAvailable()) {</span>
+<span class="fc" id="L417">                scene.addTextureMaterial(material);</span>
+            }
+<span class="fc" id="L419">        }</span>
+<span class="fc bfc" id="L420" title="All 2 branches covered.">        for (final var mesh : meshes) {</span>
+<span class="fc bfc" id="L421" title="All 2 branches covered.">            if (!placedMeshes.containsKey(mesh)) {</span>
+<span class="fc" id="L422">                mesh.close();</span>
+            }
+<span class="fc" id="L424">        }</span>
+<span class="fc" id="L425">        meshes.clear();</span>
+<span class="fc" id="L426">        releaseNodes();</span>
+<span class="fc" id="L427">        finished = true;</span>
+<span class="fc" id="L428">    }</span>
+
+    /**
+     * Deletes the temporary files of the nodes. If the document did not end, also the meshes and the scene.
+     */
+    @Override
+    public void close() {
+<span class="fc" id="L435">        releaseNodes();</span>
+<span class="fc bfc" id="L436" title="All 2 branches covered.">        if (!finished) {</span>
+<span class="fc" id="L437">            scene.close();</span>
+<span class="fc bfc" id="L438" title="All 2 branches covered.">            for (final var mesh : meshes) {</span>
+<span class="fc" id="L439">                mesh.close();</span>
+<span class="fc" id="L440">            }</span>
+<span class="fc" id="L441">            meshes.clear();</span>
+        }
+<span class="fc" id="L443">    }</span>
+
+    /**
+     * Gets the scene.
+     *
+     * @return the scene, complete after {@link #endDocument()}. After that it belongs to the caller.
+     */
+    public StagedScene getScene() {
+<span class="fc" id="L451">        return scene;</span>
+    }
+
+    /**
+     * Adds a value to the array of the node that is being read, if the field is the one that holds it.
+     *
+     * @param field name of the field of the values.
+     * @param value value.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void addFloat(final String field, final double value) throws IOException {
+<span class="pc bpc" id="L462" title="1 of 2 branches missed.">        if (field.equals(top.field)) {</span>
+<span class="fc" id="L463">            top.store.addFloat((float) value);</span>
+        }
+<span class="fc" id="L465">    }</span>
+
+    /**
+     * Deletes the temporary files of the defined nodes and of the nodes that are open.
+     */
+    private void releaseNodes() {
+<span class="fc bfc" id="L471" title="All 2 branches covered.">        for (final var node : definitions.values()) {</span>
+<span class="fc" id="L472">            node.release();</span>
+<span class="fc" id="L473">        }</span>
+<span class="fc" id="L474">        definitions.clear();</span>
+<span class="fc" id="L475">        var node = top;</span>
+<span class="fc bfc" id="L476" title="All 2 branches covered.">        while (node != null) {</span>
+<span class="fc" id="L477">            node.release();</span>
+<span class="fc" id="L478">            node = node.parent;</span>
+        }
+<span class="fc" id="L480">    }</span>
+
+    /**
+     * Counts instances of meshes.
+     *
+     * @param count number of instances that are added.
+     * @throws GeometryDataException if there are too many.
+     */
+    private void countInstances(final int count) throws GeometryDataException {
+<span class="fc" id="L489">        instances += count;</span>
+<span class="fc bfc" id="L490" title="All 2 branches covered.">        if (instances &gt; MAX_INSTANCES) {</span>
+<span class="fc" id="L491">            throw new GeometryDataException(&quot;The scene has more than &quot; + MAX_INSTANCES + &quot; instances of meshes&quot;);</span>
+        }
+<span class="fc" id="L493">    }</span>
+
+    /**
+     * Completes a node that has ended.
+     *
+     * @param node node.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the node is not valid.
+     */
+    private void finish(final Node node) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L503" title="All 5 branches covered.">        switch (node.kind) {</span>
+<span class="fc" id="L504">            case GROUP, TRANSFORM, SWITCH, LOD -&gt; finishGroup(node);</span>
+<span class="fc" id="L505">            case SHAPE -&gt; finishShape(node);</span>
+<span class="fc" id="L506">            case APPEARANCE -&gt; node.material = buildMaterial(node);</span>
+<span class="fc" id="L507">            case GEOMETRY -&gt; finishGeometry(node);</span>
+            default -&gt; {
+<span class="fc bfc" id="L509" title="All 2 branches covered.">                if (node.store != null) {</span>
+<span class="fc" id="L510">                    node.store.finish();</span>
+                }
+            }
+        }
+<span class="fc" id="L514">    }</span>
+
+    /**
+     * Computes the instances of a group, in the space of its parent.
+     *
+     * @param node group.
+     */
+    private void finishGroup(final Node node) {
+        final List&lt;Placed&gt; children;
+<span class="fc bfc" id="L523" title="All 2 branches covered.">        if (node.kind == Kind.SWITCH) {</span>
+<span class="fc" id="L524">            final var chosen = node.choices.get(node.whichChoice);</span>
+<span class="fc bfc" id="L525" title="All 2 branches covered.">            children = chosen == null ? List.of() : chosen;</span>
+<span class="fc" id="L526">        } else {</span>
+<span class="fc" id="L527">            children = node.placed;</span>
+        }
+<span class="fc bfc" id="L529" title="All 2 branches covered.">        final var local = node.kind == Kind.TRANSFORM ? transformOf(node) : null;</span>
+<span class="fc bfc" id="L530" title="All 2 branches covered.">        if (local == null) {</span>
+<span class="fc" id="L531">            node.exported = children;</span>
+<span class="fc" id="L532">            return;</span>
+        }
+<span class="fc" id="L534">        final var result = new ArrayList&lt;Placed&gt;(children.size());</span>
+<span class="fc bfc" id="L535" title="All 2 branches covered.">        for (final var placed : children) {</span>
+<span class="fc bfc" id="L536" title="All 2 branches covered.">            result.add(new Placed(placed.mesh, placed.matrix == null ? local : multiply(local, placed.matrix),</span>
+                    placed.name, placed.material));
+<span class="fc" id="L538">        }</span>
+<span class="fc" id="L539">        node.exported = result;</span>
+<span class="fc" id="L540">    }</span>
+
+    /**
+     * Computes the instance of a shape.
+     *
+     * @param node shape.
+     * @throws GeometryDataException if there are too many instances.
+     */
+    private void finishShape(final Node node) throws GeometryDataException {
+<span class="fc bfc" id="L549" title="All 2 branches covered.">        final var mesh = node.geometry == null ? null : node.geometry.mesh;</span>
+<span class="fc bfc" id="L550" title="All 2 branches covered.">        if (mesh == null) {</span>
+<span class="fc" id="L551">            node.exported = List.of();</span>
+<span class="fc" id="L552">            return;</span>
+        }
+<span class="fc" id="L554">        countInstances(1);</span>
+<span class="fc bfc" id="L555" title="All 2 branches covered.">        final var material = node.appearance == null ? null : node.appearance.material;</span>
+<span class="fc" id="L556">        node.exported = List.of(new Placed(mesh, null, nameOf(node), material));</span>
+<span class="fc" id="L557">    }</span>
+
+    /**
+     * Builds the mesh of a geometry.
+     *
+     * @param node geometry.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an index is not valid.
+     */
+    private void finishGeometry(final Node node) throws IOException, GeometryDataException {
+        try {
+<span class="fc" id="L568">            node.mesh = node.data.build(stager);</span>
+<span class="fc bfc" id="L569" title="All 2 branches covered.">            if (node.mesh != null) {</span>
+<span class="fc" id="L570">                meshes.add(node.mesh);</span>
+            }
+        } finally {
+<span class="fc" id="L573">            node.data.close();</span>
+<span class="fc bfc" id="L574" title="All 2 branches covered.">            for (final var array : node.arrays) {</span>
+<span class="fc bfc" id="L575" title="All 2 branches covered.">                if (array.def == null) {</span>
+<span class="fc" id="L576">                    array.store.close();</span>
+                }
+<span class="fc" id="L578">            }</span>
+        }
+<span class="fc" id="L580">    }</span>
+
+    /**
+     * Attaches a node that ended, or is used, to the node that contains it.
+     *
+     * @param parent node that contains it.
+     * @param child  node.
+     * @return true if the parent uses it.
+     */
+    private boolean attach(final Node parent, final Node child) {
+<span class="pc bpc" id="L590" title="1 of 5 branches missed.">        switch (parent.kind) {</span>
+            case GROUP, TRANSFORM, SWITCH, LOD -&gt; {
+<span class="fc bfc" id="L592" title="All 2 branches covered.">                if (child.exported == null) {</span>
+<span class="fc" id="L593">                    return false;</span>
+                }
+<span class="fc" id="L595">                parent.accept(parent.children++, child.exported);</span>
+<span class="fc" id="L596">                return true;</span>
+            }
+            case SHAPE -&gt; {
+<span class="fc bfc" id="L599" title="All 2 branches covered.">                if (child.kind == Kind.APPEARANCE) {</span>
+<span class="fc" id="L600">                    parent.appearance = child;</span>
+<span class="fc bfc" id="L601" title="All 2 branches covered.">                } else if (child.kind == Kind.GEOMETRY) {</span>
+<span class="fc" id="L602">                    parent.geometry = child;</span>
+                } else {
+<span class="fc" id="L604">                    return false;</span>
+                }
+<span class="fc" id="L606">                return true;</span>
+            }
+            case APPEARANCE -&gt; {
+<span class="fc" id="L609">                return attachToAppearance(parent, child);</span>
+            }
+            case GEOMETRY -&gt; {
+<span class="fc" id="L612">                return attachToGeometry(parent, child);</span>
+            }
+            default -&gt; {
+<span class="nc" id="L615">                return false;</span>
+            }
+        }
+    }
+
+    /**
+     * Attaches a material or a texture to an appearance.
+     *
+     * @param parent appearance.
+     * @param child  node.
+     * @return true if the appearance uses it.
+     */
+    private static boolean attachToAppearance(final Node parent, final Node child) {
+<span class="pc bpc" id="L628" title="1 of 4 branches missed.">        switch (child.kind) {</span>
+<span class="fc" id="L629">            case MATERIAL -&gt; parent.materialNode = child;</span>
+<span class="fc" id="L630">            case IMAGE_TEXTURE -&gt; parent.texture = child;</span>
+<span class="fc" id="L631">            case TEXTURE_TRANSFORM -&gt; parent.textureTransform = child;</span>
+            default -&gt; {
+<span class="nc" id="L633">                return false;</span>
+            }
+        }
+<span class="fc" id="L636">        return true;</span>
+    }
+
+    /**
+     * Attaches an array to a geometry.
+     *
+     * @param parent geometry.
+     * @param child  node.
+     * @return true if the geometry uses it.
+     */
+    private static boolean attachToGeometry(final Node parent, final Node child) {
+<span class="fc bfc" id="L647" title="All 6 branches covered.">        switch (child.kind) {</span>
+<span class="fc" id="L648">            case COORDINATE -&gt; parent.data.setCoordinates(child.store);</span>
+<span class="fc" id="L649">            case NORMAL -&gt; parent.data.setNormals(child.store);</span>
+<span class="fc" id="L650">            case TEXTURE_COORDINATE -&gt; parent.data.setTextureCoordinates(child.store);</span>
+<span class="fc" id="L651">            case COLOR -&gt; parent.data.setColors(child.store, VECTOR);</span>
+<span class="fc" id="L652">            case COLOR_RGBA -&gt; parent.data.setColors(child.store, AXIS_ANGLE);</span>
+            default -&gt; {
+<span class="fc" id="L654">                return false;</span>
+            }
+        }
+<span class="fc" id="L657">        parent.arrays.add(child);</span>
+<span class="fc" id="L658">        return true;</span>
+    }
+
+    /**
+     * Builds the material of an appearance.
+     *
+     * @param appearance appearance.
+     * @return material, or {@code null} if the appearance has no material and no texture.
+     */
+    private Material buildMaterial(final Node appearance) {
+<span class="fc" id="L668">        final var node = appearance.materialNode;</span>
+<span class="fc" id="L669">        final var textureNode = appearance.texture;</span>
+<span class="fc bfc" id="L670" title="All 4 branches covered.">        final var hasTexture = textureNode != null &amp;&amp; textureNode.url != null;</span>
+<span class="fc bfc" id="L671" title="All 4 branches covered.">        if (node == null &amp;&amp; !hasTexture) {</span>
+<span class="fc" id="L672">            return null;</span>
+        }
+<span class="fc" id="L674">        final var material = new Material();</span>
+<span class="fc" id="L675">        material.setId(++materialId);</span>
+<span class="fc bfc" id="L676" title="All 2 branches covered.">        if (node != null) {</span>
+<span class="fc" id="L677">            final var diffuse = node.values.get(DIFFUSE_COLOR);</span>
+<span class="fc" id="L678">            final var specular = node.values.get(SPECULAR_COLOR);</span>
+<span class="fc" id="L679">            final var emissive = node.values.get(EMISSIVE_COLOR);</span>
+<span class="fc" id="L680">            final var ambientIntensity = node.values.get(AMBIENT_INTENSITY)[0];</span>
+<span class="fc" id="L681">            material.setDiffuseColor(toShort(diffuse[0]), toShort(diffuse[1]), toShort(diffuse[2]));</span>
+<span class="fc" id="L682">            material.setAmbientColor(toShort(ambientIntensity * diffuse[0]), toShort(ambientIntensity * diffuse[1]),</span>
+<span class="fc" id="L683">                    toShort(ambientIntensity * diffuse[2]));</span>
+<span class="fc" id="L684">            material.setSpecularColor(toShort(specular[0]), toShort(specular[1]), toShort(specular[2]));</span>
+<span class="fc bfc" id="L685" title="All 6 branches covered.">            if (emissive[0] != 0.0 || emissive[1] != 0.0 || emissive[2] != 0.0) {</span>
+                // a black emissive colour is the default of VRML and X3D: it is not stored, because it
+                // would make the material a PBR one
+<span class="fc" id="L688">                material.setEmissiveColor((float) emissive[0], (float) emissive[1], (float) emissive[2]);</span>
+            }
+<span class="fc" id="L690">            material.setSpecularCoefficient((float) (node.values.get(SHININESS)[0] * SHININESS_SCALE));</span>
+<span class="fc" id="L691">            material.setTransparency((short) Math.round(clamp(node.values.get(TRANSPARENCY)[0]) * PERCENT));</span>
+        }
+<span class="fc bfc" id="L693" title="All 2 branches covered.">        if (hasTexture) {</span>
+<span class="fc" id="L694">            final var texture = new Texture(textureNode.url, material.getId());</span>
+<span class="fc bfc" id="L695" title="All 2 branches covered.">            texture.setWrapModeU(textureNode.repeatS ? TextureWrapMode.REPEAT : TextureWrapMode.CLAMP_TO_EDGE);</span>
+<span class="fc bfc" id="L696" title="All 2 branches covered.">            texture.setWrapModeV(textureNode.repeatT ? TextureWrapMode.REPEAT : TextureWrapMode.CLAMP_TO_EDGE);</span>
+<span class="fc" id="L697">            final var transform = appearance.textureTransform;</span>
+<span class="fc bfc" id="L698" title="All 2 branches covered.">            if (transform != null) {</span>
+<span class="fc" id="L699">                final var scale = transform.values.get(SCALE);</span>
+<span class="fc" id="L700">                final var translation = transform.values.get(TRANSLATION);</span>
+<span class="fc" id="L701">                texture.setScaleU((float) scale[0]);</span>
+<span class="fc" id="L702">                texture.setScaleV((float) scale[1]);</span>
+<span class="fc" id="L703">                texture.setOffsetU((float) translation[0]);</span>
+<span class="fc" id="L704">                texture.setOffsetV((float) translation[1]);</span>
+            }
+<span class="fc" id="L706">            material.setDiffuseTextureMap(texture);</span>
+        }
+<span class="fc" id="L708">        return material;</span>
+    }
+
+    /**
+     * Gets the name of the chunks of a shape: its {@code DEF} or that of its nearest named ancestor.
+     *
+     * @param shape shape.
+     * @return name, or {@code null}.
+     */
+    private static String nameOf(final Node shape) {
+<span class="fc" id="L718">        var node = shape;</span>
+<span class="fc bfc" id="L719" title="All 2 branches covered.">        while (node != null) {</span>
+<span class="fc bfc" id="L720" title="All 2 branches covered.">            if (node.def != null) {</span>
+<span class="fc" id="L721">                return node.def;</span>
+            }
+<span class="fc" id="L723">            node = node.parent;</span>
+        }
+<span class="fc" id="L725">        return null;</span>
+    }
+
+    /**
+     * Computes the matrix of a {@code Transform}: {@code T * C * R * SR * S * SR^-1 * C^-1}.
+     *
+     * @param node transform.
+     * @return column-major matrix, or {@code null} if it is the identity.
+     */
+    private static double[] transformOf(final Node node) {
+<span class="fc" id="L735">        final var translation = node.values.get(TRANSLATION);</span>
+<span class="fc" id="L736">        final var rotation = node.values.get(ROTATION);</span>
+<span class="fc" id="L737">        final var scale = node.values.get(SCALE);</span>
+<span class="fc" id="L738">        final var orientation = node.values.get(SCALE_ORIENTATION);</span>
+<span class="fc" id="L739">        final var center = node.values.get(CENTER);</span>
+<span class="fc bfc" id="L740" title="All 2 branches covered.">        final var hasCenter = !isZero(center);</span>
+<span class="pc bpc" id="L741" title="2 of 6 branches missed.">        final var hasScale = scale[0] != 1.0 || scale[1] != 1.0 || scale[2] != 1.0;</span>
+<span class="fc" id="L742">        double[] result = null;</span>
+<span class="fc" id="L743">        result = times(result, translated(translation));</span>
+<span class="fc bfc" id="L744" title="All 2 branches covered.">        if (hasCenter) {</span>
+<span class="fc" id="L745">            result = times(result, translated(center));</span>
+        }
+<span class="fc" id="L747">        result = times(result, rotated(rotation, 1.0));</span>
+<span class="fc bfc" id="L748" title="All 2 branches covered.">        if (hasScale) {</span>
+<span class="fc" id="L749">            result = times(result, rotated(orientation, 1.0));</span>
+<span class="fc" id="L750">            result = times(result, scaled(scale));</span>
+<span class="fc" id="L751">            result = times(result, rotated(orientation, -1.0));</span>
+        }
+<span class="fc bfc" id="L753" title="All 2 branches covered.">        if (hasCenter) {</span>
+<span class="fc" id="L754">            result = times(result, translated(new double[]{-center[0], -center[1], -center[2]}));</span>
+        }
+<span class="fc" id="L756">        return result;</span>
+    }
+
+    /**
+     * Multiplies matrices, where {@code null} is the identity.
+     *
+     * @param a left matrix, or {@code null}.
+     * @param b right matrix, or {@code null}.
+     * @return product, or {@code null} if both are the identity.
+     */
+    private static double[] times(final double[] a, final double[] b) {
+<span class="fc bfc" id="L767" title="All 2 branches covered.">        if (a == null) {</span>
+<span class="fc" id="L768">            return b;</span>
+        }
+<span class="fc bfc" id="L770" title="All 2 branches covered.">        return b == null ? a : multiply(a, b);</span>
+    }
+
+    /**
+     * Multiplies two matrices.
+     *
+     * @param a left matrix, column-major.
+     * @param b right matrix, column-major.
+     * @return product.
+     */
+    private static double[] multiply(final double[] a, final double[] b) {
+<span class="fc" id="L781">        return GLTFScene.multiply(a, b);</span>
+    }
+
+    /**
+     * Creates a translation.
+     * &lt;p&gt;
+     * It is written here instead of using {@code ProjectiveTransformation3D} (irurueta-geometry) because matrices are
+     * composed as column-major {@code double[]} with {@link GLTFScene#multiply}, and setting three elements avoids
+     * building a transformation and copying its matrix out.
+     *
+     * @param t translation.
+     * @return column-major matrix, or {@code null} if it is the identity.
+     */
+    private static double[] translated(final double[] t) {
+<span class="fc bfc" id="L795" title="All 2 branches covered.">        if (isZero(t)) {</span>
+<span class="fc" id="L796">            return null;</span>
+        }
+<span class="fc" id="L798">        final var m = identity();</span>
+<span class="fc" id="L799">        m[MATRIX_SIZE - AXIS_ANGLE] = t[0];</span>
+<span class="fc" id="L800">        m[MATRIX_SIZE - AXIS_ANGLE + 1] = t[1];</span>
+<span class="fc" id="L801">        m[MATRIX_SIZE - AXIS_ANGLE + 2] = t[2];</span>
+<span class="fc" id="L802">        return m;</span>
+    }
+
+    /**
+     * Creates a scale.
+     * &lt;p&gt;
+     * It is written here instead of using {@code ProjectiveTransformation3D} (irurueta-geometry) for the same reason
+     * as {@link #translated(double[])}; a different factor per axis would also need {@code AffineParameters3D}.
+     *
+     * @param s scale.
+     * @return column-major matrix.
+     */
+    private static double[] scaled(final double[] s) {
+<span class="fc" id="L815">        final var m = identity();</span>
+<span class="fc" id="L816">        m[0] = s[0];</span>
+<span class="fc" id="L817">        m[AXIS_ANGLE + 1] = s[1];</span>
+<span class="fc" id="L818">        m[2 * AXIS_ANGLE + 2] = s[2];</span>
+<span class="fc" id="L819">        return m;</span>
+    }
+
+    /**
+     * Creates a rotation.
+     *
+     * @param axisAngle axis and angle in radians.
+     * @param sign      1 for the rotation, -1 for its inverse.
+     * @return column-major matrix, or {@code null} if it is the identity.
+     */
+    private static double[] rotated(final double[] axisAngle, final double sign) {
+<span class="fc" id="L830">        final var length = Math.sqrt(axisAngle[0] * axisAngle[0] + axisAngle[1] * axisAngle[1]</span>
+                + axisAngle[2] * axisAngle[2]);
+<span class="fc" id="L832">        final var angle = axisAngle[VECTOR] * sign;</span>
+<span class="fc bfc" id="L833" title="All 4 branches covered.">        if (length == 0.0 || angle == 0.0) {</span>
+<span class="fc" id="L834">            return null;</span>
+        }
+<span class="fc" id="L836">        final var axis = new double[]{axisAngle[0] / length, axisAngle[1] / length, axisAngle[2] / length};</span>
+<span class="fc" id="L837">        return new Quaternion(axis, angle).asHomogeneousMatrix().toArray(true);</span>
+    }
+
+    /**
+     * Creates an identity matrix.
+     *
+     * @return column-major matrix.
+     */
+    private static double[] identity() {
+<span class="fc" id="L846">        final var m = new double[MATRIX_SIZE];</span>
+<span class="fc bfc" id="L847" title="All 2 branches covered.">        for (var i = 0; i &lt; AXIS_ANGLE; i++) {</span>
+<span class="fc" id="L848">            m[i * AXIS_ANGLE + i] = 1.0;</span>
+        }
+<span class="fc" id="L850">        return m;</span>
+    }
+
+    /**
+     * Checks whether a vector is zero.
+     *
+     * @param v vector.
+     * @return true if it is.
+     */
+    private static boolean isZero(final double[] v) {
+<span class="pc bpc" id="L860" title="1 of 6 branches missed.">        return v[0] == 0.0 &amp;&amp; v[1] == 0.0 &amp;&amp; v[2] == 0.0;</span>
+    }
+
+    /**
+     * Clamps a value to the range 0 to 1.
+     *
+     * @param value value.
+     * @return clamped value.
+     */
+    private static double clamp(final double value) {
+<span class="fc" id="L870">        return Math.min(1.0, Math.max(0.0, value));</span>
+    }
+
+    /**
+     * Converts a color component from 0 to 1 to a short from 0 to 255.
+     *
+     * @param value component.
+     * @return converted value.
+     */
+    private static short toShort(final double value) {
+<span class="fc" id="L880">        return (short) Math.round(clamp(value) * COLOR_SCALE);</span>
+    }
+
+    /**
+     * Checks whether the url of a texture is a file and not a remote address.
+     *
+     * @param url url.
+     * @return true if it is a file.
+     */
+    private static boolean isLocal(final String url) {
+<span class="fc bfc" id="L890" title="All 2 branches covered.">        if (url.isEmpty()) {</span>
+<span class="fc" id="L891">            return false;</span>
+        }
+<span class="fc" id="L893">        final var lower = url.toLowerCase(Locale.ROOT);</span>
+<span class="pc bpc" id="L894" title="1 of 6 branches missed.">        return !lower.startsWith(&quot;http:&quot;) &amp;&amp; !lower.startsWith(&quot;https:&quot;) &amp;&amp; !lower.startsWith(&quot;ftp:&quot;)</span>
+<span class="fc bfc" id="L895" title="All 2 branches covered.">                &amp;&amp; !lower.startsWith(&quot;data:&quot;);</span>
+    }
+
+    /**
+     * Removes the scheme of a file url.
+     *
+     * @param url url.
+     * @return path.
+     */
+    private static String withoutScheme(final String url) {
+<span class="fc bfc" id="L905" title="All 2 branches covered.">        if (url.regionMatches(true, 0, FILE_AUTHORITY_SCHEME, 0, FILE_AUTHORITY_SCHEME.length())) {</span>
+<span class="fc" id="L906">            return url.substring(FILE_AUTHORITY_SCHEME.length());</span>
+        }
+<span class="fc bfc" id="L908" title="All 2 branches covered.">        if (url.regionMatches(true, 0, FILE_SCHEME, 0, FILE_SCHEME.length())) {</span>
+<span class="fc" id="L909">            return url.substring(FILE_SCHEME.length());</span>
+        }
+<span class="fc" id="L911">        return url;</span>
+    }
+
+    /**
+     * Gets the type of geometry of a node.
+     *
+     * @param type type of the node.
+     * @return type of geometry.
+     */
+    private static X3DGeometryData.Type geometryType(final String type) {
+<span class="fc bfc" id="L921" title="All 5 branches covered.">        return switch (type) {</span>
+<span class="fc" id="L922">            case INDEXED_LINE_SET -&gt; X3DGeometryData.Type.LINE_SET;</span>
+<span class="fc" id="L923">            case POINT_SET -&gt; X3DGeometryData.Type.POINT_SET;</span>
+<span class="fc" id="L924">            case TRIANGLE_SET -&gt; X3DGeometryData.Type.TRIANGLE_SET;</span>
+<span class="fc" id="L925">            case INDEXED_TRIANGLE_SET -&gt; X3DGeometryData.Type.INDEXED_TRIANGLE_SET;</span>
+<span class="fc" id="L926">            default -&gt; X3DGeometryData.Type.FACE_SET;</span>
+        };
+    }
+
+    /**
+     * Kind of node of the mapping.
+     */
+<span class="fc" id="L933">    private enum Kind {</span>
+        /**
+         * Group of nodes without transform.
+         */
+<span class="fc" id="L937">        GROUP,</span>
+        /**
+         * {@code Transform}.
+         */
+<span class="fc" id="L941">        TRANSFORM,</span>
+        /**
+         * {@code Switch}.
+         */
+<span class="fc" id="L945">        SWITCH,</span>
+        /**
+         * {@code LOD}.
+         */
+<span class="fc" id="L949">        LOD,</span>
+        /**
+         * {@code Shape}.
+         */
+<span class="fc" id="L953">        SHAPE,</span>
+        /**
+         * {@code Appearance}.
+         */
+<span class="fc" id="L957">        APPEARANCE,</span>
+        /**
+         * {@code Material}.
+         */
+<span class="fc" id="L961">        MATERIAL,</span>
+        /**
+         * {@code ImageTexture}.
+         */
+<span class="fc" id="L965">        IMAGE_TEXTURE,</span>
+        /**
+         * {@code TextureTransform}.
+         */
+<span class="fc" id="L969">        TEXTURE_TRANSFORM,</span>
+        /**
+         * Any of the geometries.
+         */
+<span class="fc" id="L973">        GEOMETRY,</span>
+        /**
+         * {@code Coordinate}.
+         */
+<span class="fc" id="L977">        COORDINATE,</span>
+        /**
+         * {@code Normal}.
+         */
+<span class="fc" id="L981">        NORMAL,</span>
+        /**
+         * {@code TextureCoordinate}.
+         */
+<span class="fc" id="L985">        TEXTURE_COORDINATE,</span>
+        /**
+         * {@code Color}.
+         */
+<span class="fc" id="L989">        COLOR,</span>
+        /**
+         * {@code ColorRGBA}.
+         */
+<span class="fc" id="L993">        COLOR_RGBA;</span>
+
+        /**
+         * Gets the kind of a type of node.
+         *
+         * @param type type of node.
+         * @return kind, or {@code null} if the node is skipped.
+         */
+        private static Kind of(final String type) {
+<span class="fc bfc" id="L1002" title="All 16 branches covered.">            return switch (type) {</span>
+<span class="fc" id="L1003">                case &quot;Group&quot;, &quot;Anchor&quot;, &quot;Billboard&quot;, &quot;Collision&quot;, &quot;StaticGroup&quot; -&gt; GROUP;</span>
+<span class="fc" id="L1004">                case &quot;Transform&quot; -&gt; TRANSFORM;</span>
+<span class="fc" id="L1005">                case &quot;Switch&quot; -&gt; SWITCH;</span>
+<span class="fc" id="L1006">                case &quot;LOD&quot; -&gt; LOD;</span>
+<span class="fc" id="L1007">                case &quot;Shape&quot; -&gt; SHAPE;</span>
+<span class="fc" id="L1008">                case &quot;Appearance&quot; -&gt; APPEARANCE;</span>
+<span class="fc" id="L1009">                case &quot;Material&quot; -&gt; MATERIAL;</span>
+<span class="fc" id="L1010">                case &quot;ImageTexture&quot; -&gt; IMAGE_TEXTURE;</span>
+<span class="fc" id="L1011">                case &quot;TextureTransform&quot; -&gt; TEXTURE_TRANSFORM;</span>
+<span class="fc" id="L1012">                case &quot;IndexedFaceSet&quot;, INDEXED_LINE_SET, POINT_SET, TRIANGLE_SET, INDEXED_TRIANGLE_SET -&gt; GEOMETRY;</span>
+<span class="fc" id="L1013">                case &quot;Coordinate&quot; -&gt; COORDINATE;</span>
+<span class="fc" id="L1014">                case &quot;Normal&quot; -&gt; NORMAL;</span>
+<span class="fc" id="L1015">                case &quot;TextureCoordinate&quot; -&gt; TEXTURE_COORDINATE;</span>
+<span class="fc" id="L1016">                case &quot;Color&quot; -&gt; COLOR;</span>
+<span class="fc" id="L1017">                case &quot;ColorRGBA&quot; -&gt; COLOR_RGBA;</span>
+<span class="fc" id="L1018">                default -&gt; null;</span>
+            };
+        }
+
+        /**
+         * Indicates whether the nodes of this kind hold an array of values.
+         *
+         * @return true if they do.
+         */
+        private boolean isArray() {
+<span class="fc bfc" id="L1028" title="All 10 branches covered.">            return this == COORDINATE || this == NORMAL || this == TEXTURE_COORDINATE || this == COLOR</span>
+                    || this == COLOR_RGBA;
+        }
+    }
+
+    /**
+     * Instance of a mesh, relative to the node that contains it.
+     *
+     * @param mesh     mesh.
+     * @param matrix   column-major matrix, or {@code null} for the identity.
+     * @param name     name of the chunks, or {@code null}.
+     * @param material material, or {@code null}.
+     */
+<span class="fc" id="L1041">    private record Placed(StagedMesh&lt;Integer&gt; mesh, double[] matrix, String name, Material material) {</span>
+    }
+
+    /**
+     * Record of a node.
+     */
+    private static final class Node {
+
+        /**
+         * Kind of node.
+         */
+        private final Kind kind;
+
+        /**
+         * Node that contains it, or {@code null} for the root.
+         */
+        private final Node parent;
+
+        /**
+         * Values of its numeric fields by name, with their defaults, for the kinds that have any.
+         */
+        private final Map&lt;String, double[]&gt; values;
+
+        /**
+         * Instances produced by the children of a group, in its space.
+         */
+        private final List&lt;Placed&gt; placed;
+
+        /**
+         * Instances produced by the children of a {@code Switch}, by index of the child.
+         */
+        private final Map&lt;Integer, List&lt;Placed&gt;&gt; choices;
+
+        /**
+         * Name of the node.
+         */
+        private String def;
+
+        /**
+         * Indicates whether the node has not ended.
+         */
+<span class="fc" id="L1082">        private boolean open = true;</span>
+
+        /**
+         * Field that is being read.
+         */
+        private String field;
+
+        /**
+         * Number of values of the field that have been read.
+         */
+        private int fieldIndex;
+
+        /**
+         * Number of children that are groups or shapes.
+         */
+        private int children;
+
+        /**
+         * Value of {@code whichChoice}.
+         */
+<span class="fc" id="L1102">        private int whichChoice = -1;</span>
+
+        /**
+         * Instances of a group or a shape, in the space of its parent, once it has ended.
+         */
+        private List&lt;Placed&gt; exported;
+
+        /**
+         * Appearance of a shape.
+         */
+        private Node appearance;
+
+        /**
+         * Geometry of a shape.
+         */
+        private Node geometry;
+
+        /**
+         * Material node of an appearance.
+         */
+        private Node materialNode;
+
+        /**
+         * Texture of an appearance.
+         */
+        private Node texture;
+
+        /**
+         * Texture transform of an appearance.
+         */
+        private Node textureTransform;
+
+        /**
+         * Material that an appearance builds.
+         */
+        private Material material;
+
+        /**
+         * First url of a texture that is a file.
+         */
+        private String url;
+
+        /**
+         * Value of {@code repeatS}.
+         */
+<span class="fc" id="L1147">        private boolean repeatS = true;</span>
+
+        /**
+         * Value of {@code repeatT}.
+         */
+<span class="fc" id="L1152">        private boolean repeatT = true;</span>
+
+        /**
+         * Data of a geometry.
+         */
+        private X3DGeometryData data;
+
+        /**
+         * Arrays that a geometry uses.
+         */
+        private List&lt;Node&gt; arrays;
+
+        /**
+         * Mesh of a geometry.
+         */
+        private StagedMesh&lt;Integer&gt; mesh;
+
+        /**
+         * Values of an array.
+         */
+        private X3DStore store;
+
+        /**
+         * Constructor.
+         *
+         * @param kind   kind of node.
+         * @param parent node that contains it.
+         */
+<span class="fc" id="L1180">        private Node(final Kind kind, final Node parent) {</span>
+<span class="fc" id="L1181">            this.kind = kind;</span>
+<span class="fc" id="L1182">            this.parent = parent;</span>
+<span class="fc" id="L1183">            this.values = defaults(kind);</span>
+<span class="fc bfc" id="L1184" title="All 6 branches covered.">            final var group = kind == Kind.GROUP || kind == Kind.TRANSFORM || kind == Kind.LOD;</span>
+<span class="fc bfc" id="L1185" title="All 2 branches covered.">            this.placed = group ? new ArrayList&lt;&gt;() : null;</span>
+<span class="fc bfc" id="L1186" title="All 2 branches covered.">            this.choices = kind == Kind.SWITCH ? new HashMap&lt;&gt;() : null;</span>
+<span class="fc" id="L1187">        }</span>
+
+        /**
+         * Receives the instances of a child.
+         *
+         * @param index index of the child.
+         * @param list  instances, in the space of this node.
+         */
+        private void accept(final int index, final List&lt;Placed&gt; list) {
+<span class="fc bfc" id="L1196" title="All 3 branches covered.">            switch (kind) {</span>
+<span class="fc" id="L1197">                case SWITCH -&gt; choices.computeIfAbsent(index, i -&gt; new ArrayList&lt;&gt;()).addAll(list);</span>
+                case LOD -&gt; {
+<span class="fc bfc" id="L1199" title="All 2 branches covered.">                    if (index == 0) {</span>
+<span class="fc" id="L1200">                        placed.addAll(list);</span>
+                    }
+                }
+<span class="fc" id="L1203">                default -&gt; placed.addAll(list);</span>
+            }
+<span class="fc" id="L1205">        }</span>
+
+        /**
+         * Deletes the temporary files of the node.
+         */
+        private void release() {
+<span class="fc bfc" id="L1211" title="All 2 branches covered.">            if (store != null) {</span>
+<span class="fc" id="L1212">                store.close();</span>
+            }
+<span class="fc bfc" id="L1214" title="All 2 branches covered.">            if (data != null) {</span>
+<span class="fc" id="L1215">                data.close();</span>
+            }
+<span class="fc" id="L1217">        }</span>
+
+        /**
+         * Creates the numeric fields of a kind of node with their default values.
+         *
+         * @param kind kind of node.
+         * @return fields, or {@code null} if the kind has none.
+         */
+        private static Map&lt;String, double[]&gt; defaults(final Kind kind) {
+<span class="fc bfc" id="L1226" title="All 6 branches covered.">            if (kind != Kind.TRANSFORM &amp;&amp; kind != Kind.MATERIAL &amp;&amp; kind != Kind.TEXTURE_TRANSFORM) {</span>
+<span class="fc" id="L1227">                return null;</span>
+            }
+<span class="fc" id="L1229">            final var map = new HashMap&lt;String, double[]&gt;();</span>
+<span class="fc bfc" id="L1230" title="All 3 branches covered.">            switch (kind) {</span>
+                case TRANSFORM -&gt; {
+<span class="fc" id="L1232">                    map.put(TRANSLATION, new double[]{0, 0, 0});</span>
+<span class="fc" id="L1233">                    map.put(ROTATION, new double[]{0, 0, 1, 0});</span>
+<span class="fc" id="L1234">                    map.put(SCALE, new double[]{1, 1, 1});</span>
+<span class="fc" id="L1235">                    map.put(SCALE_ORIENTATION, new double[]{0, 0, 1, 0});</span>
+<span class="fc" id="L1236">                    map.put(CENTER, new double[]{0, 0, 0});</span>
+<span class="fc" id="L1237">                }</span>
+                case MATERIAL -&gt; {
+<span class="fc" id="L1239">                    map.put(DIFFUSE_COLOR, new double[]{DEFAULT_DIFFUSE, DEFAULT_DIFFUSE, DEFAULT_DIFFUSE});</span>
+<span class="fc" id="L1240">                    map.put(SPECULAR_COLOR, new double[]{0, 0, 0});</span>
+<span class="fc" id="L1241">                    map.put(EMISSIVE_COLOR, new double[]{0, 0, 0});</span>
+<span class="fc" id="L1242">                    map.put(AMBIENT_INTENSITY, new double[]{DEFAULT_INTENSITY});</span>
+<span class="fc" id="L1243">                    map.put(SHININESS, new double[]{DEFAULT_INTENSITY});</span>
+<span class="fc" id="L1244">                    map.put(TRANSPARENCY, new double[]{0});</span>
+<span class="fc" id="L1245">                }</span>
+                default -&gt; {
+<span class="fc" id="L1247">                    map.put(SCALE, new double[]{1, 1});</span>
+<span class="fc" id="L1248">                    map.put(TRANSLATION, new double[]{0, 0});</span>
+                }
+            }
+<span class="fc" id="L1251">            return map;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

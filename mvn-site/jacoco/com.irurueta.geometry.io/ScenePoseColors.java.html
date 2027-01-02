@@ -1,0 +1,275 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ScenePoseColors.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">ScenePoseColors.java</span></div><h1>ScenePoseColors.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.GeometryInterpolator;
+
+/**
+ * State of the material colours and opacities of a {@link ScenePose}. An opacity is handled as one more colour, of a
+ * single value, but it is stored apart. It is a copy of the rest colours and opacities of the scene, so no material is
+ * ever written.
+ * &lt;p&gt;
+ * All arrays are created by the constructor, and no other method allocates memory, except to report an error.
+ */
+final class ScenePoseColors {
+
+    /**
+     * Number of the base colour, in the order of the availability flags.
+     */
+    private static final int BASE = 0;
+
+    /**
+     * Number of the emissive colour, in the order of the availability flags.
+     */
+    private static final int EMISSIVE = 1;
+
+    /**
+     * Number of the ambient colour, in the order of the availability flags.
+     */
+    private static final int AMBIENT = 2;
+
+    /**
+     * Number of the diffuse colour, in the order of the availability flags.
+     */
+    private static final int DIFFUSE = 3;
+
+    /**
+     * Number of the specular colour, in the order of the availability flags.
+     */
+    private static final int SPECULAR = 4;
+
+    /**
+     * Number of the opacity, after those of the colours.
+     */
+    private static final int OPACITY = 5;
+
+    /**
+     * Position of each colour in the values of a material, in the order of the availability flags.
+     */
+<span class="fc" id="L62">    private static final int[] COLOR_OFFSETS = {Scene.BASE_COLOR_OFFSET, Scene.EMISSIVE_COLOR_OFFSET,</span>
+        Scene.AMBIENT_COLOR_OFFSET, Scene.DIFFUSE_COLOR_OFFSET, Scene.SPECULAR_COLOR_OFFSET};
+
+    /**
+     * Scene of the materials.
+     */
+    private final Scene scene;
+
+    /**
+     * Colours of all the materials, {@link Scene#MATERIAL_COLOR_VALUES} values per material.
+     */
+    private final double[] colors;
+
+    /**
+     * Whether each colour is available, {@link Scene#MATERIAL_COLORS} values per material.
+     */
+    private final boolean[] available;
+
+    /**
+     * Opacities of all the materials, one value per material.
+     */
+    private final double[] opacities;
+
+    /**
+     * Whether each opacity is available, one value per material.
+     */
+    private final boolean[] opacitiesAvailable;
+
+    /**
+     * Creates the colours of the materials of a scene, which must be reset before they are used.
+     *
+     * @param scene scene of the materials.
+     * @throws ArithmeticException if the scene has so many materials that their colours do not fit in an array.
+     */
+<span class="fc" id="L96">    ScenePoseColors(final Scene scene) {</span>
+<span class="fc" id="L97">        this.scene = scene;</span>
+<span class="fc" id="L98">        final var count = scene.getMaterials().size();</span>
+<span class="fc" id="L99">        colors = new double[Math.multiplyExact(count, Scene.MATERIAL_COLOR_VALUES)];</span>
+<span class="fc" id="L100">        available = new boolean[count * Scene.MATERIAL_COLORS];</span>
+<span class="fc" id="L101">        opacities = new double[count];</span>
+<span class="fc" id="L102">        opacitiesAvailable = new boolean[count];</span>
+<span class="fc" id="L103">    }</span>
+
+    /**
+     * Restores the rest colours and opacities.
+     */
+    void reset() {
+<span class="fc" id="L109">        scene.copyRestColors(colors, available);</span>
+<span class="fc" id="L110">        scene.copyRestOpacities(opacities, opacitiesAvailable);</span>
+<span class="fc" id="L111">    }</span>
+
+    /**
+     * Sets a colour of a material, which becomes available.
+     *
+     * @param material index of the material.
+     * @param property a colour property or the opacity.
+     * @param values   array containing the values.
+     * @param offset   position of the values.
+     * @throws IllegalArgumentException if there is no material with the given index, the property is not a colour nor
+     *                                  the opacity, the array is null, the range does not fit in it or a value is not
+     *                                  finite. Nothing is changed in that case.
+     */
+    void set(final int material, final AnimationChannel.Property property, final double[] values, final int offset) {
+<span class="fc" id="L125">        final var color = color(material, property);</span>
+<span class="fc" id="L126">        write(material, color, 0, property.getComponentCount(), values, offset);</span>
+<span class="fc" id="L127">    }</span>
+
+    /**
+     * Sets some consecutive values of a colour of a material, which becomes available, and keeps the others.
+     *
+     * @param material       index of the material.
+     * @param property       a colour property or the opacity.
+     * @param firstComponent first value of the colour that is set.
+     * @param componentCount number of values that are set.
+     * @param values         array containing the values.
+     * @param offset         position of the values.
+     * @throws IllegalArgumentException if there is no material with the given index, the property is not a colour nor
+     *                                  the opacity, the values are not in the colour, the array is null, the range
+     *                                  does not fit in it or a value is not finite. Nothing is changed in that case.
+     */
+    void setComponents(final int material, final AnimationChannel.Property property, final int firstComponent,
+                       final int componentCount, final double[] values, final int offset) {
+<span class="fc" id="L144">        final var color = color(material, property);</span>
+<span class="fc bfc" id="L145" title="All 4 branches covered.">        if (firstComponent &lt; 0 || componentCount &lt; 1</span>
+<span class="fc bfc" id="L146" title="All 2 branches covered.">                || componentCount &gt; property.getComponentCount() - firstComponent) {</span>
+<span class="fc" id="L147">            throw new IllegalArgumentException(property + &quot; does not have &quot; + componentCount + &quot; values from &quot;</span>
+                    + firstComponent);
+        }
+<span class="fc" id="L150">        write(material, color, firstComponent, componentCount, values, offset);</span>
+<span class="fc" id="L151">    }</span>
+
+    /**
+     * Writes a colour of a material, or its default value if it is not available.
+     *
+     * @param material index of the material.
+     * @param property a colour property or the opacity.
+     * @param result   array where the values are stored.
+     * @param offset   position of the values.
+     * @return true if the colour is available.
+     * @throws IllegalArgumentException if there is no material with the given index, the property is not a colour nor
+     *                                  the opacity, the array is null or the range does not fit in it. Nothing is
+     *                                  written in that case.
+     */
+    boolean get(final int material, final AnimationChannel.Property property, final float[] result,
+                final int offset) {
+<span class="fc" id="L167">        final var color = color(material, property);</span>
+<span class="fc" id="L168">        final var count = property.getComponentCount();</span>
+<span class="fc" id="L169">        ScenePose.checkResult(result, offset, count);</span>
+<span class="fc bfc" id="L170" title="All 2 branches covered.">        if (color == OPACITY) {</span>
+<span class="fc" id="L171">            result[offset] = (float) opacities[material];</span>
+<span class="fc" id="L172">            return opacitiesAvailable[material];</span>
+        }
+<span class="fc" id="L174">        final var position = material * Scene.MATERIAL_COLOR_VALUES + COLOR_OFFSETS[color];</span>
+<span class="fc bfc" id="L175" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L176">            result[offset + i] = (float) colors[position + i];</span>
+        }
+<span class="fc" id="L178">        return available[material * Scene.MATERIAL_COLORS + color];</span>
+    }
+
+    /**
+     * Makes these colours the blend of those of two poses, which can include this one. A colour is available if it
+     * is in any of the blended poses, or in the one that is copied with a factor of 0 or 1.
+     *
+     * @param a      colours obtained with a factor of 0.
+     * @param b      colours obtained with a factor of 1.
+     * @param factor blending factor, between 0 and 1.
+     */
+    void blend(final ScenePoseColors a, final ScenePoseColors b, final double factor) {
+<span class="fc bfc" id="L190" title="All 2 branches covered.">        if (factor == 0.0) {</span>
+<span class="fc" id="L191">            copy(a);</span>
+<span class="fc bfc" id="L192" title="All 2 branches covered.">        } else if (factor == 1.0) {</span>
+<span class="fc" id="L193">            copy(b);</span>
+        } else {
+<span class="fc" id="L195">            GeometryInterpolator.interpolate(a.colors, 0, b.colors, 0, colors.length, factor, colors, 0);</span>
+<span class="fc bfc" id="L196" title="All 2 branches covered.">            for (var i = 0; i &lt; available.length; i++) {</span>
+<span class="fc bfc" id="L197" title="All 4 branches covered.">                available[i] = a.available[i] || b.available[i];</span>
+            }
+<span class="fc" id="L199">            GeometryInterpolator.interpolate(a.opacities, 0, b.opacities, 0, opacities.length, factor, opacities, 0);</span>
+<span class="fc bfc" id="L200" title="All 2 branches covered.">            for (var i = 0; i &lt; opacitiesAvailable.length; i++) {</span>
+<span class="fc bfc" id="L201" title="All 4 branches covered.">                opacitiesAvailable[i] = a.opacitiesAvailable[i] || b.opacitiesAvailable[i];</span>
+            }
+        }
+<span class="fc" id="L204">    }</span>
+
+    /**
+     * Copies the colours of another pose.
+     *
+     * @param source colours to copy, which can be these ones.
+     */
+    private void copy(final ScenePoseColors source) {
+<span class="fc" id="L212">        System.arraycopy(source.colors, 0, colors, 0, colors.length);</span>
+<span class="fc" id="L213">        System.arraycopy(source.available, 0, available, 0, available.length);</span>
+<span class="fc" id="L214">        System.arraycopy(source.opacities, 0, opacities, 0, opacities.length);</span>
+<span class="fc" id="L215">        System.arraycopy(source.opacitiesAvailable, 0, opacitiesAvailable, 0, opacitiesAvailable.length);</span>
+<span class="fc" id="L216">    }</span>
+
+    /**
+     * Writes some values of a colour of a material, which becomes available.
+     *
+     * @param material       index of the material, which exists.
+     * @param color          number of the colour, in the order of the availability flags.
+     * @param firstComponent first value of the colour that is set.
+     * @param count          number of values that are set, which fit in the colour.
+     * @param values         array containing the values.
+     * @param offset         position of the values.
+     * @throws IllegalArgumentException if the array is null, the range does not fit in it or a value is not finite.
+     *                                  Nothing is changed in that case.
+     */
+    private void write(final int material, final int color, final int firstComponent, final int count,
+                       final double[] values, final int offset) {
+<span class="fc" id="L232">        ScenePose.checkRange(values, offset, count, &quot;values&quot;);</span>
+<span class="fc bfc" id="L233" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc bfc" id="L234" title="All 2 branches covered.">            if (!Double.isFinite(values[offset + i])) {</span>
+<span class="fc" id="L235">                throw new IllegalArgumentException(&quot;values must be finite&quot;);</span>
+            }
+        }
+<span class="fc bfc" id="L238" title="All 2 branches covered.">        if (color == OPACITY) {</span>
+<span class="fc" id="L239">            opacities[material] = values[offset];</span>
+<span class="fc" id="L240">            opacitiesAvailable[material] = true;</span>
+        } else {
+<span class="fc" id="L242">            System.arraycopy(values, offset, colors,</span>
+                    material * Scene.MATERIAL_COLOR_VALUES + COLOR_OFFSETS[color] + firstComponent, count);
+<span class="fc" id="L244">            available[material * Scene.MATERIAL_COLORS + color] = true;</span>
+        }
+<span class="fc" id="L246">    }</span>
+
+    /**
+     * Checks a material and a property and gets the number of the colour.
+     *
+     * @param material index of the material.
+     * @param property a colour property or the opacity.
+     * @return number of the colour, in the order of the availability flags.
+     * @throws IllegalArgumentException if there is no material with the given index or the property is not a colour
+     *                                  nor the opacity.
+     */
+    private int color(final int material, final AnimationChannel.Property property) {
+<span class="fc bfc" id="L258" title="All 4 branches covered.">        if (material &lt; 0 || material &gt;= scene.getMaterials().size()) {</span>
+<span class="fc" id="L259">            throw new IllegalArgumentException(&quot;there is no material with index &quot; + material);</span>
+        }
+<span class="fc bfc" id="L261" title="All 2 branches covered.">        if (property == null) {</span>
+<span class="fc" id="L262">            throw new IllegalArgumentException(&quot;property must not be null&quot;);</span>
+        }
+<span class="fc bfc" id="L264" title="All 7 branches covered.">        return switch (property) {</span>
+<span class="fc" id="L265">            case BASE_COLOR -&gt; BASE;</span>
+<span class="fc" id="L266">            case EMISSIVE_COLOR -&gt; EMISSIVE;</span>
+<span class="fc" id="L267">            case AMBIENT_COLOR -&gt; AMBIENT;</span>
+<span class="fc" id="L268">            case DIFFUSE_COLOR -&gt; DIFFUSE;</span>
+<span class="fc" id="L269">            case SPECULAR_COLOR -&gt; SPECULAR;</span>
+<span class="fc" id="L270">            case OPACITY -&gt; OPACITY;</span>
+<span class="fc" id="L271">            default -&gt; throw new IllegalArgumentException(property + &quot; is not a colour nor the opacity&quot;);</span>
+        };
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

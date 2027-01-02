@@ -1,0 +1,513 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ThreeMFReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">ThreeMFReader.java</span></div><h1>ThreeMFReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.io.internal.core.ImageSize;
+import com.irurueta.geometry.io.internal.gltf.GLTFScene;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFChunkBuilder;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFModelReader;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFPackage;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFScene;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFStagedModel;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.EnumSet;
+import java.util.Iterator;
+import java.util.Set;
+import javax.imageio.stream.MemoryCacheImageInputStream;
+
+/**
+ * Reads a 3MF file: a ZIP package with an XML model of the core specification, with the Materials and Properties
+ * extension (base materials, colors and textures) and the production extension (objects in other parts of the
+ * package). Beam lattices, slices and other extensions that a file requires are rejected with a clear error.
+ * &lt;p&gt;
+ * The structure of the model is read when {@link #read()} is called, and the data that grows with the meshes
+ * (positions, triangles, colors and texture coordinates) is staged in temporary files, because ZIP entries can only
+ * be read in order and triangles can refer to any vertex. The images used by the textures are delivered to the
+ * listener (when it is a {@link ThreeMFReaderListener}). Each call to {@link DataChunkIterator#next()} returns
+ * a chunk of a mesh of a build item (or of an object that no other refers to if there are no items), in depth-first
+ * order, with the transforms of the components and the item applied to its data, so chunks have no transform.
+ * Memory does not depend on the size of the file.
+ * &lt;p&gt;
+ * Coordinates are returned as stored, whatever the unit of the file, which is available in {@link #getUnit()} once
+ * the file has been read. Chunks have at most {@link #getMaxVerticesInChunk()} vertices, and there is a chunk for
+ * each material of a mesh. Progress is notified with the bytes read (half of the progress) and the triangles
+ * returned over the total (the other half), and never goes back.
+ */
+public class ThreeMFReader extends GeometryReader {
+
+    /**
+     * Progress that is reached when the file has been read and staged.
+     */
+    private static final float STAGING_PROGRESS = 0.5f;
+
+    /**
+     * Number of indices of a triangle.
+     */
+    private static final int INDICES_PER_TRIANGLE = 3;
+
+    /**
+     * Size of the blocks in which images are copied.
+     */
+    private static final int COPY_BLOCK_SIZE = 64 * 1024;
+
+    /**
+     * Last progress notified while reading. Progress never goes back.
+     */
+    private float lastProgress;
+
+    /**
+     * Package that is being read, or null if no reading has started.
+     */
+    private ThreeMFPackage threeMFPackage;
+
+    /**
+     * Staged model, or null if no reading has started.
+     */
+    private ThreeMFStagedModel model;
+
+    /**
+     * Unit of the last file that has been read, or null if none has been read.
+     */
+    private ThreeMFUnit unit;
+
+    /**
+     * Features whose invalid data has been repaired.
+     */
+<span class="fc" id="L91">    private final Set&lt;GeometryFeature&gt; repairedFeatures = EnumSet.noneOf(GeometryFeature.class);</span>
+
+    /**
+     * Part name of the image that is being delivered to the listener, or null if it has none.
+     */
+    private String textureFileName;
+
+    /**
+     * Constructor.
+     * The maximum number of vertices in a chunk is {@link #DEFAULT_MAX_VERTICES_IN_CHUNK}.
+     */
+    public ThreeMFReader() {
+<span class="fc" id="L103">        super();</span>
+<span class="fc" id="L104">    }</span>
+
+    /**
+     * Constructor.
+     * The maximum number of vertices in a chunk is {@link #DEFAULT_MAX_VERTICES_IN_CHUNK}.
+     *
+     * @param f file to be read.
+     * @throws IOException if an I/O error occurs.
+     */
+    public ThreeMFReader(final File f) throws IOException {
+<span class="fc" id="L114">        super(f);</span>
+<span class="fc" id="L115">    }</span>
+
+    /**
+     * Constructor.
+     * The maximum number of vertices in a chunk is {@link #DEFAULT_MAX_VERTICES_IN_CHUNK}.
+     *
+     * @param listener listener to be notified of reading progress.
+     */
+    public ThreeMFReader(final GeometryReaderListener listener) {
+<span class="fc" id="L124">        super(listener);</span>
+<span class="fc" id="L125">    }</span>
+
+    /**
+     * Constructor.
+     * The maximum number of vertices in a chunk is {@link #DEFAULT_MAX_VERTICES_IN_CHUNK}.
+     *
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading progress.
+     * @throws IOException if an I/O error occurs.
+     */
+    public ThreeMFReader(final File f, final GeometryReaderListener listener) throws IOException {
+<span class="fc" id="L136">        super(f, listener);</span>
+<span class="fc" id="L137">    }</span>
+
+    /**
+     * If reader is ready to start reading a file.
+     * This is true once a file has been provided.
+     *
+     * @return true if ready to start reading a file, false otherwise.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc" id="L147">        return hasFile();</span>
+    }
+
+    /**
+     * Returns the mesh format of this reader.
+     *
+     * @return {@link GeometryFormat#THREE_MF}.
+     */
+    @Override
+    public GeometryFormat getGeometryFormat() {
+<span class="fc" id="L157">        return GeometryFormat.THREE_MF;</span>
+    }
+
+    /**
+     * Determines if the file is a 3MF package: a ZIP file whose root relationships refer to a 3D model that exists.
+     * The model is not read until {@link #read()}.
+     *
+     * @return true if file looks like a 3MF file, false otherwise.
+     * @throws LockedException raised if this instance is already locked.
+     * @throws IOException     if an I/O error occurs.
+     */
+    @Override
+    public boolean isValidFile() throws LockedException, IOException {
+<span class="fc" id="L170">        checkCanValidateFile();</span>
+<span class="fc" id="L171">        return ThreeMFPackage.isThreeMF(file);</span>
+    }
+
+    /**
+     * Gets the unit declared by the file that has been read. Coordinates are never scaled by this reader.
+     *
+     * @return unit of the file, or null if no file has been read yet. It is kept after the reading ends.
+     */
+    public ThreeMFUnit getUnit() {
+<span class="fc" id="L180">        return unit;</span>
+    }
+
+    /**
+     * Starts the reading process of provided file.
+     * This method returns a DataChunkIterator to start the iterative process to
+     * read a file in small chunks of data.
+     *
+     * @return a reader iterator to read the file in a step-by-step process.
+     * @throws LockedException       raised if this instance is already locked.
+     * @throws NotReadyException     raised if this instance is not yet ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
+     */
+    @Override
+    public DataChunkIterator read() throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc" id="L196">        prepareReading();</span>
+<span class="fc" id="L197">        lastProgress = 0.0f;</span>
+
+        // do not leave this reader locked if file cannot be read
+<span class="fc" id="L200">        final var iterator = readReleasingLockOnFailure(this::startReading);</span>
+<span class="fc bfc" id="L201" title="All 2 branches covered.">        if (!iterator.hasNext()) {</span>
+            // a file without geometry ends at once
+<span class="fc" id="L203">            iterator.finish();</span>
+        }
+<span class="fc" id="L205">        return iterator;</span>
+    }
+
+    /**
+     * Closes the file provided to this reader, and deletes the temporary files, if any.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void close() throws IOException {
+<span class="fc" id="L215">        releaseResources();</span>
+<span class="fc" id="L216">        super.close();</span>
+<span class="fc" id="L217">    }</span>
+
+    /**
+     * Gets the features whose data was found in the file but could not be represented and was ignored.
+     *
+     * @return features.
+     */
+    @Override
+    Set&lt;GeometryFeature&gt; getRepairedFeatures() {
+<span class="fc" id="L226">        return EnumSet.copyOf(repairedFeatures);</span>
+    }
+
+    /**
+     * Gets the name of the part of the image that is being delivered to the listener, which is the name of the
+     * textures that use it, so that a writer can relate them.
+     *
+     * @return part name, or null if no image is being delivered.
+     */
+    String getTextureFileName() {
+<span class="fc" id="L236">        return textureFileName;</span>
+    }
+
+    /**
+     * Indicates whether the temporary files of the reading in progress exist.
+     *
+     * @return true if there are temporary files, which is false after the reading ends, fails, is abandoned or the
+     * reader is closed.
+     */
+    boolean hasTemporaryFiles() {
+<span class="fc bfc" id="L246" title="All 2 branches covered.">        return model != null;</span>
+    }
+
+    /**
+     * Abandons the reading process, if any, deleting the temporary files.
+     */
+    @Override
+    void abandonReading() {
+<span class="fc" id="L254">        releaseResources();</span>
+<span class="fc" id="L255">        super.abandonReading();</span>
+<span class="fc" id="L256">    }</span>
+
+    /**
+     * Reads the structure, stages the data, delivers the images and creates the iterator.
+     *
+     * @return iterator over the chunks.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
+     */
+    private ThreeMFReaderIterator startReading() throws IOException, GeometryDataException {
+<span class="fc" id="L266">        releaseResources();</span>
+<span class="fc" id="L267">        repairedFeatures.clear();</span>
+<span class="fc" id="L268">        unit = null;</span>
+        try {
+<span class="fc" id="L270">            threeMFPackage = new ThreeMFPackage(file);</span>
+<span class="fc" id="L271">            model = ThreeMFModelReader.read(threeMFPackage);</span>
+<span class="fc" id="L272">            repairedFeatures.addAll(model.getRepairedFeatures());</span>
+<span class="fc" id="L273">            notifyProgress(STAGING_PROGRESS);</span>
+<span class="fc" id="L274">            deliverImages();</span>
+<span class="fc" id="L275">            final var iterator = new ThreeMFReaderIterator(createRestartingIteratorListener());</span>
+<span class="fc" id="L276">            unit = model.getUnit();</span>
+<span class="fc" id="L277">            return iterator;</span>
+<span class="fc" id="L278">        } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L279">            releaseResources();</span>
+<span class="fc" id="L280">            throw e;</span>
+        }
+    }
+
+    /**
+     * Delivers to the listener the images used by the textures, each one once and sorted by the name of their part.
+     * An image that is not in the package is not delivered. If the listener is not a {@link ThreeMFReaderListener},
+     * images are not delivered.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the image cannot be read or the listener rejects it.
+     */
+    private void deliverImages() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L293" title="All 2 branches covered.">        if (!(listener instanceof final ThreeMFReaderListener threeMFListener)) {</span>
+<span class="fc" id="L294">            return;</span>
+        }
+        try {
+<span class="fc bfc" id="L297" title="All 2 branches covered.">            for (final var image : model.getImageIds().entrySet()) {</span>
+<span class="fc" id="L298">                final var path = image.getKey();</span>
+<span class="pc bpc" id="L299" title="1 of 2 branches missed.">                if (threeMFPackage.hasPart(path)) {</span>
+<span class="fc" id="L300">                    textureFileName = path;</span>
+<span class="fc" id="L301">                    deliverImage(threeMFListener, path, image.getValue());</span>
+                }
+<span class="fc" id="L303">            }</span>
+        } finally {
+<span class="fc" id="L305">            textureFileName = null;</span>
+        }
+<span class="fc" id="L307">    }</span>
+
+    /**
+     * Delivers an image.
+     *
+     * @param threeMFListener listener.
+     * @param path            name of the part of the image.
+     * @param textureId       identifier of the image.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the image cannot be read or the listener rejects it.
+     */
+    private void deliverImage(final ThreeMFReaderListener threeMFListener, final String path, final int textureId)
+            throws IOException, GeometryDataException {
+        final int[] size;
+<span class="fc" id="L321">        try (var input = new MemoryCacheImageInputStream(threeMFPackage.open(path))) {</span>
+<span class="fc" id="L322">            size = ImageSize.read(input);</span>
+        }
+<span class="fc" id="L324">        final var textureFile = threeMFListener.onTextureReceived(this, textureId, size[0], size[1]);</span>
+<span class="fc bfc" id="L325" title="All 2 branches covered.">        if (textureFile == null) {</span>
+<span class="fc" id="L326">            return;</span>
+        }
+<span class="fc" id="L328">        try (var in = threeMFPackage.open(path); var out = Files.newOutputStream(textureFile.toPath())) {</span>
+<span class="fc" id="L329">            final var block = new byte[COPY_BLOCK_SIZE];</span>
+            int read;
+<span class="fc bfc" id="L331" title="All 2 branches covered.">            while ((read = in.read(block)) &gt; 0) {</span>
+<span class="fc" id="L332">                out.write(block, 0, read);</span>
+            }
+        }
+<span class="fc bfc" id="L335" title="All 2 branches covered.">        if (!threeMFListener.onTextureDataAvailable(this, textureFile, textureId, size[0], size[1])) {</span>
+<span class="fc" id="L336">            throw new GeometryDataException();</span>
+        }
+<span class="fc" id="L338">    }</span>
+
+    /**
+     * Releases the temporary files and the package that this reader has created, but not the one of the file.
+     */
+    private void releaseResources() {
+<span class="fc bfc" id="L344" title="All 2 branches covered.">        if (model != null) {</span>
+<span class="fc" id="L345">            model.close();</span>
+<span class="fc" id="L346">            model = null;</span>
+        }
+<span class="fc bfc" id="L348" title="All 2 branches covered.">        if (threeMFPackage != null) {</span>
+            try {
+<span class="fc" id="L350">                threeMFPackage.close();</span>
+<span class="nc" id="L351">            } catch (final IOException ignored) {</span>
+                // best effort: nothing else can be done with the package
+<span class="fc" id="L353">            }</span>
+<span class="fc" id="L354">            threeMFPackage = null;</span>
+        }
+<span class="fc" id="L356">    }</span>
+
+    /**
+     * Notifies the listener of the progress of the reading, which never goes back.
+     *
+     * @param progress progress, between 0 and 1.
+     */
+    private void notifyProgress(final float progress) {
+<span class="fc" id="L364">        lastProgress = Math.max(lastProgress, progress);</span>
+<span class="fc bfc" id="L365" title="All 2 branches covered.">        if (listener != null) {</span>
+<span class="fc" id="L366">            listener.onReadProgressChange(this, lastProgress);</span>
+        }
+<span class="fc" id="L368">    }</span>
+
+    /**
+     * Reader iterator in charge of returning the chunks of the model, one by one and in order.
+     */
+    private class ThreeMFReaderIterator implements DataChunkIterator {
+
+        /**
+         * Instances of the meshes to be returned.
+         */
+        private final Iterator&lt;ThreeMFScene.Instance&gt; instances;
+
+        /**
+         * Listener to be notified when all chunks have been read.
+         */
+        private final DataChunkIteratorListener iteratorListener;
+
+        /**
+         * Materials and textures, shared by all the chunks.
+         */
+<span class="fc" id="L388">        private final ThreeMFChunkBuilder.Resources resources = new ThreeMFChunkBuilder.Resources();</span>
+
+        /**
+         * Number of triangles of all the instances.
+         */
+        private final double totalTriangles;
+
+        /**
+         * Instance whose chunks are being returned, or null if there are no more chunks.
+         */
+        private ThreeMFScene.Instance current;
+
+        /**
+         * Builder of the chunks of the current instance, or null if there are no more chunks.
+         */
+        private ThreeMFChunkBuilder builder;
+
+        /**
+         * Number of triangles that have been returned.
+         */
+        private double returnedTriangles;
+
+        /**
+         * Constructor.
+         *
+         * @param iteratorListener       listener to be notified when all chunks have been read.
+         * @throws GeometryDataException if the first mesh cannot be read.
+         */
+<span class="fc" id="L416">        ThreeMFReaderIterator(final DataChunkIteratorListener iteratorListener) throws GeometryDataException {</span>
+<span class="fc" id="L417">            this.iteratorListener = iteratorListener;</span>
+<span class="fc" id="L418">            instances = model.getScene().iterator();</span>
+<span class="fc" id="L419">            totalTriangles = model.getScene().getTotalTriangles();</span>
+<span class="fc" id="L420">            advance();</span>
+<span class="fc" id="L421">        }</span>
+
+        /**
+         * Indicates if there is another chunk of data to be read.
+         *
+         * @return true if there is another chunk of data, false otherwise.
+         */
+        @Override
+        public boolean hasNext() {
+<span class="fc bfc" id="L430" title="All 2 branches covered.">            return builder != null;</span>
+        }
+
+        /**
+         * Reads and returns next chunk of data, if available.
+         *
+         * @return next chunk of data.
+         * @throws NotAvailableException thrown if no more data is available.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        @Override
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
+<span class="fc bfc" id="L443" title="All 2 branches covered.">            if (!hasNext()) {</span>
+<span class="fc" id="L444">                throw new NotAvailableException();</span>
+            }
+
+            // do not leave reader locked if file cannot be read
+<span class="fc" id="L448">            final var chunk = readChunkReleasingLockOnFailure(this::readNextChunk);</span>
+<span class="fc bfc" id="L449" title="All 2 branches covered.">            if (!hasNext()) {</span>
+<span class="fc" id="L450">                finish();</span>
+            }
+<span class="fc" id="L452">            return chunk;</span>
+        }
+
+        /**
+         * Notifies that the iterator has finished, releasing the temporary files.
+         */
+        void finish() {
+<span class="fc" id="L459">            releaseResources();</span>
+<span class="fc" id="L460">            notifyProgress(1.0f);</span>
+<span class="fc" id="L461">            iteratorListener.onIteratorFinished(this);</span>
+<span class="fc" id="L462">        }</span>
+
+        /**
+         * Reads next chunk. The temporary files are deleted if reading fails.
+         *
+         * @return next chunk.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private DataChunk readNextChunk() throws GeometryDataException, IOException {
+            try {
+<span class="fc" id="L473">                final var chunk = builder.next();</span>
+<span class="fc bfc" id="L474" title="All 4 branches covered.">                if (!chunk.isNameAvailable() &amp;&amp; current.name() != null) {</span>
+<span class="fc" id="L475">                    chunk.setName(current.name());</span>
+                }
+<span class="fc" id="L477">                chunk.setTransform(GLTFScene.transformOf(current.transform()));</span>
+<span class="fc" id="L478">                chunk.applyTransform();</span>
+<span class="pc bpc" id="L479" title="1 of 2 branches missed.">                returnedTriangles += chunk.isIndicesDataAvailable()</span>
+<span class="pc" id="L480">                        ? chunk.getIndicesData().length / (double) INDICES_PER_TRIANGLE : 0.0;</span>
+<span class="pc bpc" id="L481" title="1 of 2 branches missed.">                if (totalTriangles &gt; 0.0) {</span>
+<span class="fc" id="L482">                    notifyProgress((float) (STAGING_PROGRESS</span>
+<span class="fc" id="L483">                            + (1.0f - STAGING_PROGRESS) * Math.min(1.0, returnedTriangles / totalTriangles)));</span>
+                }
+<span class="fc" id="L485">                advance();</span>
+<span class="fc" id="L486">                return chunk;</span>
+<span class="nc" id="L487">            } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="nc" id="L488">                builder = null;</span>
+<span class="nc" id="L489">                releaseResources();</span>
+<span class="nc" id="L490">                throw e;</span>
+            }
+        }
+
+        /**
+         * Moves to the next instance with chunks left, if the current one has none.
+         *
+         * @throws GeometryDataException if the limit of vertices cannot hold a triangle.
+         */
+        private void advance() throws GeometryDataException {
+<span class="fc bfc" id="L500" title="All 4 branches covered.">            while (builder == null || !builder.hasNext()) {</span>
+<span class="fc bfc" id="L501" title="All 2 branches covered.">                if (!instances.hasNext()) {</span>
+<span class="fc" id="L502">                    builder = null;</span>
+<span class="fc" id="L503">                    current = null;</span>
+<span class="fc" id="L504">                    return;</span>
+                }
+<span class="fc" id="L506">                current = instances.next();</span>
+<span class="fc" id="L507">                builder = new ThreeMFChunkBuilder(model, current.object(), current.mesh(),</span>
+<span class="fc" id="L508">                        getEffectiveMaxVerticesInChunk(), resources);</span>
+            }
+<span class="fc" id="L510">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

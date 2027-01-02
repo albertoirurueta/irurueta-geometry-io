@@ -1,0 +1,3009 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>OBJReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">OBJReader.java</span></div><h1>OBJReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.Point3D;
+import com.irurueta.geometry.Triangle3D;
+import com.irurueta.geometry.Triangulator3D;
+import com.irurueta.geometry.TriangulatorException;
+import com.irurueta.geometry.TriangulatorMethod;
+import com.irurueta.geometry.io.internal.core.ChunkArrays;
+import com.irurueta.geometry.io.internal.core.FaceTriangulator;
+import com.irurueta.geometry.io.internal.core.StreamPositionIndex;
+import com.irurueta.geometry.io.internal.core.TextLines;
+import com.irurueta.geometry.io.internal.core.WriterHooks;
+import com.irurueta.geometry.io.internal.obj.OBJCornerMap;
+import com.irurueta.geometry.io.internal.obj.OBJLine;
+import com.irurueta.geometry.io.internal.obj.OBJRecordCache;
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedList;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+
+/**
+ * Reads an OBJ file.
+ * Statements can be separated by any run of blanks or tabs, can start with
+ * blanks and can be continued on the next line with a trailing backslash.
+ * Indices of faces can be negative, in which case they are relative to the
+ * vertices, texture coordinates or normals declared before the face (-1 is the
+ * last one declared).
+ * If an OBJReaderListener is provided, it is asked for the reader of the
+ * material library declared by {@code mtllib}. Otherwise, the library is read
+ * from its path: absolute paths are used as they are, and relative paths are
+ * resolved against the folder containing the OBJ file.
+ * The name of a chunk is the argument of the latest {@code o} or {@code g}
+ * statement of its faces, if they all share it. Chunks can optionally be split
+ * by name ({@link #setSplitByNameEnabled(boolean)}) and lines ({@code l}) and
+ * points ({@code p}) can optionally be read ({@link #setLinesAndPointsEnabled(boolean)}),
+ * in chunks that follow those of faces.
+ */
+public class OBJReader extends GeometryReader {
+
+    /**
+     * Constant indicating that duplicated vertices are allowed by default,
+     * which allows faster reading.
+     */
+    public static final boolean DEFAULT_ALLOW_DUPLICATE_VERTICES_IN_CHUNK = true;
+
+    /**
+     * Maximum number of stream positions to be cached by default.
+     */
+    public static final int DEFAULT_MAX_STREAM_POSITIONS = 1000000;
+
+    /**
+     * Minimum allowed number of stream positions.
+     */
+    public static final int MIN_STREAM_POSITIONS = 1;
+
+    /**
+     * Amount of progress variation (1%) used to notify progress.
+     */
+    public static final float PROGRESS_DELTA = 0.01f;
+
+    /**
+     * Indicates that reading should continue even if triangulation of some
+     * polygons fails.
+     */
+    public static final boolean DEFAULT_CONTINUE_IF_TRIANGULATION_ERROR = true;
+
+    /**
+     * Indicates that faces with more than three vertices are triangulated by
+     * default.
+     */
+    public static final boolean DEFAULT_TRIANGULATION_ENABLED = true;
+
+    /**
+     * Default method used to triangulate faces with more than three vertices.
+     */
+<span class="fc" id="L96">    public static final TriangulatorMethod DEFAULT_TRIANGULATOR_METHOD = Triangulator3D.DEFAULT_TRIANGULATOR_METHOD;</span>
+
+    /**
+     * Indicates that faces with another object or group name than the previous
+     * ones do not start a new chunk by default.
+     */
+    public static final boolean DEFAULT_SPLIT_BY_NAME_ENABLED = false;
+
+    /**
+     * Indicates that lines ({@code l}) and points ({@code p}) are ignored by
+     * default.
+     */
+    public static final boolean DEFAULT_LINES_AND_POINTS_ENABLED = false;
+
+    /**
+     * Identifies materials.
+     */
+    private static final String USEMTL = &quot;usemtl&quot;;
+
+    /**
+     * Number of vertices of a triangle.
+     */
+    private static final long VERTICES_PER_TRIANGLE = 3L;
+
+    /**
+     * Number of elements of a triplet (x, y, z coordinates, v/vt/vn indices or
+     * vertices of a triangle).
+     */
+    private static final int TRIPLET_SIZE = 3;
+
+    /**
+     * Number of elements of homogeneous coordinates (x, y, z, w).
+     */
+    private static final int HOMOGENEOUS_SIZE = 4;
+
+    /**
+     * Position of w among the x, y, z, w homogeneous coordinates of a vertex.
+     */
+    private static final int W_INDEX = 3;
+
+    /**
+     * Identifies faces.
+     */
+    private static final String FACE_PREFIX = &quot;f&quot;;
+
+    /**
+     * Identifies vertices.
+     */
+    private static final String VERTEX_PREFIX = &quot;v&quot;;
+
+    /**
+     * Identifies texture coordinates.
+     */
+    private static final String TEXTURE_PREFIX = &quot;vt&quot;;
+
+    /**
+     * Identifies normals.
+     */
+    private static final String NORMAL_PREFIX = &quot;vn&quot;;
+
+    /**
+     * Identifies comments.
+     */
+    private static final String COMMENT_PREFIX = &quot;#&quot;;
+
+    /**
+     * Identifies material libraries.
+     */
+    private static final String MTLLIB = &quot;mtllib&quot;;
+
+    /**
+     * Identifies objects.
+     */
+    private static final String OBJECT_PREFIX = &quot;o&quot;;
+
+    /**
+     * Identifies groups.
+     */
+    private static final String GROUP_PREFIX = &quot;g&quot;;
+
+    /**
+     * Identifies lines (polylines).
+     */
+    private static final String LINE_PREFIX = &quot;l&quot;;
+
+    /**
+     * Identifies points.
+     */
+    private static final String POINT_PREFIX = &quot;p&quot;;
+
+    /**
+     * Pass of the file that reads faces.
+     */
+    private static final int PASS_FACES = 0;
+
+    /**
+     * Pass of the file that reads lines.
+     */
+    private static final int PASS_LINES = 1;
+
+    /**
+     * Pass of the file that reads points.
+     */
+    private static final int PASS_POINTS = 2;
+
+    /**
+     * Number of passes of the file (faces, lines and points).
+     */
+    private static final int PASS_COUNT = 3;
+
+    /**
+     * Minimum number of vertices of a line statement, and of vertices in a
+     * chunk of lines.
+     */
+    private static final int MIN_LINE_VERTICES = 2;
+
+    /**
+     * Separator of vertex, texture and normal indices of a face element.
+     */
+    private static final char INDEX_SEPARATOR = '/';
+
+    /**
+     * Number of values of a vertex line ({@code x y z r g b}) that includes a color.
+     */
+    private static final int COLORED_VERTEX_SIZE = 6;
+
+    /**
+     * Index of the red value on a vertex line with color.
+     */
+    private static final int COLOR_INDEX = 3;
+
+    /**
+     * Number of color components stored for each vertex (RGB).
+     */
+    private static final int COLOR_COMPONENTS = 3;
+
+    /**
+     * Maximum value of a color component.
+     */
+    private static final short MAX_COLOR = 255;
+
+    /**
+     * Number of leading bytes checked to discard binary files.
+     */
+    private static final int PROBE_SIZE = 8192;
+
+    /**
+     * Character that never appears in a text file.
+     */
+    private static final char NUL = '\0';
+
+    /**
+     * Statements that can start a line of an OBJ file.
+     */
+<span class="fc" id="L250">    private static final Set&lt;String&gt; KNOWN_STATEMENTS = Set.of(VERTEX_PREFIX, TEXTURE_PREFIX, NORMAL_PREFIX, &quot;vp&quot;,</span>
+            FACE_PREFIX, POINT_PREFIX, LINE_PREFIX, GROUP_PREFIX, OBJECT_PREFIX, &quot;s&quot;, &quot;mg&quot;, MTLLIB, USEMTL, &quot;usemap&quot;,
+            &quot;maplib&quot;, &quot;shadow_obj&quot;, &quot;trace_obj&quot;, &quot;cstype&quot;, &quot;deg&quot;, &quot;bmat&quot;, &quot;step&quot;, &quot;curv&quot;, &quot;curv2&quot;, &quot;surf&quot;, &quot;parm&quot;,
+            &quot;trim&quot;, &quot;hole&quot;, &quot;scrv&quot;, &quot;sp&quot;, &quot;end&quot;, &quot;con&quot;, &quot;bevel&quot;, &quot;c_interp&quot;, &quot;d_interp&quot;, &quot;lod&quot;, &quot;ctech&quot;, &quot;stech&quot;);
+
+    /**
+     * Iterator to read OBJ file data in small chunks.
+     * Usually data is divided in chunks that can be directly loaded by
+     * graphic layers such as OpenGL.
+     */
+    private OBJReaderIterator readerIterator;
+
+    /**
+     * To allow faster file reading, it might be allowed to repeat points in a
+     * chunk. When representing data graphically, this has no visual.
+     * consequences but chunks will take up more memory. This value represents
+     * a trade-off between reading speed and memory usage.
+     */
+    private boolean allowDuplicateVerticesInChunk;
+
+    /**
+     * Maximum number of file stream positions to be cached.
+     * This class keeps a cache of positions in the file to allow faster file
+     * reading at the expense of larger memory usage.
+     * If the geometry of a file reuses a large number of points, keeping a
+     * large cache will increase the speed of reading a file, otherwise the
+     * impact of this parameter will be low.
+     * The default value will work fine for most cases.
+     */
+    private long maxStreamPositions;
+
+    /**
+     * List containing comments contained in the file.
+     */
+    private final List&lt;String&gt; comments;
+
+    /**
+     * Collection of materials contained in the material's file associated to an
+     * OBJ file.
+     */
+    private Set&lt;Material&gt; materials;
+
+    /**
+     * Determines if file reading should continue even if the triangulation of
+     * a polygon fails. The triangulation of a polygon might fail if the polygon
+     * is degenerate or has invalid numerical values such as NaN of infinity.
+     * If true, reading will continue but the result will lack the polygons that
+     * failed.
+     */
+    private boolean continueIfTriangulationError;
+
+    /**
+     * Determines if faces with more than three vertices are triangulated. If
+     * false, such faces are not read.
+     */
+<span class="fc" id="L305">    private boolean triangulationEnabled = DEFAULT_TRIANGULATION_ENABLED;</span>
+
+    /**
+     * Method used to triangulate faces with more than three vertices.
+     */
+<span class="fc" id="L310">    private TriangulatorMethod triangulatorMethod = DEFAULT_TRIANGULATOR_METHOD;</span>
+
+    /**
+     * Determines if a face with another object or group name than the previous
+     * ones of a chunk starts a new chunk.
+     */
+<span class="fc" id="L316">    private boolean splitByNameEnabled = DEFAULT_SPLIT_BY_NAME_ENABLED;</span>
+
+    /**
+     * Determines if lines and points are read, in chunks that follow those of
+     * faces.
+     */
+<span class="fc" id="L322">    private boolean linesAndPointsEnabled = DEFAULT_LINES_AND_POINTS_ENABLED;</span>
+
+    /**
+     * Number of polygon faces skipped by the last reading, either because their
+     * triangulation failed or because triangulation is disabled.
+     */
+    private long skippedFaces;
+
+    /**
+     * Constructor.
+     */
+<span class="fc" id="L333">    public OBJReader() {</span>
+<span class="fc" id="L334">        readerIterator = null;</span>
+<span class="fc" id="L335">        allowDuplicateVerticesInChunk = DEFAULT_ALLOW_DUPLICATE_VERTICES_IN_CHUNK;</span>
+<span class="fc" id="L336">        maxStreamPositions = DEFAULT_MAX_STREAM_POSITIONS;</span>
+<span class="fc" id="L337">        comments = new LinkedList&lt;&gt;();</span>
+<span class="fc" id="L338">        continueIfTriangulationError = DEFAULT_CONTINUE_IF_TRIANGULATION_ERROR;</span>
+<span class="fc" id="L339">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
+     *                           created.
+     * @throws IllegalArgumentException if maximum number of vertices allowed in
+     *                                  a chunk is lower than 1.
+     */
+<span class="fc" id="L350">    public OBJReader(final int maxVerticesInChunk) {</span>
+<span class="fc" id="L351">        readerIterator = null;</span>
+<span class="fc" id="L352">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L353">        allowDuplicateVerticesInChunk = DEFAULT_ALLOW_DUPLICATE_VERTICES_IN_CHUNK;</span>
+<span class="fc" id="L354">        maxStreamPositions = DEFAULT_MAX_STREAM_POSITIONS;</span>
+<span class="fc" id="L355">        comments = new LinkedList&lt;&gt;();</span>
+<span class="fc" id="L356">        continueIfTriangulationError = DEFAULT_CONTINUE_IF_TRIANGULATION_ERROR;</span>
+<span class="fc" id="L357">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param maxVerticesInChunk            Maximum number of vertices allowed in a chunk.
+     *                                      Once this value is exceeded when reading a file, a new chunk of data is
+     *                                      created.
+     * @param allowDuplicateVerticesInChunk indicates if repeated vertices in a
+     *                                      chunk are allowed to provide faster file reading. When representing data
+     *                                      graphically, this has no visual consequences but chunks will take up more
+     *                                      memory.
+     * @throws IllegalArgumentException if maximum number of vertices allowed in
+     *                                  a chunk is lower than 1.
+     */
+<span class="fc" id="L372">    public OBJReader(final int maxVerticesInChunk, final boolean allowDuplicateVerticesInChunk) {</span>
+<span class="fc" id="L373">        readerIterator = null;</span>
+<span class="fc" id="L374">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L375">        this.allowDuplicateVerticesInChunk = allowDuplicateVerticesInChunk;</span>
+<span class="fc" id="L376">        maxStreamPositions = DEFAULT_MAX_STREAM_POSITIONS;</span>
+<span class="fc" id="L377">        comments = new LinkedList&lt;&gt;();</span>
+<span class="fc" id="L378">        continueIfTriangulationError = DEFAULT_CONTINUE_IF_TRIANGULATION_ERROR;</span>
+<span class="fc" id="L379">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param maxVerticesInChunk            Maximum number of vertices allowed in a chunk.
+     *                                      Once this value is exceeded when reading a file, a new chunk of data is
+     *                                      created.
+     * @param allowDuplicateVerticesInChunk indicates if repeated vertices in a
+     *                                      chunk are allowed to provide faster file reading. When representing data
+     *                                      graphically, this has no visual consequences but chunks will take up more
+     *                                      memory.
+     * @param maxStreamPositions            Maximum number of file stream positions to be
+     *                                      cached.
+     * @throws IllegalArgumentException if maximum number of vertices allowed in
+     *                                  a chunk is lower than 1.
+     */
+    public OBJReader(final int maxVerticesInChunk, final boolean allowDuplicateVerticesInChunk,
+<span class="fc" id="L397">                     final long maxStreamPositions) {</span>
+<span class="fc" id="L398">        readerIterator = null;</span>
+<span class="fc" id="L399">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L400">        this.allowDuplicateVerticesInChunk = allowDuplicateVerticesInChunk;</span>
+<span class="fc" id="L401">        internalSetMaxStreamPositions(maxStreamPositions);</span>
+<span class="fc" id="L402">        comments = new LinkedList&lt;&gt;();</span>
+<span class="fc" id="L403">        continueIfTriangulationError = DEFAULT_CONTINUE_IF_TRIANGULATION_ERROR;</span>
+<span class="fc" id="L404">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f file to be read.
+     * @throws IOException if an I/O error occurs.
+     */
+    public OBJReader(final File f) throws IOException {
+<span class="fc" id="L413">        super(f);</span>
+<span class="fc" id="L414">        readerIterator = null;</span>
+<span class="fc" id="L415">        allowDuplicateVerticesInChunk = DEFAULT_ALLOW_DUPLICATE_VERTICES_IN_CHUNK;</span>
+<span class="fc" id="L416">        maxStreamPositions = DEFAULT_MAX_STREAM_POSITIONS;</span>
+<span class="fc" id="L417">        comments = new LinkedList&lt;&gt;();</span>
+<span class="fc" id="L418">        continueIfTriangulationError = DEFAULT_CONTINUE_IF_TRIANGULATION_ERROR;</span>
+<span class="fc" id="L419">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                  file to be read.
+     * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
+     *                           created.
+     * @throws IllegalArgumentException if maximum number of vertices allowed in
+     *                                  a chunk is lower than 1.
+     * @throws IOException              if an I/O error occurs.
+     */
+    public OBJReader(final File f, final int maxVerticesInChunk) throws IOException {
+<span class="fc" id="L433">        super(f);</span>
+<span class="fc" id="L434">        readerIterator = null;</span>
+<span class="fc" id="L435">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L436">        allowDuplicateVerticesInChunk = DEFAULT_ALLOW_DUPLICATE_VERTICES_IN_CHUNK;</span>
+<span class="fc" id="L437">        maxStreamPositions = DEFAULT_MAX_STREAM_POSITIONS;</span>
+<span class="fc" id="L438">        comments = new LinkedList&lt;&gt;();</span>
+<span class="fc" id="L439">        continueIfTriangulationError = DEFAULT_CONTINUE_IF_TRIANGULATION_ERROR;</span>
+<span class="fc" id="L440">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                             file to be read.
+     * @param maxVerticesInChunk            Maximum number of vertices allowed in a chunk.
+     *                                      Once this value is exceeded when reading a file, a new chunk of data is
+     *                                      created.
+     * @param allowDuplicateVerticesInChunk indicates if repeated vertices in a
+     *                                      chunk are allowed to provide faster file reading. When representing data
+     *                                      graphically, this has no visual consequences but chunks will take up more
+     *                                      memory.
+     * @throws IllegalArgumentException if maximum number of vertices allowed in
+     *                                  a chunk is lower than 1.
+     * @throws IOException              if an I/O error occurs.
+     */
+    public OBJReader(final File f, final int maxVerticesInChunk, final boolean allowDuplicateVerticesInChunk)
+            throws IOException {
+<span class="fc" id="L459">        super(f);</span>
+<span class="fc" id="L460">        readerIterator = null;</span>
+<span class="fc" id="L461">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L462">        this.allowDuplicateVerticesInChunk = allowDuplicateVerticesInChunk;</span>
+<span class="fc" id="L463">        maxStreamPositions = DEFAULT_MAX_STREAM_POSITIONS;</span>
+<span class="fc" id="L464">        comments = new LinkedList&lt;&gt;();</span>
+<span class="fc" id="L465">        continueIfTriangulationError = DEFAULT_CONTINUE_IF_TRIANGULATION_ERROR;</span>
+<span class="fc" id="L466">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                             file to be read.
+     * @param maxVerticesInChunk            Maximum number of vertices allowed in a chunk.
+     *                                      Once this value is exceeded when reading a file, a new chunk of data is
+     *                                      created.
+     * @param allowDuplicateVerticesInChunk indicates if repeated vertices in a
+     *                                      chunk are allowed to provide faster file reading. When representing data
+     *                                      graphically, this has no visual consequences but chunks will take up more
+     *                                      memory.
+     * @param maxStreamPositions            Maximum number of file stream positions to be
+     *                                      cached.
+     * @throws IllegalArgumentException if maximum number of vertices allowed in
+     *                                  a chunk is lower than 1.
+     * @throws IOException              if an I/O error occurs.
+     */
+    public OBJReader(final File f, final int maxVerticesInChunk, final boolean allowDuplicateVerticesInChunk,
+                     final long maxStreamPositions) throws IOException {
+<span class="fc" id="L487">        super(f);</span>
+<span class="fc" id="L488">        readerIterator = null;</span>
+<span class="fc" id="L489">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L490">        this.allowDuplicateVerticesInChunk = allowDuplicateVerticesInChunk;</span>
+<span class="fc" id="L491">        internalSetMaxStreamPositions(maxStreamPositions);</span>
+<span class="fc" id="L492">        comments = new LinkedList&lt;&gt;();</span>
+<span class="fc" id="L493">        continueIfTriangulationError = DEFAULT_CONTINUE_IF_TRIANGULATION_ERROR;</span>
+<span class="fc" id="L494">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener listener to be notified of reading progress and when
+     *                 reading process starts or finishes.
+     */
+    public OBJReader(final GeometryReaderListener listener) {
+<span class="fc" id="L503">        super(listener);</span>
+<span class="fc" id="L504">        allowDuplicateVerticesInChunk = DEFAULT_ALLOW_DUPLICATE_VERTICES_IN_CHUNK;</span>
+<span class="fc" id="L505">        maxStreamPositions = DEFAULT_MAX_STREAM_POSITIONS;</span>
+<span class="fc" id="L506">        comments = new LinkedList&lt;&gt;();</span>
+<span class="fc" id="L507">        continueIfTriangulationError = DEFAULT_CONTINUE_IF_TRIANGULATION_ERROR;</span>
+<span class="fc" id="L508">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener           listener to be notified of reading progress and when
+     *                           reading process starts or finishes.
+     * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
+     *                           created.
+     * @throws IllegalArgumentException if maximum number of vertices allowed in
+     *                                  a chunk is lower than 1.
+     */
+    public OBJReader(final GeometryReaderListener listener, final int maxVerticesInChunk) {
+<span class="fc" id="L522">        super(listener);</span>
+<span class="fc" id="L523">        readerIterator = null;</span>
+<span class="fc" id="L524">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L525">        allowDuplicateVerticesInChunk = DEFAULT_ALLOW_DUPLICATE_VERTICES_IN_CHUNK;</span>
+<span class="fc" id="L526">        maxStreamPositions = DEFAULT_MAX_STREAM_POSITIONS;</span>
+<span class="fc" id="L527">        comments = new LinkedList&lt;&gt;();</span>
+<span class="fc" id="L528">        continueIfTriangulationError = DEFAULT_CONTINUE_IF_TRIANGULATION_ERROR;</span>
+<span class="fc" id="L529">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener                      listener to be notified of reading progress and when
+     *                                      reading process starts or finishes.
+     * @param maxVerticesInChunk            Maximum number of vertices allowed in a chunk.
+     *                                      Once this value is exceeded when reading a file, a new chunk of data is
+     *                                      created.
+     * @param allowDuplicateVerticesInChunk indicates if repeated vertices in a
+     *                                      chunk are allowed to provide faster file reading. When representing data
+     *                                      graphically, this has no visual consequences but chunks will take up more
+     *                                      memory.
+     * @throws IllegalArgumentException if maximum number of vertices allowed in
+     *                                  a chunk is lower than 1.
+     */
+    public OBJReader(final GeometryReaderListener listener, final int maxVerticesInChunk,
+                     final boolean allowDuplicateVerticesInChunk) {
+<span class="fc" id="L548">        super(listener);</span>
+<span class="fc" id="L549">        readerIterator = null;</span>
+<span class="fc" id="L550">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L551">        this.allowDuplicateVerticesInChunk = allowDuplicateVerticesInChunk;</span>
+<span class="fc" id="L552">        maxStreamPositions = DEFAULT_MAX_STREAM_POSITIONS;</span>
+<span class="fc" id="L553">        comments = new LinkedList&lt;&gt;();</span>
+<span class="fc" id="L554">        continueIfTriangulationError = DEFAULT_CONTINUE_IF_TRIANGULATION_ERROR;</span>
+<span class="fc" id="L555">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener                      listener to be notified of reading progress and when
+     *                                      reading process starts or finishes.
+     * @param maxVerticesInChunk            Maximum number of vertices allowed in a chunk.
+     *                                      Once this value is exceeded when reading a file, a new chunk of data is
+     *                                      created.
+     * @param allowDuplicateVerticesInChunk indicates if repeated vertices in a
+     *                                      chunk are allowed to provide faster file reading. When representing data
+     *                                      graphically, this has no visual consequences but chunks will take up more
+     *                                      memory.
+     * @param maxStreamPositions            Maximum number of file stream positions to be
+     *                                      cached.
+     * @throws IllegalArgumentException if maximum number of vertices allowed in
+     *                                  a chunk is lower than 1.
+     */
+    public OBJReader(final GeometryReaderListener listener, final int maxVerticesInChunk,
+                     final boolean allowDuplicateVerticesInChunk, final long maxStreamPositions) {
+<span class="fc" id="L576">        super(listener);</span>
+<span class="fc" id="L577">        readerIterator = null;</span>
+<span class="fc" id="L578">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L579">        this.allowDuplicateVerticesInChunk = allowDuplicateVerticesInChunk;</span>
+<span class="fc" id="L580">        internalSetMaxStreamPositions(maxStreamPositions);</span>
+<span class="fc" id="L581">        comments = new LinkedList&lt;&gt;();</span>
+<span class="fc" id="L582">        continueIfTriangulationError = DEFAULT_CONTINUE_IF_TRIANGULATION_ERROR;</span>
+<span class="fc" id="L583">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading progress and when
+     *                 reading process starts or finishes.
+     * @throws IOException if an I/O error occurs.
+     */
+    public OBJReader(final File f, final GeometryReaderListener listener) throws IOException {
+<span class="fc" id="L594">        super(f, listener);</span>
+<span class="fc" id="L595">        readerIterator = null;</span>
+<span class="fc" id="L596">        allowDuplicateVerticesInChunk = DEFAULT_ALLOW_DUPLICATE_VERTICES_IN_CHUNK;</span>
+<span class="fc" id="L597">        maxStreamPositions = DEFAULT_MAX_STREAM_POSITIONS;</span>
+<span class="fc" id="L598">        comments = new LinkedList&lt;&gt;();</span>
+<span class="fc" id="L599">        continueIfTriangulationError = DEFAULT_CONTINUE_IF_TRIANGULATION_ERROR;</span>
+<span class="fc" id="L600">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                  file to be read.
+     * @param listener           listener to be notified of reading progress and when
+     *                           reading process starts or finishes.
+     * @param maxVerticesInChunk Maximum number of vertices allowed in a chunk.
+     *                           Once this value is exceeded when reading a file, a new chunk of data is
+     *                           created.
+     * @throws IllegalArgumentException if maximum number of vertices allowed in
+     *                                  a chunk is lower than 1.
+     * @throws IOException              if an I/O error occurs.
+     */
+    public OBJReader(final File f, final GeometryReaderListener listener, final int maxVerticesInChunk)
+            throws IOException {
+<span class="fc" id="L617">        super(f, listener);</span>
+<span class="fc" id="L618">        readerIterator = null;</span>
+<span class="fc" id="L619">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L620">        allowDuplicateVerticesInChunk = DEFAULT_ALLOW_DUPLICATE_VERTICES_IN_CHUNK;</span>
+<span class="fc" id="L621">        maxStreamPositions = DEFAULT_MAX_STREAM_POSITIONS;</span>
+<span class="fc" id="L622">        comments = new LinkedList&lt;&gt;();</span>
+<span class="fc" id="L623">        continueIfTriangulationError = DEFAULT_CONTINUE_IF_TRIANGULATION_ERROR;</span>
+<span class="fc" id="L624">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                             file to be read.
+     * @param listener                      listener to be notified of reading progress and when
+     *                                      reading process starts or finishes.
+     * @param maxVerticesInChunk            Maximum number of vertices allowed in a chunk.
+     *                                      Once this value is exceeded when reading a file, a new chunk of data is
+     *                                      created.
+     * @param allowDuplicateVerticesInChunk indicates if repeated vertices in a
+     *                                      chunk are allowed to provide faster file reading. When representing data
+     *                                      graphically, this has no visual consequences but chunks will take up more
+     *                                      memory.
+     * @throws IllegalArgumentException if maximum number of vertices allowed in
+     *                                  a chunk is lower than 1.
+     * @throws IOException              if an I/O error occurs.
+     */
+    public OBJReader(final File f, final GeometryReaderListener listener, final int maxVerticesInChunk,
+                     final boolean allowDuplicateVerticesInChunk) throws IOException {
+<span class="fc" id="L645">        super(f, listener);</span>
+<span class="fc" id="L646">        readerIterator = null;</span>
+<span class="fc" id="L647">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L648">        this.allowDuplicateVerticesInChunk = allowDuplicateVerticesInChunk;</span>
+<span class="fc" id="L649">        maxStreamPositions = DEFAULT_MAX_STREAM_POSITIONS;</span>
+<span class="fc" id="L650">        comments = new LinkedList&lt;&gt;();</span>
+<span class="fc" id="L651">        continueIfTriangulationError = DEFAULT_CONTINUE_IF_TRIANGULATION_ERROR;</span>
+<span class="fc" id="L652">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                             file to be read.
+     * @param listener                      listener to be notified of reading progress and when
+     *                                      reading process starts or finishes.
+     * @param maxVerticesInChunk            Maximum number of vertices allowed in a chunk.
+     *                                      Once this value is exceeded when reading a file, a new chunk of data is
+     *                                      created.
+     * @param allowDuplicateVerticesInChunk indicates if repeated vertices in a
+     *                                      chunk are allowed to provide faster file reading. When representing data
+     *                                      graphically, this has no visual consequences but chunks will take up more
+     *                                      memory.
+     * @param maxStreamPositions            Maximum number of file stream positions to be
+     *                                      cached.
+     * @throws IllegalArgumentException if maximum number of vertices allowed in
+     *                                  a chunk is lower than 1.
+     * @throws IOException              if an I/O error occurs.
+     */
+    public OBJReader(final File f, final GeometryReaderListener listener, final int maxVerticesInChunk,
+                     final boolean allowDuplicateVerticesInChunk, final long maxStreamPositions) throws IOException {
+<span class="fc" id="L675">        super(f, listener);</span>
+<span class="fc" id="L676">        readerIterator = null;</span>
+<span class="fc" id="L677">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L678">        this.allowDuplicateVerticesInChunk = allowDuplicateVerticesInChunk;</span>
+<span class="fc" id="L679">        internalSetMaxStreamPositions(maxStreamPositions);</span>
+<span class="fc" id="L680">        comments = new LinkedList&lt;&gt;();</span>
+<span class="fc" id="L681">        continueIfTriangulationError = DEFAULT_CONTINUE_IF_TRIANGULATION_ERROR;</span>
+<span class="fc" id="L682">    }</span>
+
+    /**
+     * Returns boolean indicating if repeated vertices in a chunk are allowed to
+     * provide faster file reading. When representing data graphically, this has
+     * no visual consequences but chunks will take up more memory.
+     *
+     * @return true if duplicate vertices are allowed, false otherwise.
+     */
+    public boolean areDuplicateVerticesInChunkAllowed() {
+<span class="fc" id="L692">        return allowDuplicateVerticesInChunk;</span>
+    }
+
+    /**
+     * Sets boolean indicating if repeated vertices in a chunk are allowed to
+     * provide faster file reading. When representing data graphically, this has
+     * no visual consequences but chunks will take up more memory.
+     *
+     * @param allow true if duplicate vertices are allowed, false otherwise.
+     * @throws LockedException if this reader is currently reading a file.
+     */
+    public void setAllowDuplicateVerticesInChunk(final boolean allow) throws LockedException {
+<span class="fc bfc" id="L704" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L705">            throw new LockedException();</span>
+        }
+<span class="fc" id="L707">        allowDuplicateVerticesInChunk = allow;</span>
+<span class="fc" id="L708">    }</span>
+
+    /**
+     * Returns maximum number of file stream positions to be cached.
+     * This class keeps a cache of positions in the file to allow faster file
+     * reading at the expense of larger memory usage.
+     * If the geometry of a file reuses a large number of points, keeping a
+     * large cache will increase the speed of reading a file, otherwise the
+     * impact of this parameter will be low.
+     * The default value will work fine for most cases.
+     *
+     * @return maximum number of file stream positions to be cached.
+     */
+    public long getMaxStreamPositions() {
+<span class="fc" id="L722">        return maxStreamPositions;</span>
+    }
+
+    /**
+     * Sets maximum number of file stream positions to be cached.
+     * This class keeps a cache of positions in the file to allow faster file
+     * reading at the expense of larger memory usage.
+     * If the geometry of a file reuses a large number of points, keeping a
+     * large cache will increase the speed of reading a file, otherwise the
+     * impact of this parameter will be low.
+     * The default value will work fine for most cases.
+     *
+     * @param maxStreamPositions maximum number of file stream positions to be
+     *                           set.
+     * @throws IllegalArgumentException if provided value is lower than 1.
+     * @throws LockedException          if this reader is currently reading a file.
+     */
+    public void setMaxStreamPositions(final long maxStreamPositions) throws LockedException {
+<span class="fc bfc" id="L740" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L741">            throw new LockedException();</span>
+        }
+<span class="fc" id="L743">        internalSetMaxStreamPositions(maxStreamPositions);</span>
+<span class="fc" id="L744">    }</span>
+
+    /**
+     * Returns boolean indicating if file reading should continue even if the
+     * triangulation of a polygon fails. The triangulation of a polygon might
+     * fail if the polygon is degenerate or has invalid numerical values such as
+     * NaN of infinity. It also indicates if polygons are skipped (instead of
+     * making reading fail) when triangulation is disabled.
+     *
+     * @return If true, reading will continue but the result will lack the
+     * polygons that failed or that were skipped because triangulation is
+     * disabled.
+     */
+    public boolean isContinueIfTriangulationError() {
+<span class="fc" id="L758">        return continueIfTriangulationError;</span>
+    }
+
+    /**
+     * Sets boolean indicating if file reading should continue even if the
+     * triangulation of a polygon fails. The triangulation of a polygon might
+     * fail if the polygon is degenerate or has invalid numerical values such as
+     * NaN or infinity. It also indicates if polygons are skipped (instead of
+     * making reading fail) when triangulation is disabled.
+     *
+     * @param continueIfTriangulationError if true, reading will continue but
+     *                                     the result will lack the polygons that failed or that were
+     *                                     skipped because triangulation is disabled.
+     * @throws LockedException if this reader is currently reading a file.
+     */
+    public void setContinueIfTriangulationError(final boolean continueIfTriangulationError)
+            throws LockedException {
+<span class="fc bfc" id="L775" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L776">            throw new LockedException();</span>
+        }
+<span class="fc" id="L778">        this.continueIfTriangulationError = continueIfTriangulationError;</span>
+<span class="fc" id="L779">    }</span>
+
+    /**
+     * Indicates if faces with more than three vertices are triangulated.
+     *
+     * @return true if polygons are triangulated, false if they are skipped
+     * (or make reading fail, depending on
+     * {@link #isContinueIfTriangulationError()}).
+     */
+    public boolean isTriangulationEnabled() {
+<span class="fc" id="L789">        return triangulationEnabled;</span>
+    }
+
+    /**
+     * Sets whether faces with more than three vertices are triangulated.
+     *
+     * @param triangulationEnabled true to triangulate polygons, false to skip
+     *                             them (or make reading fail, depending on
+     *                             {@link #isContinueIfTriangulationError()}).
+     * @throws LockedException if this reader is currently reading a file.
+     */
+    public void setTriangulationEnabled(final boolean triangulationEnabled) throws LockedException {
+<span class="fc bfc" id="L801" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L802">            throw new LockedException();</span>
+        }
+<span class="fc" id="L804">        this.triangulationEnabled = triangulationEnabled;</span>
+<span class="fc" id="L805">    }</span>
+
+    /**
+     * Gets the method used to triangulate faces with more than three vertices.
+     *
+     * @return triangulation method.
+     */
+    public TriangulatorMethod getTriangulatorMethod() {
+<span class="fc" id="L813">        return triangulatorMethod;</span>
+    }
+
+    /**
+     * Sets the method used to triangulate faces with more than three vertices.
+     * Available methods are:
+     * &lt;ul&gt;
+     *     &lt;li&gt;{@link TriangulatorMethod#VAN_GOGH_TRIANGULATOR}&lt;/li&gt;
+     *     &lt;li&gt;{@link TriangulatorMethod#DELAUNAY_TRIANGULATOR}&lt;/li&gt;
+     *     &lt;li&gt;{@link TriangulatorMethod#CONSTRAINED_DELAUNAY_TRIANGULATOR}&lt;/li&gt;
+     *     &lt;li&gt;{@link TriangulatorMethod#CONVEX_HULL_TRIANGULATOR}&lt;/li&gt;
+     *     &lt;li&gt;{@link TriangulatorMethod#ALPHA_SHAPE_TRIANGULATOR}&lt;/li&gt;
+     *     &lt;li&gt;{@link TriangulatorMethod#COCONE_TRIANGULATOR}&lt;/li&gt;
+     *     &lt;li&gt;{@link TriangulatorMethod#AUTOMATIC_TRIANGULATOR}&lt;/li&gt;
+     * &lt;/ul&gt;
+     * The point-cloud methods ({@code CONVEX_HULL_TRIANGULATOR},
+     * {@code ALPHA_SHAPE_TRIANGULATOR} and {@code COCONE_TRIANGULATOR})
+     * behave like {@code CONSTRAINED_DELAUNAY_TRIANGULATOR} for faces.
+     *
+     * @param triangulatorMethod triangulation method to be set.
+     * @throws LockedException          if this reader is currently reading a file.
+     * @throws IllegalArgumentException if provided method is null.
+     */
+    public void setTriangulatorMethod(final TriangulatorMethod triangulatorMethod) throws LockedException {
+<span class="fc bfc" id="L837" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L838">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L840" title="All 2 branches covered.">        if (triangulatorMethod == null) {</span>
+<span class="fc" id="L841">            throw new IllegalArgumentException();</span>
+        }
+<span class="fc" id="L843">        this.triangulatorMethod = triangulatorMethod;</span>
+<span class="fc" id="L844">    }</span>
+
+    /**
+     * Indicates if a face with another object or group name ({@code o} or
+     * {@code g} statements) than the previous faces of a chunk starts a new
+     * chunk. When disabled, chunks are split as usual and the name of a chunk
+     * is set only if all its faces share it.
+     *
+     * @return true if chunks are split by name, false otherwise.
+     */
+    public boolean isSplitByNameEnabled() {
+<span class="fc" id="L855">        return splitByNameEnabled;</span>
+    }
+
+    /**
+     * Sets whether a face with another object or group name ({@code o} or
+     * {@code g} statements) than the previous faces of a chunk starts a new
+     * chunk.
+     *
+     * @param splitByNameEnabled true to split chunks by name, false otherwise.
+     * @throws LockedException if this reader is currently reading a file.
+     */
+    public void setSplitByNameEnabled(final boolean splitByNameEnabled) throws LockedException {
+<span class="fc bfc" id="L867" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L868">            throw new LockedException();</span>
+        }
+<span class="fc" id="L870">        this.splitByNameEnabled = splitByNameEnabled;</span>
+<span class="fc" id="L871">    }</span>
+
+    /**
+     * Indicates if lines ({@code l}) and points ({@code p}) are read. When
+     * enabled, the chunks of lines and then those of points follow those of
+     * faces, and a file without faces is valid if it has lines or points.
+     *
+     * @return true if lines and points are read, false if they are ignored.
+     */
+    public boolean isLinesAndPointsEnabled() {
+<span class="fc" id="L881">        return linesAndPointsEnabled;</span>
+    }
+
+    /**
+     * Sets whether lines ({@code l}) and points ({@code p}) are read. When
+     * enabled, the chunks of lines and then those of points follow those of
+     * faces, and a file without faces is valid if it has lines or points.
+     *
+     * @param linesAndPointsEnabled true to read lines and points, false to
+     *                              ignore them.
+     * @throws LockedException if this reader is currently reading a file.
+     */
+    public void setLinesAndPointsEnabled(final boolean linesAndPointsEnabled) throws LockedException {
+<span class="fc bfc" id="L894" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L895">            throw new LockedException();</span>
+        }
+<span class="fc" id="L897">        this.linesAndPointsEnabled = linesAndPointsEnabled;</span>
+<span class="fc" id="L898">    }</span>
+
+    /**
+     * Gets the number of polygon faces skipped by the last reading, either
+     * because their triangulation failed or because triangulation is disabled.
+     *
+     * @return number of skipped faces.
+     */
+    public long getSkippedFaces() {
+<span class="fc" id="L907">        return skippedFaces;</span>
+    }
+
+    /**
+     * Returns a list of the comments contained in the file.
+     *
+     * @return list of the comments contained in the file.
+     */
+    public List&lt;String&gt; getComments() {
+<span class="fc" id="L916">        return Collections.unmodifiableList(comments);</span>
+    }
+
+    /**
+     * Gets collection of materials contained in the materials file associated to an
+     * OBJ file.
+     *
+     * @return collection of material.
+     */
+    public Set&lt;Material&gt; getMaterials() {
+<span class="fc" id="L926">        return materials;</span>
+    }
+
+    /**
+     * If reader is ready to start reading a file.
+     * This is true once a file has been provided.
+     *
+     * @return true if ready to start reading a file, false otherwise.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc" id="L937">        return hasFile();</span>
+    }
+
+    /**
+     * Returns mesh format supported by this class, which is {@link GeometryFormat#OBJ}.
+     *
+     * @return mesh format supported by this class.
+     */
+    @Override
+    public GeometryFormat getGeometryFormat() {
+<span class="fc" id="L947">        return GeometryFormat.OBJ;</span>
+    }
+
+    /**
+     * Determines if provided file is a valid file that can be read by this
+     * reader.
+     *
+     * @return true if file is valid, false otherwise.
+     * @throws LockedException raised if this instance is already locked.
+     * @throws IOException     if an I/O error occurs..
+     */
+    @Override
+    public boolean isValidFile() throws LockedException, IOException {
+<span class="fc" id="L960">        checkCanValidateFile();</span>
+        try {
+<span class="fc" id="L962">            return startsWithKnownStatements();</span>
+        } finally {
+<span class="fc" id="L964">            fileAccess.seek(0);</span>
+        }
+    }
+
+    /**
+     * Starts the reading process of provided file.
+     * This method returns a DataChunkIterator to start the iterative process to
+     * read a file in small chunks of data.
+     *
+     * @return a reader iterator to read the file in a step-by-step process.
+     * @throws LockedException       raised if this instance is already locked.
+     * @throws NotReadyException     raised if this instance is not yet ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
+     */
+    @Override
+    public DataChunkIterator read() throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc" id="L981">        prepareReading();</span>
+<span class="fc" id="L982">        skippedFaces = 0;</span>
+
+        // do not leave this reader locked if file cannot be read
+<span class="fc" id="L985">        readerIterator = readReleasingLockOnFailure(</span>
+<span class="fc" id="L986">                () -&gt; new OBJReaderIterator(this));</span>
+<span class="fc" id="L987">        readerIterator.setListener(createRestartingIteratorListener());</span>
+<span class="fc" id="L988">        return readerIterator;</span>
+    }
+
+    /**
+     * Reads the file from its beginning until the first vertex with at least 3
+     * numeric values is found. Blank lines and comments are skipped.
+     *
+     * @return true if a valid vertex is found before any unknown statement or
+     * NUL character, false otherwise (including the end of the file).
+     * @throws IOException if an I/O error occurs.
+     */
+    private boolean startsWithKnownStatements() throws IOException {
+<span class="fc" id="L1000">        fileAccess.seek(0);</span>
+        // discard binary files before reading lines, since a large one might be a single line
+<span class="fc" id="L1002">        final var head = new byte[PROBE_SIZE];</span>
+<span class="fc" id="L1003">        final var length = fileAccess.read(head);</span>
+<span class="fc bfc" id="L1004" title="All 2 branches covered.">        for (var i = 0; i &lt; length; i++) {</span>
+<span class="fc bfc" id="L1005" title="All 2 branches covered.">            if (head[i] == NUL) {</span>
+<span class="fc" id="L1006">                return false;</span>
+            }
+        }
+
+<span class="fc" id="L1010">        fileAccess.seek(0);</span>
+        String line;
+<span class="fc bfc" id="L1012" title="All 2 branches covered.">        while ((line = TextLines.readLogicalLine(fileAccess)) != null) {</span>
+<span class="pc bpc" id="L1013" title="1 of 2 branches missed.">            if (line.indexOf(NUL) &gt;= 0) {</span>
+<span class="nc" id="L1014">                return false;</span>
+            }
+<span class="fc" id="L1016">            final var words = TextLines.split(line);</span>
+<span class="fc bfc" id="L1017" title="All 4 branches covered.">            if (words.length == 0 || words[0].startsWith(COMMENT_PREFIX)) {</span>
+<span class="fc" id="L1018">                continue;</span>
+            }
+<span class="fc bfc" id="L1020" title="All 2 branches covered.">            if (!KNOWN_STATEMENTS.contains(words[0])) {</span>
+<span class="fc" id="L1021">                return false;</span>
+            }
+<span class="fc bfc" id="L1023" title="All 2 branches covered.">            if (VERTEX_PREFIX.equals(words[0])) {</span>
+<span class="fc bfc" id="L1024" title="All 4 branches covered.">                return words.length &gt; TRIPLET_SIZE &amp;&amp; areNumbers(words);</span>
+            }
+<span class="fc" id="L1026">        }</span>
+<span class="fc" id="L1027">        return false;</span>
+    }
+
+    /**
+     * Checks that the three words following the statement are numbers.
+     *
+     * @param words words of a vertex line, the first one being the statement.
+     * @return true if the coordinates are numeric, false otherwise.
+     */
+    private static boolean areNumbers(final String[] words) {
+        try {
+<span class="fc bfc" id="L1038" title="All 2 branches covered.">            for (var i = 1; i &lt;= TRIPLET_SIZE; i++) {</span>
+<span class="fc" id="L1039">                Double.parseDouble(words[i]);</span>
+            }
+<span class="fc" id="L1041">            return true;</span>
+<span class="fc" id="L1042">        } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L1043">            return false;</span>
+        }
+    }
+
+    /**
+     * Internal method to set maximum number of file stream positions to be
+     * cached.
+     * This method is reused both in the constructor and in the setter of
+     * maximum number stream positions.
+     *
+     * @param newMaxStreamPositions maximum number of file stream positions to be
+     *                           cached.
+     * @throws IllegalArgumentException if provided value is lower than 1.
+     */
+    private void internalSetMaxStreamPositions(final long newMaxStreamPositions) {
+<span class="fc bfc" id="L1058" title="All 2 branches covered.">        if (newMaxStreamPositions &lt; MIN_STREAM_POSITIONS) {</span>
+<span class="fc" id="L1059">            throw new IllegalArgumentException();</span>
+        }
+
+<span class="fc" id="L1062">        maxStreamPositions = newMaxStreamPositions;</span>
+<span class="fc" id="L1063">    }</span>
+
+    /**
+     * Resolves the index of a vertex, texture coordinates or normal of the
+     * selected corner of a face.
+     *
+     * @param line          line with the selected corner.
+     * @param part          part of the corner: vertex, texture or normal.
+     * @param declaredCount number of items of the same kind declared before the
+     *                      face.
+     * @return zero-based index.
+     * @throws GeometryDataException if the index is zero, cannot be parsed or refers
+     *                         to data that was not declared yet.
+     */
+    private static int resolveIndex(final OBJLine line, final int part, final long declaredCount)
+            throws GeometryDataException {
+        final long index;
+        try {
+<span class="fc" id="L1081">            index = line.cornerIndex(part);</span>
+<span class="fc" id="L1082">        } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L1083">            throw new GeometryDataException(e);</span>
+<span class="fc" id="L1084">        }</span>
+<span class="fc" id="L1085">        return resolveIndex(index, declaredCount);</span>
+    }
+
+    /**
+     * Resolves the index of a vertex, texture coordinates or normal as found in
+     * a face of the file. Positive indices start at 1 and may refer to data
+     * declared after the face, while negative indices are relative to the
+     * declared data, so that -1 is the last one declared before the face.
+     *
+     * @param index         index as found in the file.
+     * @param declaredCount number of items of the same kind declared before the
+     *                      face.
+     * @return zero-based index.
+     * @throws GeometryDataException if the index is zero or refers to data that
+     *                         was not declared yet.
+     */
+    private static int resolveIndex(final long index, final long declaredCount) throws GeometryDataException {
+<span class="fc bfc" id="L1102" title="All 2 branches covered.">        final var resolved = index &gt; 0 ? index - 1 : declaredCount + index;</span>
+<span class="fc bfc" id="L1103" title="All 6 branches covered.">        if (index == 0 || resolved &lt; 0 || resolved &gt; Integer.MAX_VALUE) {</span>
+<span class="fc" id="L1104">            throw new GeometryDataException();</span>
+        }
+<span class="fc" id="L1106">        return (int) resolved;</span>
+    }
+
+    /**
+     * Reader iterator in charge of reading file data in small chunks.
+     * Usually data is divided in chunks small enough that can be directly
+     * loaded by graphical layers such as OpenGL (which has a limit of 65535
+     * indices when using Vertex Buffer Objects, which increase graphical
+     * performance).
+     */
+    private class OBJReaderIterator implements DataChunkIterator {
+
+        /**
+         * Reference to reader reading OBJ file.
+         */
+        private final OBJReader reader;
+
+        /**
+         * X coordinate of the latest point that has been read.
+         */
+        private float coordX;
+
+        /**
+         * Y coordinate of the latest point that has been read.
+         */
+        private float coordY;
+
+        /**
+         * Z coordinate of the latest point that has been read.
+         */
+        private float coordZ;
+
+        /**
+         * U texture coordinate of the latest point that has been read.
+         * U coordinate refers to the horizontal axis in the texture image and
+         * usually is a normalized value between 0.0 and 1.0. Larger values can
+         * be used to repeat textures, negative values can be used to reverse
+         * textures.
+         */
+        private float textureU;
+
+        /**
+         * V texture coordinate of the latest point that has been read.
+         * V coordinate refers to the vertical axis in the texture image and
+         * usually is a normalized value between 0.0 and 1.0. Larger values can
+         * be used to repeat textures, negative values can be used to reverse
+         * textures.
+         */
+        private float textureV;
+
+        /**
+         * X coordinate of the latest point normal that has been read.
+         */
+        private float nX;
+
+        /**
+         * Y coordinate of the latest point normal that has been read.
+         */
+        private float nY;
+
+        /**
+         * Z coordinate of the latest point normal that has been read.
+         */
+        private float nZ;
+
+        /**
+         * Red, green and blue components (0-255) of the vertex being read.
+         */
+<span class="fc" id="L1174">        private final short[] vertexColor = {MAX_COLOR, MAX_COLOR, MAX_COLOR};</span>
+
+        /**
+         * Indicates whether any vertex of the file has a color, so all chunks
+         * contain colors.
+         */
+        private boolean colorsAvailable;
+
+        /**
+         * Indicates whether all the color components of the file are whole numbers.
+         */
+<span class="fc" id="L1185">        private boolean wholeColors = true;</span>
+
+        /**
+         * Indicates whether any color component of the file is larger than 1.
+         */
+        private boolean colorsAboveOne;
+
+        /**
+         * Vertex index in the file of the latest point that has been read.
+         */
+        private int vertexIndex;
+
+        /**
+         * Texture index in the file of the latest point that has been read.
+         */
+        private int textureIndex;
+
+        /**
+         * Normal index in the file of the latest point that has been read.
+         */
+        private int normalIndex;
+
+        // coordinates for bounding box in a chunk
+
+        /**
+         * X coordinate of the minimum point forming the bounding box in a chunk
+         * of data. This value will be updated while the chunk is being filled.
+         */
+        private float minX;
+
+        /**
+         * Y coordinate of the minimum point forming the bounding box in a chunk
+         * of data. This value will be updated while the chunk is being filled.
+         */
+        private float minY;
+
+        /**
+         * Z coordinate of the minimum point forming the bounding box in a chunk
+         * of data. This value will be updated while the chunk is being filled.
+         */
+        private float minZ;
+
+        /**
+         * X coordinate of the maximum point forming the bounding box in a chunk
+         * of data. This value will be updated while the chunk is being filled.
+         */
+        private float maxX;
+
+        /**
+         * Y coordinate of the maximum point forming the bounding box in a chunk
+         * of data. This value will be updated while the chunk is being filled.
+         */
+        private float maxY;
+
+        /**
+         * Z coordinate of the maximum point forming the bounding box in a chunk
+         * of data. This value will be updated while the chunk is being filled.
+         */
+        private float maxZ;
+
+        /**
+         * Indicates if vertices have been read and must be added to current
+         * chunk being read.
+         */
+        private boolean verticesAvailable;
+
+        /**
+         * Indicates if texture coordinates have been read and must be added
+         * to current chunk being read.
+         */
+        private boolean textureAvailable;
+
+        /**
+         * Indicates if normals have been read and must be added to current
+         * chunk being read.
+         */
+        private boolean normalsAvailable;
+
+        /**
+         * Indicates if indices have been read and must be added to current
+         * chunk being read.
+         */
+        private boolean indicesAvailable;
+
+        /**
+         * Indicates if materials have been read and must be added to current
+         * chunk being read.
+         */
+        private boolean materialsAvailable;
+
+        /**
+         * Number of vertices that have been read in current chunk.
+         */
+        private long numberOfVertices;
+
+        /**
+         * Number of texture coordinates that have been read in current chunk.
+         */
+        private long numberOfTextureCoords;
+
+        /**
+         * Number of normals that have been read in current chunk.
+         */
+        private long numberOfNormals;
+
+        /**
+         * Number of faces (i.e. polygons) that have been read in current
+         * chunk.
+         */
+        private long numberOfFaces;
+
+        /**
+         * Number of line statements ({@code l}) of the file, if lines are
+         * enabled.
+         */
+        private long numberOfLines;
+
+        /**
+         * Number of point statements ({@code p}) of the file, if points are
+         * enabled.
+         */
+        private long numberOfPoints;
+
+        /**
+         * Number of statements (faces, lines and points) of the file that are
+         * read as chunks.
+         */
+        private long totalStatements;
+
+        /**
+         * Number of statements that have been completely read in all passes.
+         */
+        private long statementsDone;
+
+        /**
+         * Pass of the file being read: faces, then lines and then points.
+         * It is {@link #PASS_COUNT} once all passes have finished.
+         */
+        private int pass;
+
+        /**
+         * Number of statements that have been completely read in current pass.
+         */
+        private long passRead;
+
+        /**
+         * Indicates if the reading state of current pass has been restored.
+         */
+        private boolean passStarted;
+
+        /**
+         * State at the start of each pass, recorded by {@link #setUp()}.
+         */
+<span class="fc" id="L1338">        private final PassStart[] passStarts = new PassStart[PASS_COUNT];</span>
+
+        /**
+         * Line being processed by {@link #setUp()} or
+         * {@link #readNextChunk()}.
+         */
+<span class="fc" id="L1344">        private final OBJLine statementLine = new OBJLine();</span>
+
+        /**
+         * Line of the latest declaration (vertex, texture or normal) found by
+         * {@link #fetch}.
+         */
+<span class="fc" id="L1350">        private final OBJLine declarationLine = new OBJLine();</span>
+
+        /**
+         * Latest vertices that have been parsed.
+         */
+        private OBJRecordCache vertexCache;
+
+        /**
+         * Latest texture coordinates that have been parsed.
+         */
+        private OBJRecordCache textureCache;
+
+        /**
+         * Latest normals that have been parsed.
+         */
+        private OBJRecordCache normalCache;
+
+        /**
+         * Indicates whether the line or point statement of
+         * {@link #statementLine} is being added to chunks. A statement that does
+         * not fit in a chunk continues in the next one.
+         */
+        private boolean pendingStatement;
+
+        /**
+         * Index of the argument of {@link #statementLine} of the next vertex of
+         * the pending statement to be added.
+         */
+        private int pendingNext;
+
+        /**
+         * Stream position after the pending statement.
+         */
+        private long pendingResume;
+
+        /**
+         * Name of the latest {@code o} statement, or null if there is none.
+         */
+        private String objectName;
+
+        /**
+         * Name in force (latest {@code o} or {@code g} argument), or null if
+         * there is none.
+         */
+        private String currentName;
+
+        /**
+         * Name of the first statement added to the chunk being read.
+         */
+        private String chunkName;
+
+        /**
+         * Indicates if statements of the chunk being read have different names.
+         */
+        private boolean chunkMixed;
+
+        /**
+         * Indicates if any statement has been added to the chunk being read.
+         */
+        private boolean chunkHasContent;
+
+        /**
+         * Position of first vertex in the file. This is stored to reduce
+         * fetching time when parsing the OBJ file.
+         */
+        private long firstVertexStreamPosition;
+
+        /**
+         * Indicates if first vertex position has been found.
+         */
+        private boolean firstVertexStreamPositionAvailable;
+
+        /**
+         * Position of first texture coordinate in the file. This is stored to
+         * reduce fetching time when parsing the OBJ file.
+         */
+        private long firstTextureCoordStreamPosition;
+
+        /**
+         * Indicates if first texture coordinate has been found.
+         */
+        private boolean firstTextureCoordStreamPositionAvailable;
+
+        /**
+         * Position of first normal coordinate in the file. This is stored to
+         * reduce fetching time when parsing the OBJ file.
+         */
+        private long firstNormalStreamPosition;
+
+        /**
+         * Indicates if first normal coordinate has been found.
+         */
+        private boolean firstNormalStreamPositionAvailable;
+
+        /**
+         * Position of first face (i.e. polygon) in the file. This is stored to
+         * reduce fetching time when parsing the OBJ file.
+         */
+        private long firstFaceStreamPosition;
+
+        /**
+         * Indicates if first face has been found.
+         */
+        private boolean firstFaceStreamPositionAvailable;
+
+        /**
+         * Indicates location of first material in the file. This is stored to
+         * reduce fetching time when parsing the OBJ file.
+         */
+        private long firstMaterialStreamPosition;
+
+        /**
+         * Indicates if first material has been found.
+         */
+        private boolean firstMaterialStreamPositionAvailable;
+
+        /**
+         * Contains position where file is currently being read.
+         */
+        private long currentStreamPosition;
+
+        /**
+         * Reference to the listener of this reader iterator. This listener will
+         * be notified when the reading process finishes so that resources can
+         * be freed.
+         */
+        private DataChunkIteratorListener listener;
+
+        /**
+         * Array containing vertices coordinates to be added to current chunk
+         * of data.
+         */
+        private float[] coordsInChunkArray;
+
+        /**
+         * Array containing texture coordinates to be added to current chunk of
+         * data.
+         */
+        private float[] textureCoordsInChunkArray;
+
+        /**
+         * Array containing normal coordinates to be added to current chunk of
+         * data.
+         */
+        private float[] normalsInChunkArray;
+
+        /**
+         * Array containing vertex colors (RGB, 0-255) to be added to current chunk
+         * of data.
+         */
+        private short[] colorsInChunkArray;
+
+        /**
+         * Array containing indices to be added to current chunk of data. Notice
+         * that these indices are not the original indices appearing in the file.
+         * Instead, they are indices referring to data in current chunk,
+         * accounting for duplicate points, etc. This way, indices in a chunk
+         * can be directly used to draw the chunk of data by the graphical layer.
+         */
+        private int[] indicesInChunkArray;
+
+        /**
+         * Map to relate the vertex, texture and normal indices of a vertex in a
+         * file (all three must match) respect to the position of such vertex in
+         * the chunk. It is only used when duplicate vertices are not allowed.
+         */
+<span class="fc" id="L1516">        private final OBJCornerMap vertexKeysInChunk = new OBJCornerMap();</span>
+
+        /**
+         * Number of vertex lines passed so far, used to resolve negative
+         * (relative) vertex indices.
+         */
+        private long declaredVertices;
+
+        /**
+         * Number of texture coordinate lines passed so far, used to resolve
+         * negative (relative) texture indices.
+         */
+        private long declaredTextureCoords;
+
+        /**
+         * Number of normal lines passed so far, used to resolve negative
+         * (relative) normal indices.
+         */
+        private long declaredNormals;
+
+        /**
+         * Known vertex positions in a file.
+         */
+        private final StreamPositionIndex verticesStreamPositions;
+
+        /**
+         * Known texture coordinates positions in a file.
+         */
+        private final StreamPositionIndex textureCoordsStreamPositions;
+
+        /**
+         * Known normals coordinates positions in a file.
+         */
+        private final StreamPositionIndex normalsStreamPositions;
+
+        /**
+         * Number of vertices stored in chunk.
+         */
+        private int verticesInChunk;
+
+        /**
+         * Number of indices stored in chunk.
+         */
+        private int indicesInChunk;
+
+        /**
+         * Size of indices stored in chunk.
+         */
+        private int indicesInChunkSize;
+
+        /**
+         * Number of vertices that the arrays of vertex data of the chunk can
+         * hold. Arrays start small and grow up to the maximum number of
+         * vertices in a chunk.
+         */
+        private int verticesCapacity;
+
+        /**
+         * Reference to current material of data being read.
+         */
+        private OBJMaterial currentMaterial;
+
+        /**
+         * Reference to material reader in charge of reading the associated MTL
+         * of file to this OBJ file.
+         */
+        private OBJMaterialReader materialReader;
+
+        /**
+         * Triangulator of faces, or null if triangulation is disabled.
+         */
+        private final FaceTriangulator faceTriangulator;
+
+        /**
+         * Constructor.
+         *
+         * @param reader reference to reader reading binary file.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if file data is corrupt or cannot be
+         *                               understood.
+         */
+<span class="fc" id="L1597">        OBJReaderIterator(final OBJReader reader) throws IOException, GeometryDataException {</span>
+<span class="fc" id="L1598">            this.reader = reader;</span>
+<span class="fc bfc" id="L1599" title="All 2 branches covered.">            faceTriangulator = reader.triangulationEnabled ? new FaceTriangulator(reader.triangulatorMethod) : null;</span>
+<span class="fc" id="L1600">            nX = nY = nZ = 1.0f;</span>
+<span class="fc" id="L1601">            vertexIndex = textureIndex = normalIndex = 0;</span>
+<span class="fc" id="L1602">            verticesAvailable = textureAvailable = normalsAvailable = indicesAvailable = materialsAvailable = false;</span>
+<span class="fc" id="L1603">            numberOfVertices = numberOfTextureCoords = numberOfNormals = numberOfFaces = 0;</span>
+<span class="fc" id="L1604">            firstVertexStreamPosition = 0;</span>
+<span class="fc" id="L1605">            firstVertexStreamPositionAvailable = false;</span>
+<span class="fc" id="L1606">            firstTextureCoordStreamPosition = 0;</span>
+<span class="fc" id="L1607">            firstTextureCoordStreamPositionAvailable = false;</span>
+<span class="fc" id="L1608">            firstNormalStreamPosition = 0;</span>
+<span class="fc" id="L1609">            firstNormalStreamPositionAvailable = false;</span>
+<span class="fc" id="L1610">            firstFaceStreamPosition = 0;</span>
+<span class="fc" id="L1611">            firstFaceStreamPositionAvailable = false;</span>
+<span class="fc" id="L1612">            firstMaterialStreamPosition = 0;</span>
+<span class="fc" id="L1613">            firstMaterialStreamPositionAvailable = false;</span>
+<span class="fc" id="L1614">            currentStreamPosition = 0;</span>
+<span class="fc" id="L1615">            listener = null;</span>
+<span class="fc" id="L1616">            coordsInChunkArray = null;</span>
+<span class="fc" id="L1617">            textureCoordsInChunkArray = null;</span>
+<span class="fc" id="L1618">            normalsInChunkArray = null;</span>
+<span class="fc" id="L1619">            colorsInChunkArray = null;</span>
+<span class="fc" id="L1620">            indicesInChunkArray = null;</span>
+
+<span class="fc" id="L1622">            declaredVertices = declaredTextureCoords = declaredNormals = 0;</span>
+
+<span class="fc" id="L1624">            verticesStreamPositions = new StreamPositionIndex(reader.maxStreamPositions);</span>
+<span class="fc" id="L1625">            textureCoordsStreamPositions = new StreamPositionIndex(reader.maxStreamPositions);</span>
+<span class="fc" id="L1626">            normalsStreamPositions = new StreamPositionIndex(reader.maxStreamPositions);</span>
+
+<span class="fc" id="L1628">            verticesInChunk = indicesInChunk = 0;</span>
+<span class="fc" id="L1629">            indicesInChunkSize = 0;</span>
+<span class="fc" id="L1630">            verticesCapacity = 0;</span>
+
+<span class="fc" id="L1632">            minX = minY = minZ = Float.MAX_VALUE;</span>
+<span class="fc" id="L1633">            maxX = maxY = maxZ = -Float.MAX_VALUE;</span>
+
+<span class="fc" id="L1635">            materialReader = null;</span>
+
+<span class="fc" id="L1637">            setUp();</span>
+<span class="fc" id="L1638">        }</span>
+
+        /**
+         * Method to set listener of this reader iterator.
+         * This listener will be notified when the reading process finishes.
+         *
+         * @param listener listener of this reader iterator.
+         */
+        public void setListener(final DataChunkIteratorListener listener) {
+<span class="fc" id="L1647">            this.listener = listener;</span>
+<span class="fc" id="L1648">        }</span>
+
+        /**
+         * Indicates if there is another chunk of data to be read.
+         *
+         * @return true if there is another chunk of data, false otherwise.
+         */
+        @Override
+        public boolean hasNext() {
+<span class="fc bfc" id="L1657" title="All 2 branches covered.">            return pass &lt; PASS_COUNT;</span>
+        }
+
+        /**
+         * Reads and returns next chunk of data, if available.
+         *
+         * @return next chunk of data.
+         * @throws NotAvailableException thrown if no more data is available.
+         * @throws GeometryDataException if file data is corrupt or cannot be
+         *                               understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        @Override
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
+<span class="pc bpc" id="L1671" title="1 of 2 branches missed.">            if (fileAccess == null) {</span>
+<span class="nc" id="L1672">                throw new IOException();</span>
+            }
+
+<span class="fc bfc" id="L1675" title="All 2 branches covered.">            if (!hasNext()) {</span>
+<span class="fc" id="L1676">                throw new NotAvailableException();</span>
+            }
+
+            // do not leave reader locked if file cannot be read
+<span class="fc" id="L1680">            return readChunkReleasingLockOnFailure(this::readNextChunk);</span>
+        }
+
+        /**
+         * Fetches vertex data in the file using provided index. Index refers
+         * to indices contained in OBJ file.
+         *
+         * @param index index corresponding to vertex being fetched.
+         * @throws GeometryDataException if data is corrupted or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        public void fetchVertex(final long index) throws GeometryDataException, IOException {
+<span class="fc" id="L1692">            fetch(index, numberOfVertices, firstVertexStreamPosition, verticesStreamPositions, OBJLine.Kind.VERTEX);</span>
+<span class="fc" id="L1693">        }</span>
+
+        /**
+         * Fetches texture data in the file using provided index. Index refers
+         * to indices contained in OBJ file.
+         *
+         * @param index index corresponding to texture being fetched.
+         * @throws GeometryDataException if data is corrupted or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        public void fetchTexture(final long index) throws GeometryDataException, IOException {
+<span class="fc" id="L1704">            fetch(index, numberOfTextureCoords, firstTextureCoordStreamPosition,</span>
+                    textureCoordsStreamPositions, OBJLine.Kind.TEXTURE);
+<span class="fc" id="L1706">        }</span>
+
+        /**
+         * Fetches normal data in the file using provided index. Index refers
+         * to indices contained in OBJ file.
+         *
+         * @param index index corresponding to normal being fetched.
+         * @throws GeometryDataException if data is corrupted or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        public void fetchNormal(final long index) throws GeometryDataException, IOException {
+<span class="fc" id="L1717">            fetch(index, numberOfNormals, firstNormalStreamPosition, normalsStreamPositions, OBJLine.Kind.NORMAL);</span>
+<span class="fc" id="L1718">        }</span>
+
+        /**
+         * Reads next chunk of data.
+         *
+         * @return next chunk of data.
+         * @throws NotAvailableException if no more data is available.
+         * @throws GeometryDataException if file data is corrupt or cannot be
+         *                               understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private DataChunk readNextChunk()
+                throws NotAvailableException, GeometryDataException, IOException {
+<span class="fc bfc" id="L1731" title="All 2 branches covered.">            if (!passStarted) {</span>
+<span class="fc" id="L1732">                startPass();</span>
+            }
+<span class="fc" id="L1734">            final var chunkPass = pass;</span>
+<span class="fc" id="L1735">            final var passTotal = countOf(chunkPass);</span>
+
+<span class="fc" id="L1737">            initChunkArrays();</span>
+
+            // reset chunk bounding box values
+<span class="fc" id="L1740">            minX = minY = minZ = Float.MAX_VALUE;</span>
+<span class="fc" id="L1741">            maxX = maxY = maxZ = -Float.MAX_VALUE;</span>
+
+<span class="fc" id="L1743">            chunkName = null;</span>
+<span class="fc" id="L1744">            chunkMixed = false;</span>
+<span class="fc" id="L1745">            chunkHasContent = false;</span>
+<span class="fc bfc" id="L1746" title="All 2 branches covered.">            if (chunkPass != PASS_FACES) {</span>
+                // chunks of lines and points have indices, no normals and
+                // texture coordinates only if their statements have them
+<span class="fc" id="L1749">                textureAvailable = false;</span>
+<span class="fc" id="L1750">                normalsAvailable = false;</span>
+<span class="fc" id="L1751">                indicesAvailable = true;</span>
+            }
+
+<span class="fc" id="L1754">            final var progressStep = Math.max((long) (PROGRESS_DELTA * totalStatements), 1);</span>
+
+<span class="fc" id="L1756">            var materialChange = false;</span>
+
+            try {
+<span class="fc bfc" id="L1759" title="All 2 branches covered.">                while (passRead &lt; passTotal) {</span>
+
+<span class="fc bfc" id="L1761" title="All 2 branches covered.">                    if (pendingStatement) {</span>
+                        // continue the statement that did not fit in previous chunk
+<span class="fc" id="L1763">                        final var completed = addPendingElements(chunkPass);</span>
+<span class="fc" id="L1764">                        fileAccess.seek(pendingResume);</span>
+<span class="fc bfc" id="L1765" title="All 2 branches covered.">                        if (!completed) {</span>
+<span class="fc" id="L1766">                            break;</span>
+                        }
+<span class="fc" id="L1768">                        pendingStatement = false;</span>
+<span class="fc" id="L1769">                        passRead++;</span>
+<span class="fc" id="L1770">                        statementsDone++;</span>
+<span class="fc" id="L1771">                    } else {</span>
+<span class="fc" id="L1772">                        final var faceStreamPos = fileAccess.getPosition();</span>
+<span class="pc bpc" id="L1773" title="1 of 2 branches missed.">                        if (!readLine(statementLine)) {</span>
+                            // unexpected end of file
+<span class="nc" id="L1775">                            throw new GeometryDataException();</span>
+                        }
+
+                        // check if line corresponds to face or material, otherwise,
+                        // count declared vertices, textures and normals and ignore
+<span class="fc" id="L1780">                        final var kind = statementLine.kind();</span>
+<span class="fc bfc" id="L1781" title="All 2 branches covered.">                        final var hasArguments = statementLine.argumentCount() &gt; 0;</span>
+<span class="pc bpc" id="L1782" title="1 of 4 branches missed.">                        if (kind == OBJLine.Kind.USEMTL &amp;&amp; hasArguments) {</span>
+
+<span class="fc bfc" id="L1784" title="All 2 branches covered.">                            if (indicesInChunk == 0) {</span>
+                                // chunk has no faces yet, so they will use this
+                                // material
+<span class="fc" id="L1787">                                applyMaterial(TextLines.argumentsOf(statementLine.text(), USEMTL));</span>
+                            } else {
+                                // faces already read use another material, or none
+                                // if they are located before the first usemtl.
+                                // Stop reading this chunk and reset position to
+                                // beginning of line so that usemtl is read again
+<span class="fc" id="L1793">                                materialChange = true;</span>
+<span class="fc" id="L1794">                                fileAccess.seek(faceStreamPos);</span>
+<span class="fc" id="L1795">                                break;</span>
+                            }
+
+<span class="pc bpc" id="L1798" title="1 of 6 branches missed.">                        } else if (chunkPass == PASS_FACES &amp;&amp; kind == OBJLine.Kind.FACE &amp;&amp; hasArguments) {</span>
+
+<span class="fc bfc" id="L1800" title="All 2 branches covered.">                            if (nameStartsNewChunk()) {</span>
+                                // face has another name than those of the chunk
+<span class="fc" id="L1802">                                fileAccess.seek(faceStreamPos);</span>
+<span class="fc" id="L1803">                                break;</span>
+                            }
+
+<span class="fc" id="L1806">                            final var corners = statementLine.argumentCount();</span>
+                            // corners of the triangles of a triangulated polygon
+<span class="fc" id="L1808">                            List&lt;OBJVertex&gt; triangulated = null;</span>
+<span class="fc" id="L1809">                            var triangles = 0;</span>
+
+                            // check that each face contains three elements to define a
+                            // triangle only
+<span class="fc bfc" id="L1813" title="All 2 branches covered.">                            if (corners == TRIPLET_SIZE) {</span>
+<span class="fc" id="L1814">                                triangles = 1;</span>
+
+<span class="fc bfc" id="L1816" title="All 4 branches covered.">                            } else if (corners &gt; TRIPLET_SIZE &amp;&amp; faceTriangulator == null) {</span>
+                                // triangulation is disabled, so polygon is skipped
+                                // or reading fails
+<span class="fc bfc" id="L1819" title="All 2 branches covered.">                                if (!continueIfTriangulationError) {</span>
+<span class="fc" id="L1820">                                    throw new GeometryDataException();</span>
+                                }
+<span class="fc" id="L1822">                                reader.skippedFaces++;</span>
+<span class="fc bfc" id="L1823" title="All 2 branches covered.">                            } else if (corners &gt; TRIPLET_SIZE) {</span>
+                                // if instead of a triangle we have a polygon then we
+                                // need to divide it into a set of triangles. A
+                                // polygon whose triangulation will never fit in a
+                                // chunk is rejected before triangulating it
+<span class="fc" id="L1828">                                if (VERTICES_PER_TRIANGLE * (corners - 2L)</span>
+<span class="fc bfc" id="L1829" title="All 2 branches covered.">                                        &gt; reader.getEffectiveMaxVerticesInChunk()) {</span>
+<span class="fc" id="L1830">                                    throw new GeometryDataException();</span>
+                                }
+<span class="fc" id="L1832">                                final var verticesList = getFaceValues(statementLine);</span>
+                                try {
+<span class="fc" id="L1834">                                    triangulated = buildTriangulatedCorners(verticesList);</span>
+<span class="fc" id="L1835">                                    triangles = triangulated.size() / TRIPLET_SIZE;</span>
+<span class="fc" id="L1836">                                } catch (final TriangulatorException e) {</span>
+                                    // triangulation failed for some reason, but
+                                    // file reading continues if configured like that
+                                    // (by default it is)
+<span class="fc bfc" id="L1840" title="All 2 branches covered.">                                    if (!continueIfTriangulationError) {</span>
+<span class="fc" id="L1841">                                        throw new GeometryDataException(e);</span>
+                                    }
+<span class="fc" id="L1843">                                    reader.skippedFaces++;</span>
+<span class="fc" id="L1844">                                }</span>
+<span class="fc" id="L1845">                            } else {</span>
+<span class="fc" id="L1846">                                throw new GeometryDataException();</span>
+                            }
+
+
+                            // a face that never fits in a chunk cannot be read
+<span class="fc" id="L1851">                            if ((long) triangles * VERTICES_PER_TRIANGLE</span>
+<span class="fc bfc" id="L1852" title="All 2 branches covered.">                                    &gt; reader.getEffectiveMaxVerticesInChunk()) {</span>
+<span class="fc" id="L1853">                                throw new GeometryDataException();</span>
+                            }
+
+                            // each word corresponds to a vertex/texture/normal index,
+                            // so we check if such number of indices can be added into
+                            // this chunk
+                            // (long arithmetic, since limit can be very large). The
+                            // chunk is also closed if its indices would not fit in a
+                            // Java array
+<span class="fc" id="L1862">                            if (((long) verticesInChunk + (long) triangles * TRIPLET_SIZE</span>
+<span class="pc bpc" id="L1863" title="1 of 4 branches missed.">                                    &gt; reader.getEffectiveMaxVerticesInChunk())</span>
+                                    || ((long) indicesInChunk + (long) triangles * TRIPLET_SIZE
+                                    &gt; ChunkArrays.MAX_ARRAY_LENGTH)) {
+                                // no more vertices can be added to chunk, so we reset
+                                // stream to start on current face
+<span class="fc" id="L1868">                                fileAccess.seek(faceStreamPos);</span>
+<span class="fc" id="L1869">                                break;</span>
+                            }
+
+                            // keep current stream position for next face
+<span class="fc" id="L1873">                            currentStreamPosition = fileAccess.getPosition();</span>
+
+<span class="fc bfc" id="L1875" title="All 2 branches covered.">                            if (triangles &gt; 0) {</span>
+<span class="fc" id="L1876">                                registerName();</span>
+                            }
+<span class="fc bfc" id="L1878" title="All 2 branches covered.">                            if (triangulated == null) {</span>
+<span class="fc bfc" id="L1879" title="All 2 branches covered.">                                for (var i = 0; i &lt; triangles * TRIPLET_SIZE; i++) {</span>
+<span class="fc" id="L1880">                                    addFaceElement(statementLine, i);</span>
+                                }
+                            } else {
+<span class="fc bfc" id="L1883" title="All 2 branches covered.">                                for (final var corner : triangulated) {</span>
+<span class="fc" id="L1884">                                    addFaceElement(corner);</span>
+<span class="fc" id="L1885">                                }</span>
+                            }
+                            // reset face stream position
+<span class="fc" id="L1888">                            fileAccess.seek(currentStreamPosition);</span>
+<span class="fc" id="L1889">                            passRead++;</span>
+<span class="fc" id="L1890">                            statementsDone++;</span>
+<span class="pc bpc" id="L1891" title="1 of 4 branches missed.">                        } else if (chunkPass != PASS_FACES &amp;&amp; hasArguments</span>
+<span class="fc bfc" id="L1892" title="All 4 branches covered.">                                &amp;&amp; kind == (chunkPass == PASS_LINES ? OBJLine.Kind.LINE : OBJLine.Kind.POINT)) {</span>
+
+<span class="fc bfc" id="L1894" title="All 2 branches covered.">                            if (nameStartsNewChunk()) {</span>
+                                // statement has another name than those of the chunk
+<span class="fc" id="L1896">                                fileAccess.seek(faceStreamPos);</span>
+<span class="fc" id="L1897">                                break;</span>
+                            }
+
+<span class="fc bfc" id="L1900" title="All 4 branches covered.">                            if (chunkPass == PASS_LINES &amp;&amp; (statementLine.argumentCount() &lt; MIN_LINE_VERTICES</span>
+<span class="fc bfc" id="L1901" title="All 2 branches covered.">                                    || reader.getEffectiveMaxVerticesInChunk() &lt; MIN_LINE_VERTICES)) {</span>
+                                // a line needs two vertices to form a segment, and
+                                // a chunk must be able to hold them
+<span class="fc" id="L1904">                                throw new GeometryDataException();</span>
+                            }
+<span class="fc" id="L1906">                            pendingStatement = true;</span>
+<span class="fc" id="L1907">                            pendingNext = 0;</span>
+<span class="fc" id="L1908">                            pendingResume = fileAccess.getPosition();</span>
+                            // added at the start of next iteration
+<span class="fc" id="L1910">                            continue;</span>
+                        } else {
+<span class="fc" id="L1912">                            countDeclaration(statementLine);</span>
+                        }
+                    }
+
+                    // compute progress
+<span class="fc bfc" id="L1917" title="All 4 branches covered.">                    if (reader.listener != null &amp;&amp; (statementsDone % progressStep) == 0) {</span>
+<span class="fc" id="L1918">                        reader.listener.onReadProgressChange(reader,</span>
+                                (float) statementsDone / (float) totalStatements);
+                    }
+                }
+<span class="fc" id="L1922">            } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L1923">                throw new GeometryDataException(e);</span>
+<span class="fc" id="L1924">            }</span>
+
+            // trim arrays to store only needed data
+<span class="fc" id="L1927">            trimArrays();</span>
+
+            // Instantiate DataChunk with chunk arrays
+<span class="fc" id="L1930">            final var dataChunk = new DataChunk();</span>
+
+<span class="pc bpc" id="L1932" title="1 of 2 branches missed.">            if (verticesAvailable) {</span>
+<span class="fc" id="L1933">                dataChunk.setVerticesCoordinatesData(coordsInChunkArray);</span>
+<span class="fc" id="L1934">                dataChunk.setMinX(minX);</span>
+<span class="fc" id="L1935">                dataChunk.setMinY(minY);</span>
+<span class="fc" id="L1936">                dataChunk.setMinZ(minZ);</span>
+<span class="fc" id="L1937">                dataChunk.setMaxX(maxX);</span>
+<span class="fc" id="L1938">                dataChunk.setMaxY(maxY);</span>
+<span class="fc" id="L1939">                dataChunk.setMaxZ(maxZ);</span>
+            } else {
+                // so it can be garbage collected
+<span class="nc" id="L1942">                coordsInChunkArray = null;</span>
+            }
+
+<span class="fc bfc" id="L1945" title="All 2 branches covered.">            if (colorsInChunkArray != null) {</span>
+<span class="fc" id="L1946">                dataChunk.setColorData(colorsInChunkArray);</span>
+            }
+
+<span class="fc bfc" id="L1949" title="All 2 branches covered.">            if (textureAvailable) {</span>
+<span class="fc" id="L1950">                dataChunk.setTextureCoordinatesData(textureCoordsInChunkArray);</span>
+            } else {
+                // so it can be garbage collected
+<span class="fc" id="L1953">                textureCoordsInChunkArray = null;</span>
+            }
+
+<span class="fc bfc" id="L1956" title="All 2 branches covered.">            if (currentMaterial != null) {</span>
+<span class="fc" id="L1957">                dataChunk.setMaterial(currentMaterial);</span>
+            }
+
+<span class="fc bfc" id="L1960" title="All 6 branches covered.">            if (chunkHasContent &amp;&amp; !chunkMixed &amp;&amp; chunkName != null) {</span>
+<span class="fc" id="L1961">                dataChunk.setName(chunkName);</span>
+            }
+
+<span class="fc bfc" id="L1964" title="All 2 branches covered.">            if (chunkPass == PASS_LINES) {</span>
+<span class="fc" id="L1965">                dataChunk.setPrimitiveType(PrimitiveType.LINES);</span>
+<span class="fc bfc" id="L1966" title="All 2 branches covered.">            } else if (chunkPass == PASS_POINTS) {</span>
+<span class="fc" id="L1967">                dataChunk.setPrimitiveType(PrimitiveType.POINTS);</span>
+            }
+
+<span class="fc bfc" id="L1970" title="All 2 branches covered.">            if (materialChange) {</span>
+<span class="fc" id="L1971">                currentMaterial = null;</span>
+            }
+
+<span class="pc bpc" id="L1974" title="1 of 2 branches missed.">            if (indicesAvailable) {</span>
+<span class="fc" id="L1975">                dataChunk.setIndicesData(indicesInChunkArray);</span>
+            } else {
+                // so it can be garbage collected
+<span class="nc" id="L1978">                indicesInChunkArray = null;</span>
+            }
+
+<span class="fc bfc" id="L1981" title="All 2 branches covered.">            if (normalsAvailable) {</span>
+<span class="fc" id="L1982">                dataChunk.setNormalsData(normalsInChunkArray);</span>
+            } else {
+                // so it can be garbage collected
+<span class="fc" id="L1985">                normalsInChunkArray = null;</span>
+            }
+
+<span class="fc bfc" id="L1988" title="All 2 branches covered.">            if (passRead &gt;= passTotal) {</span>
+                // pass finished, so next one (if any) starts in next chunk
+<span class="fc" id="L1990">                passRead = 0;</span>
+<span class="fc" id="L1991">                passStarted = false;</span>
+                do {
+<span class="fc" id="L1993">                    pass++;</span>
+<span class="fc bfc" id="L1994" title="All 4 branches covered.">                } while (pass &lt; PASS_COUNT &amp;&amp; countOf(pass) == 0);</span>
+            }
+
+<span class="pc bpc" id="L1997" title="1 of 4 branches missed.">            if (!hasNext() &amp;&amp; listener != null) {</span>
+                // notify iterator finished
+<span class="fc" id="L1999">                listener.onIteratorFinished(this);</span>
+            }
+
+            // if no more chunks are available, then close input file access
+<span class="fc bfc" id="L2003" title="All 2 branches covered.">            if (!hasNext()) {</span>
+<span class="fc" id="L2004">                fileAccess.close();</span>
+            }
+
+<span class="fc" id="L2007">            return dataChunk;</span>
+        }
+
+        /**
+         * Fetches data of a given kind (vertex, texture coordinate or normal) in
+         * the file using provided index. Index refers to indices contained in
+         * OBJ file. The declaration that is found is left in
+         * {@link #declarationLine}.
+         *
+         * @param index                index of the data being fetched.
+         * @param count                number of items of this kind in the file.
+         * @param firstStreamPosition  stream position of the first item of this
+         *                             kind.
+         * @param positions            cache of stream positions for this kind.
+         * @param kind                 kind of line of this data.
+         * @throws GeometryDataException if data is corrupted or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private void fetch(final long index, final long count, final long firstStreamPosition,
+                           final StreamPositionIndex positions, final OBJLine.Kind kind)
+                throws GeometryDataException, IOException {
+<span class="fc bfc" id="L2028" title="All 2 branches covered.">            if (index &gt;= count) {</span>
+<span class="fc" id="L2029">                throw new GeometryDataException();</span>
+            }
+
+<span class="fc" id="L2032">            var startStreamPos = firstStreamPosition;</span>
+<span class="fc" id="L2033">            var startIndex = 0L;</span>
+
+<span class="pc bpc" id="L2035" title="1 of 2 branches missed.">            if (positions.find(index)) {</span>
+                // closest known item before or equal to index
+<span class="fc" id="L2037">                startIndex = positions.getFoundItem();</span>
+<span class="fc" id="L2038">                startStreamPos = positions.getFoundPosition();</span>
+            }
+
+            // if we need to read next item, don't do anything, otherwise
+            // move to next item located further on the stream. For previous
+            // indices, start from beginning
+<span class="fc bfc" id="L2044" title="All 2 branches covered.">            if (fileAccess.getPosition() != startStreamPos) {</span>
+<span class="fc" id="L2045">                fileAccess.seek(startStreamPos);</span>
+            }
+
+            // read from stream until the line of the desired item
+<span class="fc bfc" id="L2049" title="All 2 branches covered.">            for (var i = startIndex; i &lt;= index; i++) {</span>
+
+                // when traversing stream of data until reaching desired
+                // index, we add all positions into maps
+                while (true) {
+<span class="fc" id="L2054">                    final var streamPosition = fileAccess.getPosition();</span>
+<span class="pc bpc" id="L2055" title="1 of 2 branches missed.">                    if (!readLine(declarationLine)) {</span>
+                        // unexpected end
+<span class="nc" id="L2057">                        throw new GeometryDataException();</span>
+                    }
+
+<span class="pc bpc" id="L2060" title="2 of 4 branches missed.">                    if (declarationLine.kind() == kind &amp;&amp; declarationLine.argumentCount() &gt; 0) {</span>
+                        // line contains data of this kind, so we store
+                        // stream position and exit while loop
+<span class="fc" id="L2063">                        positions.add(i, streamPosition);</span>
+<span class="fc" id="L2064">                        break;</span>
+                    }
+<span class="nc" id="L2066">                }</span>
+            }
+<span class="fc" id="L2068">        }</span>
+
+        /**
+         * Reads the logical line at current stream position.
+         *
+         * @param line line where it is stored.
+         * @return false if the end of the file had been reached, true otherwise.
+         * @throws IOException if an I/O error occurs.
+         */
+        private boolean readLine(final OBJLine line) throws IOException {
+<span class="fc bfc" id="L2078" title="All 2 branches covered.">            if (!fileAccess.readLineInto(line.start())) {</span>
+<span class="fc" id="L2079">                return false;</span>
+            }
+<span class="fc" id="L2081">            var continued = line.append();</span>
+<span class="pc bpc" id="L2082" title="1 of 4 branches missed.">            while (continued &amp;&amp; fileAccess.readLineInto(line.input())) {</span>
+<span class="fc" id="L2083">                continued = line.append();</span>
+            }
+<span class="fc" id="L2085">            line.split();</span>
+<span class="fc" id="L2086">            return true;</span>
+        }
+
+        /**
+         * Internal method to decompose an array of vertices forming a polygon
+         * in a set of arrays of vertices corresponding to triangles after
+         * triangulation of the polygon. This method is used to triangulate
+         * polygons with more than 3 vertices contained in the file.
+         *
+         * @param vertices list of vertices forming a polygon to be triangulated.
+         * @return the vertices of the triangles forming the polygon after the
+         * triangulation, in triangulator output order, three for each triangle.
+         * @throws TriangulatorException if triangulation fails (because polygon
+         *                               is degenerate or contains invalid values such as NaN or infinity).
+         */
+        private List&lt;OBJVertex&gt; buildTriangulatedCorners(final List&lt;OBJVertex&gt; vertices)
+                throws TriangulatorException {
+<span class="fc" id="L2103">            final var polygonVertices = new ArrayList&lt;Point3D&gt;(vertices.size());</span>
+<span class="fc bfc" id="L2104" title="All 2 branches covered.">            for (final var v : vertices) {</span>
+<span class="pc bpc" id="L2105" title="1 of 2 branches missed.">                if (v.getVertex() == null) {</span>
+<span class="nc" id="L2106">                    throw new TriangulatorException();</span>
+                }
+<span class="fc" id="L2108">                polygonVertices.add(v.getVertex());</span>
+<span class="fc" id="L2109">            }</span>
+<span class="fc" id="L2110">            final var indices = faceTriangulator.triangulate(polygonVertices);</span>
+
+<span class="fc" id="L2112">            final var result = new ArrayList&lt;OBJVertex&gt;(indices.size() * Triangle3D.NUM_VERTICES);</span>
+<span class="fc bfc" id="L2113" title="All 2 branches covered.">            for (final var triangleIndices : indices) {</span>
+<span class="fc bfc" id="L2114" title="All 2 branches covered.">                for (var i = 0; i &lt; Triangle3D.NUM_VERTICES; i++) {</span>
+<span class="fc" id="L2115">                    result.add(vertices.get(triangleIndices[i]));</span>
+                }
+<span class="fc" id="L2117">            }</span>
+
+<span class="fc" id="L2119">            return result;</span>
+        }
+
+        /**
+         * This method reads a line containing face (i.e. polygon) indices of
+         * vertices and fetches those vertices coordinates and associated data
+         * such as texture coordinates or normal coordinates.
+         *
+         * @param line face line, whose arguments are the vertex indices forming
+         *             a polygon. Note that indices refer to the values contained
+         *             in OBJ file, not the indices in the chunk of data.
+         * @return a list of vertices forming a face (i.e, polygon).
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if reading fails because data is corrupted or
+         *                               cannot be interpreted.
+         */
+        private List&lt;OBJVertex&gt; getFaceValues(final OBJLine line) throws IOException, GeometryDataException {
+
+            OBJVertex tmpVertex;
+            Point3D point;
+<span class="fc" id="L2139">            final var corners = line.argumentCount();</span>
+<span class="fc" id="L2140">            final var vertices = new ArrayList&lt;OBJVertex&gt;(corners);</span>
+
+            // keep current stream position for next face
+<span class="fc" id="L2143">            final var tempPosition = fileAccess.getPosition();</span>
+
+<span class="fc bfc" id="L2145" title="All 2 branches covered.">            for (var i = 0; i &lt; corners; i++) {</span>
+<span class="fc" id="L2146">                tmpVertex = new OBJVertex();</span>
+<span class="fc" id="L2147">                point = Point3D.create();</span>
+<span class="fc" id="L2148">                tmpVertex.setVertex(point);</span>
+
+<span class="fc" id="L2150">                line.selectCorner(i);</span>
+
+<span class="pc bpc" id="L2152" title="1 of 2 branches missed.">                if (line.hasCornerIndex(0)) {</span>
+<span class="fc" id="L2153">                    final var index = resolveIndex(line, 0, declaredVertices);</span>
+<span class="fc" id="L2154">                    tmpVertex.setVertexIndex(index + 1);</span>
+<span class="fc" id="L2155">                    fetchVertex(index);</span>
+
+<span class="fc" id="L2157">                    setPointCoordinates(point);</span>
+                }
+<span class="fc bfc" id="L2159" title="All 2 branches covered.">                if (line.hasCornerIndex(1)) {</span>
+<span class="fc" id="L2160">                    tmpVertex.setTextureIndex(resolveIndex(line, 1, declaredTextureCoords) + 1);</span>
+                }
+<span class="fc bfc" id="L2162" title="All 2 branches covered.">                if (line.hasCornerIndex(2)) {</span>
+<span class="fc" id="L2163">                    tmpVertex.setNormalIndex(resolveIndex(line, 2, declaredNormals) + 1);</span>
+                }
+
+<span class="fc" id="L2166">                vertices.add(tmpVertex);</span>
+            }
+
+<span class="fc" id="L2169">            fileAccess.seek(tempPosition);</span>
+<span class="fc" id="L2170">            return vertices;</span>
+        }
+
+        /**
+         * Sets the coordinates of a point of a polygon from the latest vertex
+         * declaration that has been fetched.
+         *
+         * @param point point to be set.
+         * @throws GeometryDataException if coordinates are corrupted or cannot
+         *                               be understood.
+         */
+        private void setPointCoordinates(final Point3D point) throws GeometryDataException {
+<span class="fc" id="L2182">            final var length = declarationLine.argumentCount();</span>
+<span class="fc bfc" id="L2183" title="All 2 branches covered.">            if (length &lt; TRIPLET_SIZE) {</span>
+                // unsupported length
+<span class="fc" id="L2185">                throw new GeometryDataException();</span>
+            }
+            try {
+<span class="fc bfc" id="L2188" title="All 2 branches covered.">                if (length == HOMOGENEOUS_SIZE) {</span>
+<span class="fc" id="L2189">                    point.setHomogeneousCoordinates(</span>
+<span class="fc" id="L2190">                            declarationLine.parseDouble(0),</span>
+<span class="fc" id="L2191">                            declarationLine.parseDouble(1),</span>
+<span class="fc" id="L2192">                            declarationLine.parseDouble(2),</span>
+<span class="fc" id="L2193">                            declarationLine.parseDouble(W_INDEX));</span>
+                } else {
+<span class="fc" id="L2195">                    point.setInhomogeneousCoordinates(</span>
+<span class="fc" id="L2196">                            declarationLine.parseDouble(0),</span>
+<span class="fc" id="L2197">                            declarationLine.parseDouble(1),</span>
+<span class="fc" id="L2198">                            declarationLine.parseDouble(2));</span>
+                }
+<span class="fc" id="L2200">            } catch (final NumberFormatException e) {</span>
+                // some vertex coordinate value could not be parsed
+<span class="fc" id="L2202">                throw new GeometryDataException(e);</span>
+<span class="fc" id="L2203">            }</span>
+<span class="fc" id="L2204">        }</span>
+
+        /**
+         * Initializes arrays forming current chunk of data.
+         */
+        private void initChunkArrays() {
+<span class="fc" id="L2210">            final var capacity = ChunkArrays.initialCapacity(reader.getEffectiveMaxVerticesInChunk());</span>
+<span class="fc" id="L2211">            coordsInChunkArray = new float[capacity * TRIPLET_SIZE];</span>
+<span class="fc" id="L2212">            textureCoordsInChunkArray = new float[capacity * 2];</span>
+<span class="fc" id="L2213">            normalsInChunkArray = new float[capacity * TRIPLET_SIZE];</span>
+<span class="fc" id="L2214">            indicesInChunkArray = new int[capacity];</span>
+<span class="fc bfc" id="L2215" title="All 2 branches covered.">            colorsInChunkArray = colorsAvailable ? new short[capacity * COLOR_COMPONENTS] : null;</span>
+
+<span class="fc" id="L2217">            verticesInChunk = 0;</span>
+<span class="fc" id="L2218">            indicesInChunk = 0;</span>
+<span class="fc" id="L2219">            indicesInChunkSize = capacity;</span>
+<span class="fc" id="L2220">            verticesCapacity = capacity;</span>
+
+<span class="fc" id="L2222">            vertexKeysInChunk.clear();</span>
+<span class="fc" id="L2223">        }</span>
+
+        /**
+         * Adds to the current chunk the element of a face (i.e. a vertex of a
+         * triangle) given as {@code v/vt/vn}, where {@code vt} and {@code vn} are
+         * optional. Indices can be relative (negative) to the number of vertices,
+         * textures or normals declared before the face. When duplicate vertices
+         * are not allowed, an existing vertex of the chunk is reused only if its
+         * vertex, texture and normal indices all match.
+         *
+         * @param line     line containing the element.
+         * @param argument index of the argument of the line with the element.
+         * @throws GeometryDataException if data is corrupted or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private void addFaceElement(final OBJLine line, final int argument)
+                throws GeometryDataException, IOException {
+            // the element can be of the form v/vt/vn, where v stands for vertex
+            // index, vt for texture index and vn for normal index, and where vt
+            // and vn are optional
+<span class="fc" id="L2243">            line.selectCorner(argument);</span>
+<span class="fc" id="L2244">            final var hasVertex = line.hasCornerIndex(0);</span>
+<span class="fc" id="L2245">            final var hasTexture = line.hasCornerIndex(1);</span>
+<span class="fc bfc" id="L2246" title="All 4 branches covered.">            final var hasNormal = pass == PASS_FACES &amp;&amp; line.hasCornerIndex(2);</span>
+
+<span class="fc bfc" id="L2248" title="All 2 branches covered.">            vertexIndex = hasVertex ? resolveIndex(line, 0, declaredVertices) : -1;</span>
+<span class="fc bfc" id="L2249" title="All 2 branches covered.">            textureIndex = hasTexture ? resolveIndex(line, 1, declaredTextureCoords) : -1;</span>
+<span class="fc bfc" id="L2250" title="All 2 branches covered.">            normalIndex = hasNormal ? resolveIndex(line, 2, declaredNormals) : -1;</span>
+
+<span class="fc" id="L2252">            addVertexToChunk(hasVertex, hasTexture, hasNormal);</span>
+<span class="fc" id="L2253">        }</span>
+
+        /**
+         * Adds to the current chunk a vertex of a triangle obtained by the
+         * triangulation of a polygon.
+         *
+         * @param corner vertex of the polygon.
+         * @throws GeometryDataException if data is corrupted or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private void addFaceElement(final OBJVertex corner) throws GeometryDataException, IOException {
+<span class="fc" id="L2264">            final var hasVertex = corner.isVertexIndexAvailable();</span>
+<span class="fc" id="L2265">            final var hasTexture = corner.isTextureIndexAvailable();</span>
+<span class="pc bpc" id="L2266" title="1 of 4 branches missed.">            final var hasNormal = pass == PASS_FACES &amp;&amp; corner.isNormalIndexAvailable();</span>
+
+<span class="pc bpc" id="L2268" title="1 of 2 branches missed.">            vertexIndex = hasVertex ? resolveIndex(corner.getVertexIndex(), declaredVertices) : -1;</span>
+<span class="fc bfc" id="L2269" title="All 2 branches covered.">            textureIndex = hasTexture ? resolveIndex(corner.getTextureIndex(), declaredTextureCoords) : -1;</span>
+<span class="fc bfc" id="L2270" title="All 2 branches covered.">            normalIndex = hasNormal ? resolveIndex(corner.getNormalIndex(), declaredNormals) : -1;</span>
+
+<span class="fc" id="L2272">            addVertexToChunk(hasVertex, hasTexture, hasNormal);</span>
+<span class="fc" id="L2273">        }</span>
+
+        /**
+         * Adds to the current chunk the vertex given by {@link #vertexIndex},
+         * {@link #textureIndex} and {@link #normalIndex}.
+         *
+         * @param hasVertex  true if the element has a vertex index.
+         * @param hasTexture true if the element has a texture index.
+         * @param hasNormal  true if the element has a normal index.
+         * @throws GeometryDataException if data is corrupted or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private void addVertexToChunk(final boolean hasVertex, final boolean hasTexture, final boolean hasNormal)
+                throws GeometryDataException, IOException {
+<span class="fc" id="L2287">            indicesAvailable |= hasVertex;</span>
+<span class="fc" id="L2288">            textureAvailable |= hasTexture;</span>
+<span class="fc" id="L2289">            normalsAvailable |= hasNormal;</span>
+
+<span class="fc bfc" id="L2291" title="All 2 branches covered.">            if (!reader.allowDuplicateVerticesInChunk) {</span>
+<span class="fc" id="L2292">                final var existing = vertexKeysInChunk.get(vertexIndex, textureIndex, normalIndex);</span>
+<span class="fc bfc" id="L2293" title="All 2 branches covered.">                if (existing &gt;= 0) {</span>
+<span class="fc" id="L2294">                    addExistingVertexToChunk(existing);</span>
+<span class="fc" id="L2295">                    return;</span>
+                }
+            }
+
+            // data not given by the face must not keep the values of the
+            // previous vertex
+<span class="fc bfc" id="L2301" title="All 2 branches covered.">            if (hasVertex) {</span>
+<span class="fc" id="L2302">                readVertex();</span>
+            } else {
+<span class="fc" id="L2304">                coordX = coordY = coordZ = 0.0f;</span>
+<span class="fc" id="L2305">                Arrays.fill(vertexColor, MAX_COLOR);</span>
+            }
+<span class="fc bfc" id="L2307" title="All 2 branches covered.">            if (hasTexture) {</span>
+<span class="fc" id="L2308">                readTexture();</span>
+            } else {
+<span class="fc" id="L2310">                textureU = textureV = 0.0f;</span>
+            }
+<span class="fc bfc" id="L2312" title="All 2 branches covered.">            if (hasNormal) {</span>
+<span class="fc" id="L2313">                readNormal();</span>
+            } else {
+<span class="fc" id="L2315">                nX = nY = nZ = 1.0f;</span>
+            }
+<span class="fc" id="L2317">            addNewVertexDataToChunk();</span>
+<span class="fc" id="L2318">        }</span>
+
+        /**
+         * Reads the coordinates of the vertex whose index is {@link #vertexIndex},
+         * from the cache or from the file.
+         *
+         * @throws GeometryDataException if data is corrupted or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private void readVertex() throws GeometryDataException, IOException {
+<span class="fc" id="L2328">            var pos = vertexCache.find(vertexIndex);</span>
+<span class="fc" id="L2329">            final var values = vertexCache.values();</span>
+<span class="fc bfc" id="L2330" title="All 2 branches covered.">            if (pos &gt;= 0) {</span>
+<span class="fc" id="L2331">                coordX = values[pos];</span>
+<span class="fc" id="L2332">                coordY = values[pos + 1];</span>
+<span class="fc" id="L2333">                coordZ = values[pos + 2];</span>
+<span class="fc bfc" id="L2334" title="All 2 branches covered.">                if (colorsAvailable) {</span>
+<span class="fc bfc" id="L2335" title="All 2 branches covered.">                    for (var i = 0; i &lt; COLOR_COMPONENTS; i++) {</span>
+<span class="fc" id="L2336">                        vertexColor[i] = (short) values[pos + COLOR_INDEX + i];</span>
+                    }
+                } else {
+<span class="fc" id="L2339">                    Arrays.fill(vertexColor, MAX_COLOR);</span>
+                }
+<span class="fc" id="L2341">                return;</span>
+            }
+
+<span class="fc" id="L2344">            fetchVertex(vertexIndex);</span>
+<span class="fc" id="L2345">            parseVertex();</span>
+
+<span class="fc" id="L2347">            pos = vertexCache.put(vertexIndex);</span>
+<span class="fc" id="L2348">            values[pos] = coordX;</span>
+<span class="fc" id="L2349">            values[pos + 1] = coordY;</span>
+<span class="fc" id="L2350">            values[pos + 2] = coordZ;</span>
+<span class="fc bfc" id="L2351" title="All 2 branches covered.">            if (colorsAvailable) {</span>
+<span class="fc bfc" id="L2352" title="All 2 branches covered.">                for (var i = 0; i &lt; COLOR_COMPONENTS; i++) {</span>
+<span class="fc" id="L2353">                    values[pos + COLOR_INDEX + i] = vertexColor[i];</span>
+                }
+            }
+<span class="fc" id="L2356">        }</span>
+
+        /**
+         * Parses the coordinates and color of the vertex declaration that has
+         * been fetched.
+         *
+         * @throws GeometryDataException if the declaration has an unsupported
+         *                               length.
+         * @throws NumberFormatException if a value is not a number.
+         */
+        private void parseVertex() throws GeometryDataException {
+<span class="fc" id="L2367">            final var length = declarationLine.argumentCount();</span>
+<span class="fc" id="L2368">            Arrays.fill(vertexColor, MAX_COLOR);</span>
+<span class="fc bfc" id="L2369" title="All 2 branches covered.">            if (length &gt;= COLORED_VERTEX_SIZE) {</span>
+                // coordinates x, y, z followed by color r, g, b
+<span class="fc" id="L2371">                coordX = declarationLine.parseFloat(0);</span>
+<span class="fc" id="L2372">                coordY = declarationLine.parseFloat(1);</span>
+<span class="fc" id="L2373">                coordZ = declarationLine.parseFloat(2);</span>
+<span class="fc bfc" id="L2374" title="All 2 branches covered.">                final var scale = colorsAreBytes() ? 1 : MAX_COLOR;</span>
+<span class="fc bfc" id="L2375" title="All 2 branches covered.">                for (var i = 0; i &lt; COLOR_COMPONENTS; i++) {</span>
+<span class="fc" id="L2376">                    final var value = Math.round(declarationLine.parseFloat(COLOR_INDEX + i) * scale);</span>
+<span class="fc" id="L2377">                    vertexColor[i] = (short) Math.clamp(value, 0, MAX_COLOR);</span>
+                }
+<span class="fc bfc" id="L2379" title="All 2 branches covered.">            } else if (length == HOMOGENEOUS_SIZE) {</span>
+                // homogeneous coordinates x, y, z, w
+<span class="fc" id="L2381">                final var w = declarationLine.parseFloat(W_INDEX);</span>
+<span class="fc" id="L2382">                coordX = declarationLine.parseFloat(0) / w;</span>
+<span class="fc" id="L2383">                coordY = declarationLine.parseFloat(1) / w;</span>
+<span class="fc" id="L2384">                coordZ = declarationLine.parseFloat(2) / w;</span>
+<span class="fc bfc" id="L2385" title="All 2 branches covered.">            } else if (length &gt;= TRIPLET_SIZE) {</span>
+                // inhomogeneous coordinates x, y, z
+<span class="fc" id="L2387">                coordX = declarationLine.parseFloat(0);</span>
+<span class="fc" id="L2388">                coordY = declarationLine.parseFloat(1);</span>
+<span class="fc" id="L2389">                coordZ = declarationLine.parseFloat(2);</span>
+            } else {
+                // unsupported length
+<span class="fc" id="L2392">                throw new GeometryDataException();</span>
+            }
+<span class="fc" id="L2394">        }</span>
+
+        /**
+         * Indicates whether the colors of the file are in the range 0-255 instead of 0-1. The format does not define
+         * it, so it is decided for the whole file: colors are in the range 0-255 when all the components are whole
+         * numbers and any of them is larger than 1. Hence, floating point colors slightly above 1 are still in the
+         * range 0-1.
+         *
+         * @return true if colors are in the range 0-255, false if they are in the range 0-1.
+         */
+        private boolean colorsAreBytes() {
+<span class="fc bfc" id="L2405" title="All 4 branches covered.">            return wholeColors &amp;&amp; colorsAboveOne;</span>
+        }
+
+        /**
+         * Updates what is known about the range of the colors of the file. Nothing else is checked once a component
+         * that is not a whole number has been found.
+         *
+         * @param line vertex line with coordinates followed by a color.
+         */
+        private void updateColorScale(final OBJLine line) {
+<span class="fc bfc" id="L2415" title="All 4 branches covered.">            for (var i = COLOR_INDEX; i &lt; COLORED_VERTEX_SIZE &amp;&amp; wholeColors; i++) {</span>
+                try {
+<span class="fc" id="L2417">                    final var value = line.parseFloat(i);</span>
+<span class="fc bfc" id="L2418" title="All 2 branches covered.">                    wholeColors = value == Math.rint(value);</span>
+<span class="fc bfc" id="L2419" title="All 2 branches covered.">                    colorsAboveOne |= value &gt; 1.0f;</span>
+<span class="fc" id="L2420">                } catch (final NumberFormatException e) {</span>
+                    // reading fails later, only if the vertex is used by any face
+<span class="fc" id="L2422">                    wholeColors = false;</span>
+<span class="fc" id="L2423">                }</span>
+            }
+<span class="fc" id="L2425">        }</span>
+
+        /**
+         * Reads the coordinates of the texture whose index is {@link #textureIndex},
+         * from the cache or from the file.
+         *
+         * @throws GeometryDataException if data is corrupted or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private void readTexture() throws GeometryDataException, IOException {
+<span class="fc" id="L2435">            var pos = textureCache.find(textureIndex);</span>
+<span class="fc" id="L2436">            final var values = textureCache.values();</span>
+<span class="fc bfc" id="L2437" title="All 2 branches covered.">            if (pos &gt;= 0) {</span>
+<span class="fc" id="L2438">                textureU = values[pos];</span>
+<span class="fc" id="L2439">                textureV = values[pos + 1];</span>
+<span class="fc" id="L2440">                return;</span>
+            }
+
+<span class="fc" id="L2443">            fetchTexture(textureIndex);</span>
+<span class="fc" id="L2444">            parseTexture();</span>
+
+<span class="fc" id="L2446">            pos = textureCache.put(textureIndex);</span>
+<span class="fc" id="L2447">            values[pos] = textureU;</span>
+<span class="fc" id="L2448">            values[pos + 1] = textureV;</span>
+<span class="fc" id="L2449">        }</span>
+
+        /**
+         * Parses the texture coordinates of the declaration that has been
+         * fetched.
+         *
+         * @throws GeometryDataException if the declaration has an unsupported
+         *                               length.
+         * @throws NumberFormatException if a value is not a number.
+         */
+        private void parseTexture() throws GeometryDataException {
+            // texture coordinates are either u, v or u, v, w
+<span class="fc" id="L2461">            final var length = declarationLine.argumentCount();</span>
+<span class="fc bfc" id="L2462" title="All 2 branches covered.">            if (length == TRIPLET_SIZE) {</span>
+                // homogeneous coordinates u, v, w
+<span class="fc" id="L2464">                final var w = declarationLine.parseFloat(2);</span>
+
+<span class="fc" id="L2466">                textureU = declarationLine.parseFloat(0) / w;</span>
+<span class="fc" id="L2467">                textureV = declarationLine.parseFloat(1) / w;</span>
+<span class="pc bpc" id="L2468" title="1 of 4 branches missed.">                if (Math.abs(w) &lt; Float.MIN_VALUE || Float.isInfinite(textureU)</span>
+<span class="pc bpc" id="L2469" title="2 of 4 branches missed.">                        || Float.isNaN(textureU) || Float.isInfinite(textureV)</span>
+<span class="pc bpc" id="L2470" title="1 of 2 branches missed.">                        || Float.isNaN(textureV)) {</span>
+<span class="fc" id="L2471">                    textureU = declarationLine.parseFloat(0);</span>
+<span class="fc" id="L2472">                    textureV = declarationLine.parseFloat(1);</span>
+                }
+<span class="fc bfc" id="L2474" title="All 2 branches covered.">            } else if (length &gt;= 2) {</span>
+                // inhomogeneous coordinates u, v
+<span class="fc" id="L2476">                textureU = declarationLine.parseFloat(0);</span>
+<span class="fc" id="L2477">                textureV = declarationLine.parseFloat(1);</span>
+            } else {
+                // unsupported length
+<span class="fc" id="L2480">                throw new GeometryDataException();</span>
+            }
+<span class="fc" id="L2482">        }</span>
+
+        /**
+         * Reads the coordinates of the normal whose index is {@link #normalIndex},
+         * from the cache or from the file.
+         *
+         * @throws GeometryDataException if data is corrupted or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private void readNormal() throws GeometryDataException, IOException {
+<span class="fc" id="L2492">            var pos = normalCache.find(normalIndex);</span>
+<span class="fc" id="L2493">            final var values = normalCache.values();</span>
+<span class="fc bfc" id="L2494" title="All 2 branches covered.">            if (pos &gt;= 0) {</span>
+<span class="fc" id="L2495">                nX = values[pos];</span>
+<span class="fc" id="L2496">                nY = values[pos + 1];</span>
+<span class="fc" id="L2497">                nZ = values[pos + 2];</span>
+<span class="fc" id="L2498">                return;</span>
+            }
+
+<span class="fc" id="L2501">            fetchNormal(normalIndex);</span>
+<span class="fc bfc" id="L2502" title="All 2 branches covered.">            if (declarationLine.argumentCount() != TRIPLET_SIZE) {</span>
+                // unsupported length
+<span class="fc" id="L2504">                throw new GeometryDataException();</span>
+            }
+<span class="fc" id="L2506">            nX = declarationLine.parseFloat(0);</span>
+<span class="fc" id="L2507">            nY = declarationLine.parseFloat(1);</span>
+<span class="fc" id="L2508">            nZ = declarationLine.parseFloat(2);</span>
+
+<span class="fc" id="L2510">            pos = normalCache.put(normalIndex);</span>
+<span class="fc" id="L2511">            values[pos] = nX;</span>
+<span class="fc" id="L2512">            values[pos + 1] = nY;</span>
+<span class="fc" id="L2513">            values[pos + 2] = nZ;</span>
+<span class="fc" id="L2514">        }</span>
+
+        /**
+         * Counts a line as a declared vertex, texture coordinate or normal if it
+         * is one, so that negative (relative) indices of the following faces
+         * can be resolved. Object and group statements update the name in force.
+         *
+         * @param line logical line that has just been passed.
+         */
+        private void countDeclaration(final OBJLine line) {
+<span class="fc" id="L2524">            final var kind = line.kind();</span>
+<span class="fc bfc" id="L2525" title="All 2 branches covered.">            final var hasArguments = line.argumentCount() &gt; 0;</span>
+<span class="pc bpc" id="L2526" title="1 of 4 branches missed.">            if (kind == OBJLine.Kind.VERTEX &amp;&amp; hasArguments) {</span>
+<span class="fc" id="L2527">                declaredVertices++;</span>
+<span class="pc bpc" id="L2528" title="1 of 4 branches missed.">            } else if (kind == OBJLine.Kind.TEXTURE &amp;&amp; hasArguments) {</span>
+<span class="fc" id="L2529">                declaredTextureCoords++;</span>
+<span class="pc bpc" id="L2530" title="1 of 4 branches missed.">            } else if (kind == OBJLine.Kind.NORMAL &amp;&amp; hasArguments) {</span>
+<span class="fc" id="L2531">                declaredNormals++;</span>
+            } else {
+<span class="fc" id="L2533">                updateName(line);</span>
+            }
+<span class="fc" id="L2535">        }</span>
+
+        /**
+         * Updates the name in force if the line is an {@code o} or {@code g}
+         * statement. A {@code g} statement without arguments goes back to the
+         * name of the latest {@code o} statement, or to no name.
+         *
+         * @param line logical line of the file.
+         */
+        private void updateName(final OBJLine line) {
+<span class="fc bfc" id="L2545" title="All 2 branches covered.">            if (line.kind() == OBJLine.Kind.OBJECT) {</span>
+<span class="fc" id="L2546">                objectName = TextLines.argumentsOf(line.text(), OBJECT_PREFIX);</span>
+<span class="fc" id="L2547">                currentName = objectName;</span>
+<span class="fc bfc" id="L2548" title="All 2 branches covered.">            } else if (line.kind() == OBJLine.Kind.GROUP) {</span>
+<span class="fc" id="L2549">                final var groupName = TextLines.argumentsOf(line.text(), GROUP_PREFIX);</span>
+<span class="fc bfc" id="L2550" title="All 2 branches covered.">                currentName = groupName != null ? groupName : objectName;</span>
+            }
+<span class="fc" id="L2552">        }</span>
+
+        /**
+         * Gets the number of statements of a pass.
+         *
+         * @param statementsPass pass to be checked.
+         * @return number of faces, lines or points.
+         */
+        private long countOf(final int statementsPass) {
+<span class="fc bfc" id="L2561" title="All 3 branches covered.">            return switch (statementsPass) {</span>
+<span class="fc" id="L2562">                case PASS_FACES -&gt; numberOfFaces;</span>
+<span class="fc" id="L2563">                case PASS_LINES -&gt; numberOfLines;</span>
+<span class="fc" id="L2564">                default -&gt; numberOfPoints;</span>
+            };
+        }
+
+        /**
+         * Restores the state recorded by {@link #setUp()} for current pass:
+         * stream position, counts used by relative indices, material and names.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        private void startPass() throws IOException {
+<span class="fc" id="L2575">            final var start = passStarts[pass];</span>
+<span class="fc" id="L2576">            fileAccess.seek(start.position());</span>
+<span class="fc" id="L2577">            declaredVertices = start.vertices();</span>
+<span class="fc" id="L2578">            declaredTextureCoords = start.textures();</span>
+<span class="fc" id="L2579">            declaredNormals = start.normals();</span>
+<span class="fc" id="L2580">            objectName = start.objectName();</span>
+<span class="fc" id="L2581">            currentName = start.name();</span>
+<span class="fc" id="L2582">            applyMaterial(start.material());</span>
+<span class="fc" id="L2583">            pendingStatement = false;</span>
+<span class="fc" id="L2584">            passStarted = true;</span>
+<span class="fc" id="L2585">        }</span>
+
+        /**
+         * Sets the material in force, searching it in the material library.
+         *
+         * @param materialName name of the material, empty if there is none.
+         */
+        private void applyMaterial(final String materialName) {
+<span class="fc" id="L2593">            currentMaterial = null;</span>
+<span class="fc bfc" id="L2594" title="All 4 branches covered.">            if (materialReader != null &amp;&amp; !materialName.isEmpty()) {</span>
+<span class="fc" id="L2595">                currentMaterial = materialReader.getMaterialByName(materialName);</span>
+            }
+<span class="fc" id="L2597">        }</span>
+
+        /**
+         * Indicates if a statement with the name in force must start a new chunk
+         * because chunks are split by name and it differs from the chunk's.
+         *
+         * @return true if a new chunk must be started.
+         */
+        private boolean nameStartsNewChunk() {
+<span class="fc bfc" id="L2606" title="All 6 branches covered.">            return reader.splitByNameEnabled &amp;&amp; chunkHasContent &amp;&amp; !Objects.equals(chunkName, currentName);</span>
+        }
+
+        /**
+         * Registers the name in force as the one of a statement that is added
+         * to the chunk being read.
+         */
+        private void registerName() {
+<span class="fc bfc" id="L2614" title="All 2 branches covered.">            if (!chunkHasContent) {</span>
+<span class="fc" id="L2615">                chunkName = currentName;</span>
+<span class="fc" id="L2616">                chunkHasContent = true;</span>
+<span class="fc bfc" id="L2617" title="All 2 branches covered.">            } else if (!Objects.equals(chunkName, currentName)) {</span>
+<span class="fc" id="L2618">                chunkMixed = true;</span>
+            }
+<span class="fc" id="L2620">        }</span>
+
+        /**
+         * Adds to current chunk the vertices of the pending line or point
+         * statement, until it is completed or the chunk is full. A polyline of
+         * n vertices becomes n - 1 segments, and a statement that does not fit
+         * continues in the next chunk from the vertex where it stopped.
+         *
+         * @param chunkPass pass being read (lines or points).
+         * @return true if the statement is completed, false if the chunk is
+         * full.
+         * @throws GeometryDataException if data is corrupted or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private boolean addPendingElements(final int chunkPass) throws GeometryDataException, IOException {
+<span class="fc bfc" id="L2635" title="All 2 branches covered.">            final var verticesPerPrimitive = chunkPass == PASS_LINES ? MIN_LINE_VERTICES : 1;</span>
+<span class="fc" id="L2636">            final var count = statementLine.argumentCount();</span>
+<span class="fc bfc" id="L2637" title="All 2 branches covered.">            final var last = chunkPass == PASS_LINES ? count - 1 : count;</span>
+<span class="fc bfc" id="L2638" title="All 2 branches covered.">            while (pendingNext &lt; last) {</span>
+<span class="pc bpc" id="L2639" title="1 of 4 branches missed.">                if ((long) verticesInChunk + verticesPerPrimitive &gt; reader.getEffectiveMaxVerticesInChunk()</span>
+                        || (long) indicesInChunk + verticesPerPrimitive &gt; ChunkArrays.MAX_ARRAY_LENGTH) {
+<span class="fc" id="L2641">                    return false;</span>
+                }
+<span class="fc" id="L2643">                registerName();</span>
+<span class="fc bfc" id="L2644" title="All 2 branches covered.">                for (var i = 0; i &lt; verticesPerPrimitive; i++) {</span>
+<span class="fc" id="L2645">                    final var argument = pendingNext + i;</span>
+<span class="fc bfc" id="L2646" title="All 2 branches covered.">                    if (statementLine.argumentStartsWith(argument, INDEX_SEPARATOR)) {</span>
+                        // the vertex index is mandatory
+<span class="fc" id="L2648">                        throw new GeometryDataException();</span>
+                    }
+<span class="fc" id="L2650">                    addFaceElement(statementLine, argument);</span>
+                }
+<span class="fc" id="L2652">                pendingNext++;</span>
+            }
+<span class="fc" id="L2654">            return true;</span>
+        }
+
+        /**
+         * Adds data of last vertex being read to current chunk of data as a
+         * new vertex.
+         *
+         * @throws GeometryDataException if arrays cannot grow any more.
+         */
+        private void addNewVertexDataToChunk() throws GeometryDataException {
+<span class="fc bfc" id="L2664" title="All 2 branches covered.">            if (verticesInChunk &gt;= verticesCapacity) {</span>
+<span class="fc" id="L2665">                increaseVertexArraysSize();</span>
+            }
+<span class="fc" id="L2667">            var pos = TRIPLET_SIZE * verticesInChunk;</span>
+<span class="fc" id="L2668">            var textPos = 2 * verticesInChunk;</span>
+
+<span class="fc" id="L2670">            coordsInChunkArray[pos] = coordX;</span>
+<span class="fc" id="L2671">            normalsInChunkArray[pos] = nX;</span>
+<span class="fc" id="L2672">            textureCoordsInChunkArray[textPos] = textureU;</span>
+
+<span class="fc" id="L2674">            pos++;</span>
+<span class="fc" id="L2675">            textPos++;</span>
+
+<span class="fc" id="L2677">            coordsInChunkArray[pos] = coordY;</span>
+<span class="fc" id="L2678">            normalsInChunkArray[pos] = nY;</span>
+<span class="fc" id="L2679">            textureCoordsInChunkArray[textPos] = textureV;</span>
+
+<span class="fc" id="L2681">            pos++;</span>
+
+<span class="fc" id="L2683">            coordsInChunkArray[pos] = coordZ;</span>
+<span class="fc" id="L2684">            normalsInChunkArray[pos] = nZ;</span>
+
+<span class="fc bfc" id="L2686" title="All 2 branches covered.">            if (colorsInChunkArray != null) {</span>
+<span class="fc" id="L2687">                System.arraycopy(vertexColor, 0, colorsInChunkArray, COLOR_COMPONENTS * verticesInChunk,</span>
+                        COLOR_COMPONENTS);
+            }
+
+            // update bounding box values
+<span class="fc bfc" id="L2692" title="All 2 branches covered.">            if (coordX &lt; minX) {</span>
+<span class="fc" id="L2693">                minX = coordX;</span>
+            }
+<span class="fc bfc" id="L2695" title="All 2 branches covered.">            if (coordY &lt; minY) {</span>
+<span class="fc" id="L2696">                minY = coordY;</span>
+            }
+<span class="fc bfc" id="L2698" title="All 2 branches covered.">            if (coordZ &lt; minZ) {</span>
+<span class="fc" id="L2699">                minZ = coordZ;</span>
+            }
+
+<span class="fc bfc" id="L2702" title="All 2 branches covered.">            if (coordX &gt; maxX) {</span>
+<span class="fc" id="L2703">                maxX = coordX;</span>
+            }
+<span class="fc bfc" id="L2705" title="All 2 branches covered.">            if (coordY &gt; maxY) {</span>
+<span class="fc" id="L2706">                maxY = coordY;</span>
+            }
+<span class="fc bfc" id="L2708" title="All 2 branches covered.">            if (coordZ &gt; maxZ) {</span>
+<span class="fc" id="L2709">                maxZ = coordZ;</span>
+            }
+
+            // if arrays of indices become full, we need to resize them
+<span class="fc bfc" id="L2713" title="All 2 branches covered.">            if (indicesInChunk &gt;= indicesInChunkSize) {</span>
+<span class="fc" id="L2714">                increaseIndicesArraySize();</span>
+            }
+<span class="fc" id="L2716">            indicesInChunkArray[indicesInChunk] = verticesInChunk;</span>
+            // store original indices in a map, so we can search vertices of the
+            // chunk by the original indices of vertex, texture and normal
+<span class="fc bfc" id="L2719" title="All 2 branches covered.">            if (!reader.allowDuplicateVerticesInChunk) {</span>
+<span class="fc" id="L2720">                vertexKeysInChunk.put(vertexIndex, textureIndex, normalIndex, verticesInChunk);</span>
+            }
+
+<span class="fc" id="L2723">            verticesInChunk++;</span>
+<span class="fc" id="L2724">            indicesInChunk++;</span>
+<span class="fc" id="L2725">        }</span>
+
+        /**
+         * Adds index to current chunk of data referring to a previously
+         * existing vertex in the chunk.
+         *
+         * @param existingIndex index of vertex that already exists in the chunk.
+         * @throws GeometryDataException if arrays cannot grow any more.
+         */
+        private void addExistingVertexToChunk(final int existingIndex) throws GeometryDataException {
+            // if arrays of indices become full, we need to resize them
+<span class="fc bfc" id="L2736" title="All 2 branches covered.">            if (indicesInChunk &gt;= indicesInChunkSize) {</span>
+<span class="fc" id="L2737">                increaseIndicesArraySize();</span>
+            }
+<span class="fc" id="L2739">            indicesInChunkArray[indicesInChunk] = existingIndex;</span>
+
+<span class="fc" id="L2741">            indicesInChunk++;</span>
+<span class="fc" id="L2742">        }</span>
+
+        /**
+         * Increases size of the array of indices. This method is called when
+         * needed.
+         *
+         * @throws GeometryDataException if the array would exceed the maximum length
+         *                         of Java arrays.
+         */
+        private void increaseIndicesArraySize() throws GeometryDataException {
+<span class="fc" id="L2752">            indicesInChunkSize = ChunkArrays.grow(indicesInChunkSize, (long) indicesInChunk + 1,</span>
+                    ChunkArrays.MAX_ARRAY_LENGTH);
+<span class="fc" id="L2754">            indicesInChunkArray = Arrays.copyOf(indicesInChunkArray, indicesInChunkSize);</span>
+<span class="fc" id="L2755">        }</span>
+
+        /**
+         * Increases size of the arrays of vertex data (coordinates, textures,
+         * normals and colors) together. This method is called when a vertex
+         * does not fit in the current arrays.
+         *
+         * @throws GeometryDataException if the maximum number of vertices in a chunk
+         *                         would be exceeded.
+         */
+        private void increaseVertexArraysSize() throws GeometryDataException {
+<span class="fc" id="L2766">            verticesCapacity = ChunkArrays.grow(verticesCapacity, (long) verticesInChunk + 1,</span>
+<span class="fc" id="L2767">                    reader.getEffectiveMaxVerticesInChunk());</span>
+<span class="fc" id="L2768">            coordsInChunkArray = Arrays.copyOf(coordsInChunkArray, verticesCapacity * TRIPLET_SIZE);</span>
+<span class="fc" id="L2769">            textureCoordsInChunkArray = Arrays.copyOf(textureCoordsInChunkArray, verticesCapacity * 2);</span>
+<span class="fc" id="L2770">            normalsInChunkArray = Arrays.copyOf(normalsInChunkArray, verticesCapacity * TRIPLET_SIZE);</span>
+<span class="fc bfc" id="L2771" title="All 2 branches covered.">            if (colorsInChunkArray != null) {</span>
+<span class="fc" id="L2772">                colorsInChunkArray = Arrays.copyOf(colorsInChunkArray, verticesCapacity * COLOR_COMPONENTS);</span>
+            }
+<span class="fc" id="L2774">        }</span>
+
+        /**
+         * Trims arrays of data to reduce size of arrays to fit chunk data. This
+         * method is called just before copying data to chunk being returned.
+         */
+        private void trimArrays() {
+<span class="fc bfc" id="L2781" title="All 2 branches covered.">            if (verticesInChunk &gt; 0) {</span>
+<span class="fc" id="L2782">                final var elems = verticesInChunk * 3;</span>
+<span class="fc" id="L2783">                final var textElems = verticesInChunk * 2;</span>
+
+<span class="fc" id="L2785">                final var newCoordsInChunkArray = new float[elems];</span>
+<span class="fc" id="L2786">                final var newTextureCoordsInChunkArray = new float[textElems];</span>
+<span class="fc" id="L2787">                final var newNormalsInChunkArray = new float[elems];</span>
+<span class="fc bfc" id="L2788" title="All 2 branches covered.">                if (colorsInChunkArray != null) {</span>
+<span class="fc" id="L2789">                    final var newColorsInChunkArray = new short[verticesInChunk * COLOR_COMPONENTS];</span>
+<span class="fc" id="L2790">                    System.arraycopy(colorsInChunkArray, 0, newColorsInChunkArray, 0, newColorsInChunkArray.length);</span>
+<span class="fc" id="L2791">                    colorsInChunkArray = newColorsInChunkArray;</span>
+                }
+
+                // copy contents of old arrays
+<span class="fc" id="L2795">                System.arraycopy(coordsInChunkArray, 0, newCoordsInChunkArray, 0, elems);</span>
+<span class="fc" id="L2796">                System.arraycopy(textureCoordsInChunkArray, 0, newTextureCoordsInChunkArray, 0,</span>
+                        textElems);
+<span class="fc" id="L2798">                System.arraycopy(normalsInChunkArray, 0, newNormalsInChunkArray, 0, elems);</span>
+
+                // set new arrays
+<span class="fc" id="L2801">                coordsInChunkArray = newCoordsInChunkArray;</span>
+<span class="fc" id="L2802">                textureCoordsInChunkArray = newTextureCoordsInChunkArray;</span>
+<span class="fc" id="L2803">                normalsInChunkArray = newNormalsInChunkArray;</span>
+<span class="fc" id="L2804">            } else {</span>
+                // allow garbage collection
+<span class="fc" id="L2806">                coordsInChunkArray = null;</span>
+<span class="fc" id="L2807">                textureCoordsInChunkArray = null;</span>
+<span class="fc" id="L2808">                normalsInChunkArray = null;</span>
+<span class="fc" id="L2809">                colorsInChunkArray = null;</span>
+            }
+
+<span class="fc bfc" id="L2812" title="All 2 branches covered.">            if (indicesInChunk &gt; 0) {</span>
+<span class="fc" id="L2813">                final var newIndicesInChunkArray = new int[indicesInChunk];</span>
+<span class="fc" id="L2814">                System.arraycopy(indicesInChunkArray, 0, newIndicesInChunkArray, 0, indicesInChunk);</span>
+
+                // set new array
+<span class="fc" id="L2817">                indicesInChunkArray = newIndicesInChunkArray;</span>
+<span class="fc" id="L2818">            } else {</span>
+                // allow garbage collection
+<span class="fc" id="L2820">                indicesInChunkArray = null;</span>
+            }
+<span class="fc" id="L2822">        }</span>
+
+        /**
+         * Setups reader iterator. This method is called when constructing
+         * this iterator.
+         *
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if data is corrupted or cannot be understood.
+         */
+        private void setUp() throws IOException, GeometryDataException {
+<span class="fc" id="L2832">            numberOfVertices = numberOfTextureCoords = numberOfNormals = numberOfFaces = 0;</span>
+
+<span class="fc" id="L2834">            numberOfLines = numberOfPoints = 0;</span>
+
+            // state when the first material and the first face are found
+<span class="fc" id="L2837">            PassStart materialStart = null;</span>
+<span class="fc" id="L2838">            PassStart faceStart = null;</span>
+<span class="fc" id="L2839">            var scanMaterial = &quot;&quot;;</span>
+<span class="fc" id="L2840">            objectName = null;</span>
+<span class="fc" id="L2841">            currentName = null;</span>
+
+            while (true) {
+<span class="fc" id="L2844">                final var streamPosition = fileAccess.getPosition();</span>
+<span class="fc bfc" id="L2845" title="All 2 branches covered.">                if (!readLine(statementLine)) {</span>
+<span class="fc" id="L2846">                    break;</span>
+                }
+
+<span class="fc" id="L2849">                final var kind = statementLine.kind();</span>
+<span class="fc bfc" id="L2850" title="All 2 branches covered.">                final var hasArguments = statementLine.argumentCount() &gt; 0;</span>
+
+<span class="fc bfc" id="L2852" title="All 2 branches covered.">                if (kind == OBJLine.Kind.COMMENT) {</span>
+                    // line is a comment, so we should add it to the list of
+                    // comments
+<span class="fc" id="L2855">                    reader.comments.add(statementLine.text().strip().substring(COMMENT_PREFIX.length()).trim());</span>
+<span class="fc bfc" id="L2856" title="All 4 branches covered.">                } else if (kind == OBJLine.Kind.TEXTURE &amp;&amp; hasArguments) {</span>
+                    // line contains texture coordinates, so we keep its stream
+                    // position and indicate that chunks will contain texture
+                    // coordinates
+<span class="fc bfc" id="L2860" title="All 2 branches covered.">                    if (!firstTextureCoordStreamPositionAvailable) {</span>
+<span class="fc" id="L2861">                        firstTextureCoordStreamPosition = streamPosition;</span>
+<span class="fc" id="L2862">                        firstTextureCoordStreamPositionAvailable = true;</span>
+<span class="fc" id="L2863">                        textureAvailable = true;</span>
+                    }
+<span class="fc" id="L2865">                    textureCoordsStreamPositions.add(numberOfTextureCoords, streamPosition);</span>
+<span class="fc" id="L2866">                    numberOfTextureCoords++;</span>
+<span class="fc bfc" id="L2867" title="All 4 branches covered.">                } else if (kind == OBJLine.Kind.NORMAL &amp;&amp; hasArguments) {</span>
+                    // line contains normal, so we keep its stream position and
+                    // indicate that chunks will contain normals
+<span class="fc bfc" id="L2870" title="All 2 branches covered.">                    if (!firstNormalStreamPositionAvailable) {</span>
+<span class="fc" id="L2871">                        firstNormalStreamPosition = streamPosition;</span>
+<span class="fc" id="L2872">                        firstNormalStreamPositionAvailable = true;</span>
+<span class="fc" id="L2873">                        normalsAvailable = true;</span>
+                    }
+<span class="fc" id="L2875">                    normalsStreamPositions.add(numberOfNormals, streamPosition);</span>
+<span class="fc" id="L2876">                    numberOfNormals++;</span>
+<span class="fc bfc" id="L2877" title="All 4 branches covered.">                } else if (kind == OBJLine.Kind.VERTEX &amp;&amp; hasArguments) {</span>
+                    // line contains vertex coordinates, so we keep its stream
+                    // position and indicate that chunks will contain vertex
+                    // coordinates
+<span class="fc bfc" id="L2881" title="All 2 branches covered.">                    if (!firstVertexStreamPositionAvailable) {</span>
+<span class="fc" id="L2882">                        firstVertexStreamPosition = streamPosition;</span>
+<span class="fc" id="L2883">                        firstVertexStreamPositionAvailable = true;</span>
+<span class="fc" id="L2884">                        verticesAvailable = true;</span>
+                    }
+<span class="fc" id="L2886">                    verticesStreamPositions.add(numberOfVertices, streamPosition);</span>
+<span class="fc" id="L2887">                    numberOfVertices++;</span>
+<span class="fc bfc" id="L2888" title="All 2 branches covered.">                    if (statementLine.argumentCount() &gt;= COLORED_VERTEX_SIZE) {</span>
+<span class="fc" id="L2889">                        colorsAvailable = true;</span>
+<span class="fc" id="L2890">                        updateColorScale(statementLine);</span>
+                    }
+<span class="fc bfc" id="L2892" title="All 4 branches covered.">                } else if (kind == OBJLine.Kind.FACE &amp;&amp; hasArguments) {</span>
+                    // line contains face definition, so we keep its stream
+                    // position and indicate that chunks will contain indices
+<span class="fc bfc" id="L2895" title="All 2 branches covered.">                    if (!firstFaceStreamPositionAvailable) {</span>
+<span class="fc" id="L2896">                        firstFaceStreamPosition = streamPosition;</span>
+<span class="fc" id="L2897">                        firstFaceStreamPositionAvailable = true;</span>
+<span class="fc" id="L2898">                        indicesAvailable = true;</span>
+<span class="fc" id="L2899">                        faceStart = snapshotStart(streamPosition, scanMaterial);</span>
+                    }
+
+<span class="fc" id="L2902">                    numberOfFaces++;</span>
+
+<span class="fc bfc" id="L2904" title="All 4 branches covered.">                } else if (kind == OBJLine.Kind.MTLLIB &amp;&amp; hasArguments) {</span>
+                    // a material library is found
+<span class="fc" id="L2906">                    final var path = TextLines.argumentsOf(statementLine.text(), MTLLIB);</span>
+<span class="fc bfc" id="L2907" title="All 2 branches covered.">                    if (reader.listener instanceof final OBJReaderListener readerListener) {</span>
+<span class="fc" id="L2908">                        materialReader = readerListener.onMaterialReaderRequested(reader, path);</span>
+                    } else {
+<span class="fc" id="L2910">                        materialReader = new OBJMaterialReader(</span>
+<span class="fc" id="L2911">                                WriterHooks.resolveMaterialLibrary(reader.file, path));</span>
+                    }
+
+                    // now read library of materials
+                    try {
+<span class="fc bfc" id="L2916" title="All 2 branches covered.">                        if (materialReader != null) {</span>
+<span class="fc" id="L2917">                            reader.materials = materialReader.read();</span>
+                            // to release file resources
+<span class="fc" id="L2919">                            materialReader.close();</span>
+                        }
+<span class="fc" id="L2921">                    } catch (final GeometryDataException e) {</span>
+<span class="fc" id="L2922">                        throw e;</span>
+<span class="nc" id="L2923">                    } catch (final Exception e) {</span>
+<span class="nc" id="L2924">                        throw new GeometryDataException(e);</span>
+<span class="fc" id="L2925">                    }</span>
+
+<span class="fc bfc" id="L2927" title="All 4 branches covered.">                } else if (kind == OBJLine.Kind.USEMTL &amp;&amp; hasArguments) {</span>
+<span class="fc bfc" id="L2928" title="All 2 branches covered.">                    if (!firstMaterialStreamPositionAvailable) {</span>
+<span class="fc" id="L2929">                        firstMaterialStreamPositionAvailable = true;</span>
+<span class="fc" id="L2930">                        firstMaterialStreamPosition = streamPosition;</span>
+<span class="fc" id="L2931">                        materialsAvailable = true;</span>
+<span class="fc" id="L2932">                        materialStart = snapshotStart(streamPosition, scanMaterial);</span>
+                    }
+<span class="fc" id="L2934">                    scanMaterial = TextLines.argumentsOf(statementLine.text(), USEMTL);</span>
+<span class="pc bpc" id="L2935" title="1 of 6 branches missed.">                } else if (reader.linesAndPointsEnabled &amp;&amp; kind == OBJLine.Kind.LINE &amp;&amp; hasArguments) {</span>
+<span class="fc bfc" id="L2936" title="All 2 branches covered.">                    if (numberOfLines == 0) {</span>
+<span class="fc" id="L2937">                        passStarts[PASS_LINES] = snapshotStart(streamPosition, scanMaterial);</span>
+                    }
+<span class="fc" id="L2939">                    numberOfLines++;</span>
+<span class="pc bpc" id="L2940" title="1 of 6 branches missed.">                } else if (reader.linesAndPointsEnabled &amp;&amp; kind == OBJLine.Kind.POINT &amp;&amp; hasArguments) {</span>
+<span class="fc bfc" id="L2941" title="All 2 branches covered.">                    if (numberOfPoints == 0) {</span>
+<span class="fc" id="L2942">                        passStarts[PASS_POINTS] = snapshotStart(streamPosition, scanMaterial);</span>
+                    }
+<span class="fc" id="L2944">                    numberOfPoints++;</span>
+                } else {
+<span class="fc" id="L2946">                    updateName(statementLine);</span>
+                }
+
+                // ignore any other line
+<span class="fc" id="L2950">            }</span>
+
+<span class="fc" id="L2952">            vertexCache = new OBJRecordCache(numberOfVertices,</span>
+<span class="fc bfc" id="L2953" title="All 2 branches covered.">                    colorsAvailable ? COLOR_INDEX + COLOR_COMPONENTS : TRIPLET_SIZE);</span>
+<span class="fc" id="L2954">            textureCache = new OBJRecordCache(numberOfTextureCoords, 2);</span>
+<span class="fc" id="L2955">            normalCache = new OBJRecordCache(numberOfNormals, TRIPLET_SIZE);</span>
+
+            // a file needs faces, or lines or points if they are enabled
+<span class="fc bfc" id="L2958" title="All 6 branches covered.">            if (!firstFaceStreamPositionAvailable &amp;&amp; numberOfLines == 0 &amp;&amp; numberOfPoints == 0) {</span>
+<span class="fc" id="L2959">                throw new GeometryDataException();</span>
+            }
+
+            // relative indices are resolved respect to the vertices, textures
+            // and normals declared before the position where reading starts
+<span class="fc bfc" id="L2964" title="All 2 branches covered.">            if (firstFaceStreamPositionAvailable) {</span>
+<span class="fc bfc" id="L2965" title="All 4 branches covered.">                passStarts[PASS_FACES] = materialsAvailable &amp;&amp; firstMaterialStreamPosition &lt; firstFaceStreamPosition</span>
+<span class="fc" id="L2966">                        ? materialStart : faceStart;</span>
+            }
+
+<span class="fc" id="L2969">            totalStatements = numberOfFaces + numberOfLines + numberOfPoints;</span>
+<span class="fc" id="L2970">            statementsDone = 0;</span>
+<span class="fc" id="L2971">            pass = 0;</span>
+<span class="fc bfc" id="L2972" title="All 2 branches covered.">            while (countOf(pass) == 0) {</span>
+<span class="fc" id="L2973">                pass++;</span>
+            }
+<span class="fc" id="L2975">            passRead = 0;</span>
+<span class="fc" id="L2976">            passStarted = false;</span>
+<span class="fc" id="L2977">        }</span>
+
+        /**
+         * Records the state of the file at a position: counts used by relative
+         * indices, and the material and names in force.
+         *
+         * @param position stream position of a statement.
+         * @param material material in force at that position.
+         * @return state at the position.
+         */
+        private PassStart snapshotStart(final long position, final String material) {
+<span class="fc" id="L2988">            return new PassStart(position, numberOfVertices, numberOfTextureCoords, numberOfNormals, material,</span>
+                    objectName, currentName);
+        }
+
+        /**
+         * State of the file where a pass starts reading.
+         *
+         * @param position   stream position where reading starts.
+         * @param vertices   number of vertices declared before the position.
+         * @param textures   number of texture coordinates declared before the
+         *                   position.
+         * @param normals    number of normals declared before the position.
+         * @param material   name of the material in force, empty if none.
+         * @param objectName name of the latest {@code o} statement, or null.
+         * @param name       name in force, or null.
+         */
+<span class="fc" id="L3004">        private record PassStart(long position, long vertices, long textures, long normals, String material,</span>
+                                 String objectName, String name) {
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

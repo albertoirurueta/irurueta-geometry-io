@@ -1,0 +1,1107 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>OBJWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">OBJWriter.java</span></div><h1>OBJWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.io.internal.core.ChunkChecks;
+import com.irurueta.geometry.io.internal.core.GeometryFeatures;
+import com.irurueta.geometry.io.internal.core.GeometryOutput;
+import com.irurueta.geometry.io.internal.core.TextureOutput;
+import com.irurueta.geometry.io.internal.core.WriterHooks;
+import com.irurueta.geometry.io.internal.obj.OBJMaterialWriter;
+import java.io.BufferedOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * Writes the meshes provided by a reader as a Wavefront OBJ file.
+ * &lt;p&gt;
+ * Each chunk is written as: &lt;code&gt;g&lt;/code&gt; (when the name changes; a bare &lt;code&gt;g&lt;/code&gt; for a chunk without name),
+ * &lt;code&gt;v&lt;/code&gt;, &lt;code&gt;vt&lt;/code&gt; and &lt;code&gt;vn&lt;/code&gt; lines, &lt;code&gt;usemtl&lt;/code&gt; (when the material changes) and
+ * the &lt;code&gt;f&lt;/code&gt;, &lt;code&gt;l&lt;/code&gt; or &lt;code&gt;p&lt;/code&gt; lines. Indices are 1-based and offset by the vertices,
+ * texture coordinates and normals written by the previous chunks, so they are global to the file. Transforms of the
+ * chunks are applied to the written coordinates and normals (on a copy, the chunks are not modified).
+ * &lt;p&gt;
+ * Materials are written to a material library (MTL), referenced by a single &lt;code&gt;mtllib&lt;/code&gt; statement that is
+ * written just before the first &lt;code&gt;usemtl&lt;/code&gt;, so a mesh without materials refers to no library. Images of the
+ * textures are copied next to the OBJ file, or given to the listener, unless
+ * {@link #setTextureCopyEnabled(boolean)} is disabled.
+ * &lt;p&gt;
+ * The writer supports two kinds of output:
+ * &lt;ul&gt;
+ *     &lt;li&gt;A file, where the library and the textures are written to the folder of the OBJ file.&lt;/li&gt;
+ *     &lt;li&gt;A stream, where the library and the textures are written to the streams provided by a
+ *     {@link OBJWriterListener}. Without such listener the library is not written (materials are reported as
+ *     lost) and textures are only referenced by name. The writer closes the streams that the listener gives.&lt;/li&gt;
+ * &lt;/ul&gt;
+ * Without a listener, the material library and the images of the source are searched in the folder of the source
+ * file.
+ * &lt;p&gt;
+ * Features that OBJ cannot hold are reported through {@link #getLostFeatures()} and, when
+ * {@link #isStrict()}, make the writing fail with {@link LostDataException}. Vertex colors are an extension of
+ * the format (&lt;code&gt;v x y z r g b&lt;/code&gt;) and are only written when {@link #isVertexColorsEnabled()}; otherwise
+ * they are reported as lost.
+ * &lt;p&gt;
+ * Memory used does not depend on the size of the mesh: chunks are written one by one.
+ */
+public class OBJWriter extends GeometryWriter {
+
+    /**
+     * Default value of {@link #isVertexColorsEnabled()}.
+     */
+    public static final boolean DEFAULT_VERTEX_COLORS_ENABLED = false;
+
+    /**
+     * Default value of {@link #isTextureCopyEnabled()}.
+     */
+    public static final boolean DEFAULT_TEXTURE_COPY_ENABLED = true;
+
+    /**
+     * Name of the material library when writing to a stream, unless set otherwise.
+     */
+    public static final String DEFAULT_STREAM_LIBRARY_NAME = &quot;materials.mtl&quot;;
+
+    /**
+     * Extension of the material libraries.
+     */
+    private static final String LIBRARY_EXTENSION = &quot;.mtl&quot;;
+
+    /**
+     * Prefix of the temporary files of the images of a 3MF package.
+     */
+    private static final String TEXTURE_PREFIX = &quot;obj-texture-&quot;;
+
+    /**
+     * Suffix of the temporary files.
+     */
+    private static final String TEMPORARY_SUFFIX = &quot;.tmp&quot;;
+
+    /**
+     * Features that OBJ never holds.
+     */
+<span class="fc" id="L102">    private static final EnumSet&lt;GeometryFeature&gt; ALWAYS_LOST = EnumSet.of(GeometryFeature.SECOND_TEXTURE_COORDINATES,</span>
+            GeometryFeature.FLOAT_COLORS, GeometryFeature.COLOR_ALPHA, GeometryFeature.EXTRA_ATTRIBUTES);
+
+    /**
+     * Features of the materials that are lost when there is no material library.
+     */
+<span class="fc" id="L108">    private static final EnumSet&lt;GeometryFeature&gt; LOST_WITHOUT_LIBRARY = EnumSet.of(GeometryFeature.MATERIALS,</span>
+            GeometryFeature.MATERIAL_NAMES, GeometryFeature.TEXTURES);
+
+    /**
+     * Size of the buffer used to encode text.
+     */
+    private static final int TEXT_BUFFER_SIZE = 64 * 1024;
+
+    /**
+     * Number of distinct values of a color component.
+     */
+    private static final int COLOR_VALUES = 256;
+
+    /**
+     * Largest value of a color component.
+     */
+    private static final int MAX_COLOR = COLOR_VALUES - 1;
+
+    /**
+     * Number of color components that make an RGB color.
+     */
+    private static final int RGB_COMPONENTS = 3;
+
+    /**
+     * Number of coordinates of a texture coordinate.
+     */
+    private static final int UV = 2;
+
+    /**
+     * Number of coordinates of a vertex or normal.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * Base of the decimal numbers.
+     */
+    private static final int DECIMAL = 10;
+
+    /**
+     * Text of each color value as a float between 0 and 1, which reads back as the same value.
+     */
+<span class="fc" id="L149">    private static final String[] COLOR_TEXTS = buildColorTexts();</span>
+
+    /**
+     * File where the OBJ is written, or null when writing to a stream.
+     */
+    private final File file;
+
+    /**
+     * Indicates whether vertex colors are written.
+     */
+<span class="fc" id="L159">    private boolean vertexColorsEnabled = DEFAULT_VERTEX_COLORS_ENABLED;</span>
+
+    /**
+     * Indicates whether images of textures are copied to the output.
+     */
+<span class="fc" id="L164">    private boolean textureCopyEnabled = DEFAULT_TEXTURE_COPY_ENABLED;</span>
+
+    /**
+     * Name of the material library, or null to use the default one.
+     */
+    private String materialLibraryName;
+
+    /**
+     * Material libraries of the source mesh, found while writing.
+     */
+<span class="fc" id="L174">    private final List&lt;File&gt; sourceLibraries = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Temporary files of the images of a 3MF package.
+     */
+<span class="fc" id="L179">    private final List&lt;File&gt; temporaryTextures = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Writes images of textures, only while writing.
+     */
+    private TextureOutput textureOutput;
+
+    /**
+     * Collects the materials, only while writing.
+     */
+    private OBJMaterialWriter materialWriter;
+
+    /**
+     * Texture being copied, only while writing.
+     */
+    private Texture currentTexture;
+
+    /**
+     * Stream of the image being copied, only while writing to a stream.
+     */
+    private OutputStream textureStream;
+
+    /**
+     * Stream of the material library, only while writing to a stream.
+     */
+    private OutputStream libraryStream;
+
+    /**
+     * Indicates whether the availability of the material library has been decided.
+     */
+    private boolean libraryDecided;
+
+    /**
+     * Indicates whether there is an output for the material library.
+     */
+    private boolean libraryAvailable;
+
+    /**
+     * Constructor.
+     *
+     * @param reader reader of the mesh to be written.
+     * @param file   file where the OBJ is written. The material library and the textures are written to its folder.
+     */
+    public OBJWriter(final GeometryReader reader, final File file) {
+<span class="fc" id="L223">        super(reader, null);</span>
+<span class="fc" id="L224">        this.file = file;</span>
+<span class="fc" id="L225">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param reader   reader of the mesh to be written.
+     * @param file     file where the OBJ is written. The material library and the textures are written to its folder.
+     * @param listener listener notified of the writing process.
+     */
+    public OBJWriter(final GeometryReader reader, final File file, final GeometryWriterListener listener) {
+<span class="fc" id="L235">        super(reader, null, listener);</span>
+<span class="fc" id="L236">        this.file = file;</span>
+<span class="fc" id="L237">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param reader reader of the mesh to be written.
+     * @param stream stream where the OBJ is written. It is flushed but not closed.
+     */
+    public OBJWriter(final GeometryReader reader, final OutputStream stream) {
+<span class="fc" id="L246">        super(reader, stream);</span>
+<span class="fc" id="L247">        this.file = null;</span>
+<span class="fc" id="L248">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param reader   reader of the mesh to be written.
+     * @param stream   stream where the OBJ is written. It is flushed but not closed.
+     * @param listener listener notified of the writing process. To write the material library and the textures it
+     *                 must be an {@link OBJWriterListener}.
+     */
+    public OBJWriter(final GeometryReader reader, final OutputStream stream, final GeometryWriterListener listener) {
+<span class="fc" id="L259">        super(reader, stream, listener);</span>
+<span class="fc" id="L260">        this.file = null;</span>
+<span class="fc" id="L261">    }</span>
+
+    /**
+     * Gets the file where the OBJ is written.
+     *
+     * @return file, or null when writing to a stream.
+     */
+    public File getFile() {
+<span class="fc" id="L269">        return file;</span>
+    }
+
+    /**
+     * Indicates whether this writer is ready to write.
+     *
+     * @return true if there is a reader and an output.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc bfc" id="L279" title="All 6 branches covered.">        return reader != null &amp;&amp; (file != null || stream != null);</span>
+    }
+
+    /**
+     * Indicates whether vertex colors are written as &lt;code&gt;v x y z r g b&lt;/code&gt;, a non-standard extension of OBJ.
+     * When disabled, vertex colors are reported as lost.
+     *
+     * @return true if enabled, false by default.
+     */
+    public boolean isVertexColorsEnabled() {
+<span class="fc" id="L289">        return vertexColorsEnabled;</span>
+    }
+
+    /**
+     * Sets whether vertex colors are written.
+     *
+     * @param vertexColorsEnabled true to write vertex colors.
+     * @throws LockedException if this writer is locked.
+     */
+    public void setVertexColorsEnabled(final boolean vertexColorsEnabled) throws LockedException {
+<span class="fc bfc" id="L299" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L300">            throw new LockedException();</span>
+        }
+<span class="fc" id="L302">        this.vertexColorsEnabled = vertexColorsEnabled;</span>
+<span class="fc" id="L303">    }</span>
+
+    /**
+     * Indicates whether images of textures are copied to the output. When disabled, materials only reference the
+     * original names of the images.
+     *
+     * @return true if images are copied, true by default.
+     */
+    public boolean isTextureCopyEnabled() {
+<span class="fc" id="L312">        return textureCopyEnabled;</span>
+    }
+
+    /**
+     * Sets whether images of textures are copied to the output.
+     *
+     * @param textureCopyEnabled true to copy the images.
+     * @throws LockedException if this writer is locked.
+     */
+    public void setTextureCopyEnabled(final boolean textureCopyEnabled) throws LockedException {
+<span class="fc bfc" id="L322" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L323">            throw new LockedException();</span>
+        }
+<span class="fc" id="L325">        this.textureCopyEnabled = textureCopyEnabled;</span>
+<span class="fc" id="L326">    }</span>
+
+    /**
+     * Gets the name of the material library, as written by the &lt;code&gt;mtllib&lt;/code&gt; statement.
+     *
+     * @return name set, or the default one: the name of the OBJ file with the extension &lt;code&gt;.mtl&lt;/code&gt; when
+     * writing to a file, and {@link #DEFAULT_STREAM_LIBRARY_NAME} when writing to a stream.
+     */
+    public String getMaterialLibraryName() {
+<span class="fc bfc" id="L335" title="All 2 branches covered.">        return materialLibraryName != null ? materialLibraryName : defaultLibraryName();</span>
+    }
+
+    /**
+     * Sets the name of the material library.
+     *
+     * @param materialLibraryName name of the library, or null to use the default one. It cannot be blank, nor
+     *                            contain path separators or control characters.
+     * @throws LockedException          if this writer is locked.
+     * @throws IllegalArgumentException if the name is not valid.
+     */
+    public void setMaterialLibraryName(final String materialLibraryName) throws LockedException {
+<span class="fc bfc" id="L347" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L348">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L350" title="All 4 branches covered.">        if (materialLibraryName != null &amp;&amp; !isValidLibraryName(materialLibraryName)) {</span>
+<span class="fc" id="L351">            throw new IllegalArgumentException(&quot;Invalid material library name&quot;);</span>
+        }
+<span class="fc" id="L353">        this.materialLibraryName = materialLibraryName;</span>
+<span class="fc" id="L354">    }</span>
+
+    /**
+     * Writes the OBJ and, if there are materials, the material library and the textures.
+     * Chunks are written one by one, so memory does not depend on the size of the mesh.
+     *
+     * @throws GeometryDataException  if the mesh cannot be read or is not valid, or a feature is lost and this writer
+     *                                is strict ({@link LostDataException}).
+     * @throws IOException            if an I/O error occurs, the output is the file read by the reader, or the material
+     *                                library would overwrite the output, the file read by the reader or a material
+     *                                library of the source.
+     * @throws NotReadyException if this writer is not ready.
+     * @throws LockedException        if this writer or the reader is locked.
+     */
+    @Override
+    public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
+<span class="fc" id="L370">        checkCanWrite();</span>
+<span class="fc bfc" id="L371" title="All 4 branches covered.">        if (file != null &amp;&amp; isReaderFile(file)) {</span>
+<span class="fc" id="L372">            throw new IOException(&quot;The output file is the file read by the reader&quot;);</span>
+        }
+
+        try {
+<span class="fc" id="L376">            runWriting(this::writeObj);</span>
+        } finally {
+<span class="fc" id="L378">            closeQuietly(textureStream);</span>
+<span class="fc" id="L379">            closeQuietly(libraryStream);</span>
+<span class="fc" id="L380">            textureOutput = null;</span>
+<span class="fc" id="L381">            materialWriter = null;</span>
+<span class="fc" id="L382">            currentTexture = null;</span>
+<span class="fc" id="L383">            textureStream = null;</span>
+<span class="fc" id="L384">            libraryStream = null;</span>
+<span class="fc" id="L385">            sourceLibraries.clear();</span>
+<span class="fc" id="L386">            WriterHooks.deleteTemporaryTextures(temporaryTextures);</span>
+        }
+<span class="fc" id="L388">    }</span>
+
+    /**
+     * Copies the image of a texture to the output, unless copies are disabled.
+     *
+     * @param texture     texture to be copied.
+     * @param textureFile image of the texture.
+     * @throws IOException if the image cannot be copied.
+     */
+    @Override
+    protected void processTextureFile(final Texture texture, final File textureFile) throws IOException {
+<span class="pc bpc" id="L399" title="1 of 4 branches missed.">        final var hasOutput = file != null || listener instanceof OBJWriterListener;</span>
+<span class="pc bpc" id="L400" title="4 of 8 branches missed.">        if (!textureCopyEnabled || !hasOutput || textureOutput == null || !textureFile.exists()) {</span>
+<span class="nc" id="L401">            return;</span>
+        }
+<span class="fc" id="L403">        currentTexture = texture;</span>
+        try {
+<span class="fc" id="L405">            textureOutput.register(texture, textureFile);</span>
+        } finally {
+<span class="fc" id="L407">            final var opened = textureStream;</span>
+<span class="fc" id="L408">            textureStream = null;</span>
+<span class="fc bfc" id="L409" title="All 2 branches covered.">            if (opened != null) {</span>
+<span class="fc" id="L410">                opened.close();</span>
+            }
+        }
+<span class="fc" id="L413">    }</span>
+
+    /**
+     * Gets the reader of the material library of the source, which is searched in its folder.
+     *
+     * @param sourceReader reader of the source OBJ.
+     * @param path         path of the library, as written in the source.
+     * @return reader of the library, or null if it cannot be read.
+     */
+    @Override
+    OBJMaterialReader defaultMaterialReader(final OBJReader sourceReader, final String path) {
+<span class="fc" id="L424">        final var library = WriterHooks.resolveMaterialLibrary(sourceReader.file, path);</span>
+<span class="fc" id="L425">        sourceLibraries.add(library);</span>
+        try {
+<span class="fc" id="L427">            return new OBJMaterialReader(library, (MaterialReaderListener) getInternalListeners());</span>
+<span class="fc" id="L428">        } catch (final IOException ex) {</span>
+<span class="fc" id="L429">            return null;</span>
+        }
+    }
+
+    /**
+     * Gets the image of a texture, searched in the folder of the source.
+     *
+     * @param texture texture to be found.
+     * @return image, or null if not found or copies are disabled.
+     */
+    @Override
+    File defaultTextureFile(final Texture texture) {
+<span class="fc bfc" id="L441" title="All 2 branches covered.">        return textureCopyEnabled ? findSourceImage(texture) : null;</span>
+    }
+
+    /**
+     * Gets a temporary file for an image of a 3MF package when there is no listener, so that it is copied next to the
+     * mesh. It is deleted once the mesh has been written. The images embedded in other formats are not kept.
+     *
+     * @return temporary file, or null if images are not copied.
+     */
+    @Override
+    File defaultReceivedTextureFile() {
+<span class="fc bfc" id="L452" title="All 6 branches covered.">        return reader instanceof ThreeMFReader &amp;&amp; file != null &amp;&amp; textureCopyEnabled</span>
+<span class="fc" id="L453">                ? WriterHooks.temporaryTexture(TEXTURE_PREFIX, TEMPORARY_SUFFIX, null, temporaryTextures) : null;</span>
+    }
+
+    /**
+     * Indicates that textures without image are kept as references by name.
+     *
+     * @return always true.
+     */
+    @Override
+    boolean keepsTextureNames() {
+<span class="fc" id="L463">        return true;</span>
+    }
+
+    /**
+     * Keeps the material libraries of the source, which must not be overwritten.
+     *
+     * @param materialFile material library of the source.
+     */
+    @Override
+    void onSourceMaterialFile(final File materialFile) {
+<span class="fc" id="L473">        sourceLibraries.add(materialFile);</span>
+<span class="fc" id="L474">    }</span>
+
+    /**
+     * Writes everything. This is the operation run by {@link #write()}.
+     *
+     * @throws GeometryIOException   if the mesh cannot be read or is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws NotReadyException     if the reader is not ready.
+     * @throws NotAvailableException if some data is not available.
+     */
+    private void writeObj() throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
+<span class="fc" id="L485">        sourceLibraries.clear();</span>
+<span class="fc" id="L486">        libraryDecided = false;</span>
+<span class="fc" id="L487">        libraryAvailable = false;</span>
+<span class="fc" id="L488">        checkLibraryIsNotMesh();</span>
+
+<span class="fc bfc" id="L490" title="All 2 branches covered.">        if (file != null) {</span>
+<span class="fc" id="L491">            textureOutput = new TextureOutput(file.getAbsoluteFile().getParentFile());</span>
+        } else {
+<span class="fc" id="L493">            textureOutput = new TextureOutput(this::openTexture);</span>
+        }
+<span class="fc" id="L495">        materialWriter = new OBJMaterialWriter(textureOutput::nameOf);</span>
+
+        // textures are provided while reading
+<span class="fc" id="L498">        final var iter = readChunks();</span>
+<span class="fc" id="L499">        writeDeclaredTextures();</span>
+<span class="fc" id="L500">        checkLibraryTarget();</span>
+
+<span class="fc bfc" id="L502" title="All 2 branches covered.">        final var output = file != null ? new GeometryOutput(file) : new GeometryOutput(stream);</span>
+<span class="fc" id="L503">        try (var out = output.open()) {</span>
+<span class="fc" id="L504">            final var text = new TextBuffer(out);</span>
+<span class="fc" id="L505">            writeChunks(iter, text);</span>
+<span class="fc" id="L506">            text.flush();</span>
+        }
+
+<span class="fc" id="L509">        writeLibrary();</span>
+<span class="fc" id="L510">        textureOutput.deleteUnused(materialWriter.usedTextureNames());</span>
+<span class="fc" id="L511">    }</span>
+
+    /**
+     * Writes all the chunks of the reader.
+     *
+     * @param iter iterator of the chunks.
+     * @param text where text is written.
+     * @throws GeometryIOException   if the mesh cannot be read or is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws NotAvailableException if some data is not available.
+     */
+    private void writeChunks(final DataChunkIterator iter, final TextBuffer text)
+            throws GeometryIOException, IOException, NotAvailableException {
+<span class="fc" id="L524">        final var state = new ChunkState();</span>
+<span class="fc bfc" id="L525" title="All 2 branches covered.">        while (iter.hasNext()) {</span>
+<span class="fc" id="L526">            final var chunk = iter.next();</span>
+<span class="fc bfc" id="L527" title="All 2 branches covered.">            if (listener != null) {</span>
+<span class="fc" id="L528">                listener.onChunkAvailable(this, chunk);</span>
+            }
+
+            // so that no more textures are written
+<span class="fc" id="L532">            ignoreTextureValidation = true;</span>
+
+<span class="fc" id="L534">            throwPendingLoss();</span>
+<span class="fc" id="L535">            final var vertexCount = ChunkChecks.check(chunk);</span>
+<span class="fc" id="L536">            reportLostFeatures(chunk);</span>
+<span class="fc bfc" id="L537" title="All 2 branches covered.">            if (vertexCount &gt; 0) {</span>
+<span class="fc" id="L538">                writeChunk(text, chunk.withTransformApplied(), vertexCount, state);</span>
+            }
+<span class="fc" id="L540">        }</span>
+<span class="fc" id="L541">    }</span>
+
+    /**
+     * Reports the features of a chunk that OBJ cannot hold.
+     *
+     * @param chunk chunk to be inspected.
+     * @throws LostDataException if a feature is lost and this writer is strict.
+     */
+    private void reportLostFeatures(final DataChunk chunk) throws LostDataException {
+<span class="fc" id="L550">        final var present = GeometryFeatures.of(chunk);</span>
+<span class="fc bfc" id="L551" title="All 2 branches covered.">        for (final var feature : ALWAYS_LOST) {</span>
+<span class="fc bfc" id="L552" title="All 2 branches covered.">            if (present.contains(feature)) {</span>
+<span class="fc" id="L553">                reportLost(feature);</span>
+            }
+<span class="fc" id="L555">        }</span>
+<span class="fc bfc" id="L556" title="All 4 branches covered.">        if (!vertexColorsEnabled &amp;&amp; present.contains(GeometryFeature.VERTEX_COLORS)) {</span>
+<span class="fc" id="L557">            reportLost(GeometryFeature.VERTEX_COLORS);</span>
+        }
+
+<span class="fc" id="L560">        final var type = chunk.getPrimitiveType();</span>
+<span class="fc bfc" id="L561" title="All 4 branches covered.">        if (type != PrimitiveType.TRIANGLES &amp;&amp; present.contains(GeometryFeature.NORMALS)) {</span>
+<span class="fc" id="L562">            reportLost(GeometryFeature.NORMALS);</span>
+        }
+<span class="fc bfc" id="L564" title="All 4 branches covered.">        if (type == PrimitiveType.POINTS &amp;&amp; present.contains(GeometryFeature.TEXTURE_COORDINATES)) {</span>
+<span class="fc" id="L565">            reportLost(GeometryFeature.TEXTURE_COORDINATES);</span>
+        }
+
+<span class="fc" id="L568">        final var material = chunk.getMaterial();</span>
+<span class="fc bfc" id="L569" title="All 2 branches covered.">        if (material != null) {</span>
+<span class="fc bfc" id="L570" title="All 2 branches covered.">            if (prepareLibrary()) {</span>
+<span class="fc bfc" id="L571" title="All 2 branches covered.">                for (final var feature : materialWriter.lostFeatures(material)) {</span>
+<span class="fc" id="L572">                    reportLost(feature);</span>
+<span class="fc" id="L573">                }</span>
+            } else {
+<span class="fc bfc" id="L575" title="All 2 branches covered.">                for (final var feature : LOST_WITHOUT_LIBRARY) {</span>
+<span class="fc bfc" id="L576" title="All 2 branches covered.">                    if (present.contains(feature)) {</span>
+<span class="fc" id="L577">                        reportLost(feature);</span>
+                    }
+<span class="fc" id="L579">                }</span>
+            }
+        }
+<span class="fc" id="L582">    }</span>
+
+    /**
+     * Writes a chunk.
+     *
+     * @param text        where text is written.
+     * @param chunk       chunk to be written, with its transform already applied.
+     * @param vertexCount number of vertices of the chunk.
+     * @param state       state shared by the chunks.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeChunk(final TextBuffer text, final DataChunk chunk, final int vertexCount,
+                            final ChunkState state) throws IOException {
+<span class="fc" id="L595">        final var type = chunk.getPrimitiveType();</span>
+<span class="fc" id="L596">        final var coords = chunk.getVerticesCoordinatesData();</span>
+<span class="fc bfc" id="L597" title="All 2 branches covered.">        final var uvs = type != PrimitiveType.POINTS ? chunk.getTextureCoordinatesData() : null;</span>
+<span class="fc bfc" id="L598" title="All 2 branches covered.">        final var normals = type == PrimitiveType.TRIANGLES ? chunk.getNormalsData() : null;</span>
+
+<span class="fc" id="L600">        writeGroup(text, chunk, state);</span>
+<span class="fc" id="L601">        writeVertices(text, chunk, coords, vertexCount);</span>
+<span class="fc bfc" id="L602" title="All 2 branches covered.">        if (uvs != null) {</span>
+<span class="fc bfc" id="L603" title="All 2 branches covered.">            for (var i = 0; i &lt; vertexCount; i++) {</span>
+<span class="fc" id="L604">                text.write(&quot;vt &quot;);</span>
+<span class="fc" id="L605">                text.write(uvs[i * UV]);</span>
+<span class="fc" id="L606">                text.write(' ');</span>
+<span class="fc" id="L607">                text.write(uvs[i * UV + 1]);</span>
+<span class="fc" id="L608">                text.write('\n');</span>
+            }
+        }
+<span class="fc bfc" id="L611" title="All 2 branches covered.">        if (normals != null) {</span>
+<span class="fc bfc" id="L612" title="All 2 branches covered.">            for (var i = 0; i &lt; vertexCount; i++) {</span>
+<span class="fc" id="L613">                text.write(&quot;vn &quot;);</span>
+<span class="fc" id="L614">                text.write(normals[i * XYZ]);</span>
+<span class="fc" id="L615">                text.write(' ');</span>
+<span class="fc" id="L616">                text.write(normals[i * XYZ + 1]);</span>
+<span class="fc" id="L617">                text.write(' ');</span>
+<span class="fc" id="L618">                text.write(normals[i * XYZ + 2]);</span>
+<span class="fc" id="L619">                text.write('\n');</span>
+            }
+        }
+
+<span class="fc" id="L623">        writeMaterial(text, chunk, state);</span>
+<span class="fc bfc" id="L624" title="All 4 branches covered.">        writePrimitives(text, chunk, vertexCount, uvs != null, normals != null, state);</span>
+
+<span class="fc" id="L626">        state.vertexOffset += vertexCount;</span>
+<span class="fc bfc" id="L627" title="All 2 branches covered.">        if (uvs != null) {</span>
+<span class="fc" id="L628">            state.textureOffset += vertexCount;</span>
+        }
+<span class="fc bfc" id="L630" title="All 2 branches covered.">        if (normals != null) {</span>
+<span class="fc" id="L631">            state.normalOffset += vertexCount;</span>
+        }
+<span class="fc" id="L633">    }</span>
+
+    /**
+     * Writes the group statement when the name of the chunk changes.
+     *
+     * @param text  where text is written.
+     * @param chunk chunk being written.
+     * @param state state shared by the chunks.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static void writeGroup(final TextBuffer text, final DataChunk chunk, final ChunkState state)
+            throws IOException {
+<span class="fc bfc" id="L645" title="All 2 branches covered.">        final var name = chunk.isNameAvailable() ? chunk.getName() : null;</span>
+<span class="fc bfc" id="L646" title="All 2 branches covered.">        if (Objects.equals(name, state.groupName)) {</span>
+<span class="fc" id="L647">            return;</span>
+        }
+<span class="fc bfc" id="L649" title="All 2 branches covered.">        if (name != null) {</span>
+<span class="fc" id="L650">            text.write(&quot;g &quot;);</span>
+<span class="fc" id="L651">            text.writeUtf8(cleanName(name));</span>
+        } else {
+            // a bare g is the only way to say that this chunk has no name
+<span class="fc" id="L654">            text.write('g');</span>
+        }
+<span class="fc" id="L656">        text.write('\n');</span>
+<span class="fc" id="L657">        state.groupName = name;</span>
+<span class="fc" id="L658">    }</span>
+
+    /**
+     * Writes the vertices of a chunk.
+     *
+     * @param text        where text is written.
+     * @param chunk       chunk being written.
+     * @param coords      coordinates of the vertices.
+     * @param vertexCount number of vertices.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeVertices(final TextBuffer text, final DataChunk chunk, final float[] coords,
+                               final int vertexCount) throws IOException {
+<span class="fc bfc" id="L671" title="All 2 branches covered.">        final var colors = vertexColorsEnabled ? chunk.getColorData() : null;</span>
+<span class="fc" id="L672">        final var components = chunk.getColorComponents();</span>
+<span class="fc bfc" id="L673" title="All 2 branches covered.">        for (var i = 0; i &lt; vertexCount; i++) {</span>
+<span class="fc" id="L674">            text.write(&quot;v &quot;);</span>
+<span class="fc" id="L675">            text.write(coords[i * XYZ]);</span>
+<span class="fc" id="L676">            text.write(' ');</span>
+<span class="fc" id="L677">            text.write(coords[i * XYZ + 1]);</span>
+<span class="fc" id="L678">            text.write(' ');</span>
+<span class="fc" id="L679">            text.write(coords[i * XYZ + 2]);</span>
+<span class="fc bfc" id="L680" title="All 2 branches covered.">            if (colors != null) {</span>
+<span class="fc" id="L681">                final var base = i * components;</span>
+<span class="fc bfc" id="L682" title="All 2 branches covered.">                for (var c = 0; c &lt; RGB_COMPONENTS; c++) {</span>
+<span class="fc" id="L683">                    text.write(' ');</span>
+<span class="pc bpc" id="L684" title="1 of 2 branches missed.">                    text.write(colorText(colors[base + (components &gt;= RGB_COMPONENTS ? c : 0)]));</span>
+                }
+            }
+<span class="fc" id="L687">            text.write('\n');</span>
+        }
+<span class="fc" id="L689">    }</span>
+
+    /**
+     * Writes the material statements when the material changes.
+     *
+     * @param text  where text is written.
+     * @param chunk chunk being written.
+     * @param state state shared by the chunks.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeMaterial(final TextBuffer text, final DataChunk chunk, final ChunkState state)
+            throws IOException {
+<span class="fc" id="L701">        final var material = chunk.getMaterial();</span>
+        final String name;
+<span class="fc bfc" id="L703" title="All 2 branches covered.">        if (material != null) {</span>
+<span class="fc bfc" id="L704" title="All 2 branches covered.">            if (!prepareLibrary()) {</span>
+<span class="fc" id="L705">                return;</span>
+            }
+<span class="fc bfc" id="L707" title="All 2 branches covered.">            name = material == state.material ? state.materialName : materialWriter.register(material);</span>
+<span class="fc" id="L708">            state.material = material;</span>
+<span class="fc bfc" id="L709" title="All 2 branches covered.">        } else if (state.materialName != null) {</span>
+<span class="fc" id="L710">            name = materialWriter.emptyMaterial();</span>
+<span class="fc" id="L711">            state.material = null;</span>
+        } else {
+<span class="fc" id="L713">            return;</span>
+        }
+
+<span class="fc bfc" id="L716" title="All 2 branches covered.">        if (name.equals(state.materialName)) {</span>
+<span class="fc" id="L717">            return;</span>
+        }
+<span class="fc bfc" id="L719" title="All 2 branches covered.">        if (state.materialName == null) {</span>
+<span class="fc" id="L720">            text.write(&quot;mtllib &quot;);</span>
+<span class="fc" id="L721">            text.writeUtf8(getMaterialLibraryName());</span>
+<span class="fc" id="L722">            text.write('\n');</span>
+        }
+<span class="fc" id="L724">        text.write(&quot;usemtl &quot;);</span>
+<span class="fc" id="L725">        text.writeUtf8(name);</span>
+<span class="fc" id="L726">        text.write('\n');</span>
+<span class="fc" id="L727">        state.materialName = name;</span>
+<span class="fc" id="L728">    }</span>
+
+    /**
+     * Writes the faces, lines or points of a chunk.
+     *
+     * @param text        where text is written.
+     * @param chunk       chunk being written.
+     * @param vertexCount number of vertices.
+     * @param hasUvs      true if texture coordinates have been written for the chunk.
+     * @param hasNormals  true if normals have been written for the chunk.
+     * @param state       state shared by the chunks.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static void writePrimitives(final TextBuffer text, final DataChunk chunk, final int vertexCount,
+                                        final boolean hasUvs, final boolean hasNormals, final ChunkState state)
+            throws IOException {
+<span class="fc" id="L744">        final var type = chunk.getPrimitiveType();</span>
+<span class="fc" id="L745">        final var indices = chunk.getIndicesData();</span>
+<span class="fc bfc" id="L746" title="All 2 branches covered.">        final var count = indices != null ? indices.length : vertexCount;</span>
+<span class="fc" id="L747">        final var perPrimitive = type.verticesPerPrimitive();</span>
+<span class="fc bfc" id="L748" title="All 3 branches covered.">        final var keyword = switch (type) {</span>
+<span class="fc" id="L749">            case TRIANGLES -&gt; 'f';</span>
+<span class="fc" id="L750">            case LINES -&gt; 'l';</span>
+<span class="fc" id="L751">            case POINTS -&gt; 'p';</span>
+        };
+
+<span class="fc bfc" id="L754" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i += perPrimitive) {</span>
+<span class="fc" id="L755">            text.write(keyword);</span>
+<span class="fc bfc" id="L756" title="All 2 branches covered.">            for (var k = 0; k &lt; perPrimitive; k++) {</span>
+<span class="fc bfc" id="L757" title="All 2 branches covered.">                final var index = indices != null ? indices[i + k] : i + k;</span>
+<span class="fc" id="L758">                text.write(' ');</span>
+<span class="fc" id="L759">                text.write(state.vertexOffset + index + 1);</span>
+<span class="fc bfc" id="L760" title="All 2 branches covered.">                if (hasUvs) {</span>
+<span class="fc" id="L761">                    text.write('/');</span>
+<span class="fc" id="L762">                    text.write(state.textureOffset + index + 1);</span>
+                }
+<span class="fc bfc" id="L764" title="All 2 branches covered.">                if (hasNormals) {</span>
+<span class="fc bfc" id="L765" title="All 2 branches covered.">                    text.write(hasUvs ? &quot;/&quot; : &quot;//&quot;);</span>
+<span class="fc" id="L766">                    text.write(state.normalOffset + index + 1);</span>
+                }
+            }
+<span class="fc" id="L769">            text.write('\n');</span>
+        }
+<span class="fc" id="L771">    }</span>
+
+    /**
+     * Decides, once, whether there is an output for the material library. In stream mode the stream is requested
+     * from the listener the first time that this method is called, that is, when the first material is found.
+     *
+     * @return true if materials can be written.
+     */
+    private boolean prepareLibrary() {
+<span class="fc bfc" id="L780" title="All 2 branches covered.">        if (!libraryDecided) {</span>
+<span class="fc" id="L781">            libraryDecided = true;</span>
+<span class="fc bfc" id="L782" title="All 2 branches covered.">            if (file != null) {</span>
+<span class="fc" id="L783">                libraryAvailable = true;</span>
+<span class="fc bfc" id="L784" title="All 2 branches covered.">            } else if (listener instanceof final OBJWriterListener objListener) {</span>
+<span class="fc" id="L785">                libraryStream = objListener.onMaterialLibraryRequested(this, getMaterialLibraryName());</span>
+<span class="fc bfc" id="L786" title="All 2 branches covered.">                libraryAvailable = libraryStream != null;</span>
+            }
+        }
+<span class="fc" id="L789">        return libraryAvailable;</span>
+    }
+
+    /**
+     * Writes the material library, if there are materials.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeLibrary() throws IOException {
+<span class="pc bpc" id="L798" title="1 of 4 branches missed.">        if (!libraryAvailable || !materialWriter.hasMaterials()) {</span>
+<span class="fc" id="L799">            return;</span>
+        }
+<span class="fc bfc" id="L801" title="All 2 branches covered.">        if (file != null) {</span>
+<span class="fc" id="L802">            try (var out = new BufferedOutputStream(new FileOutputStream(libraryFile()),</span>
+                    GeometryOutput.BUFFER_SIZE)) {
+<span class="fc" id="L804">                materialWriter.write(out);</span>
+            }
+        } else {
+<span class="fc" id="L807">            final var out = libraryStream;</span>
+<span class="fc" id="L808">            libraryStream = null;</span>
+<span class="fc" id="L809">            try (out) {</span>
+<span class="fc" id="L810">                materialWriter.write(out);</span>
+            }
+        }
+<span class="fc" id="L813">    }</span>
+
+    /**
+     * Checks that the material library overwrites neither the OBJ being written nor the file read by the reader. Case
+     * is ignored when comparing names, because some file systems ignore it.
+     *
+     * @throws IOException if it would.
+     */
+    private void checkLibraryIsNotMesh() throws IOException {
+<span class="fc bfc" id="L822" title="All 2 branches covered.">        if (file == null) {</span>
+<span class="fc" id="L823">            return;</span>
+        }
+<span class="fc bfc" id="L825" title="All 2 branches covered.">        if (file.getName().equalsIgnoreCase(getMaterialLibraryName())) {</span>
+<span class="fc" id="L826">            throw new IOException(&quot;The material library would overwrite the output file&quot;);</span>
+        }
+<span class="fc bfc" id="L828" title="All 2 branches covered.">        if (isReaderFile(libraryFile())) {</span>
+<span class="fc" id="L829">            throw new IOException(&quot;The material library would overwrite the file read by the reader&quot;);</span>
+        }
+<span class="fc" id="L831">    }</span>
+
+    /**
+     * Checks that the material library does not overwrite a material library of the source.
+     *
+     * @throws IOException if it would.
+     */
+    private void checkLibraryTarget() throws IOException {
+<span class="fc bfc" id="L839" title="All 2 branches covered.">        if (file == null) {</span>
+<span class="fc" id="L840">            return;</span>
+        }
+<span class="fc" id="L842">        final var target = libraryFile();</span>
+<span class="fc bfc" id="L843" title="All 2 branches covered.">        for (final var source : sourceLibraries) {</span>
+<span class="fc bfc" id="L844" title="All 2 branches covered.">            if (isSameFile(source, target)) {</span>
+<span class="fc" id="L845">                throw new IOException(&quot;The material library would overwrite a material library of the source&quot;);</span>
+            }
+<span class="fc" id="L847">        }</span>
+<span class="fc" id="L848">    }</span>
+
+    /**
+     * Gets the file of the material library, when writing to a file.
+     *
+     * @return file of the library, next to the OBJ.
+     */
+    private File libraryFile() {
+<span class="fc" id="L856">        return new File(file.getAbsoluteFile().getParentFile(), getMaterialLibraryName());</span>
+    }
+
+    /**
+     * Opens the stream of an image, when writing to a stream.
+     *
+     * @param name name of the image.
+     * @return stream where the image is written, or null if the image is not written.
+     */
+    private OutputStream openTexture(final String name) {
+<span class="pc bpc" id="L866" title="1 of 2 branches missed.">        if (listener instanceof final OBJWriterListener objListener) {</span>
+<span class="fc" id="L867">            textureStream = objListener.onTextureRequested(this, currentTexture, name);</span>
+<span class="fc" id="L868">            return textureStream;</span>
+        }
+<span class="nc" id="L870">        return null;</span>
+    }
+
+    /**
+     * Gets the default name of the material library.
+     *
+     * @return default name.
+     */
+    private String defaultLibraryName() {
+<span class="fc bfc" id="L879" title="All 2 branches covered.">        if (file == null) {</span>
+<span class="fc" id="L880">            return DEFAULT_STREAM_LIBRARY_NAME;</span>
+        }
+<span class="fc" id="L882">        final var name = file.getName();</span>
+<span class="fc" id="L883">        final var dot = name.lastIndexOf('.');</span>
+<span class="fc bfc" id="L884" title="All 2 branches covered.">        final var base = cleanName(dot &gt; 0 ? name.substring(0, dot) : name);</span>
+<span class="fc bfc" id="L885" title="All 2 branches covered.">        return (base.isBlank() ? &quot;materials&quot; : base) + LIBRARY_EXTENSION;</span>
+    }
+
+    /**
+     * Checks a name of the material library.
+     *
+     * @param name name to be checked.
+     * @return true if valid.
+     */
+    private static boolean isValidLibraryName(final String name) {
+<span class="fc bfc" id="L895" title="All 6 branches covered.">        return !name.isBlank() &amp;&amp; name.indexOf('/') &lt; 0 &amp;&amp; name.indexOf('\\') &lt; 0</span>
+<span class="fc bfc" id="L896" title="All 2 branches covered.">                &amp;&amp; name.chars().noneMatch(Character::isISOControl);</span>
+    }
+
+    /**
+     * Replaces the control characters of a name, which would break the line, with underscores.
+     *
+     * @param name name to be cleaned.
+     * @return clean name.
+     */
+    private static String cleanName(final String name) {
+<span class="fc" id="L906">        final var builder = new StringBuilder(name.length());</span>
+<span class="fc bfc" id="L907" title="All 2 branches covered.">        for (var i = 0; i &lt; name.length(); i++) {</span>
+<span class="fc" id="L908">            final var c = name.charAt(i);</span>
+<span class="fc bfc" id="L909" title="All 2 branches covered.">            builder.append(Character.isISOControl(c) ? '_' : c);</span>
+        }
+<span class="fc" id="L911">        return builder.toString();</span>
+    }
+
+    /**
+     * Compares two files.
+     *
+     * @param a first file.
+     * @param b second file.
+     * @return true if they are the same file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static boolean isSameFile(final File a, final File b) throws IOException {
+<span class="fc bfc" id="L923" title="All 4 branches covered.">        if (a.exists() &amp;&amp; b.exists()) {</span>
+<span class="fc" id="L924">            return Files.isSameFile(a.toPath(), b.toPath());</span>
+        }
+<span class="fc" id="L926">        return a.toPath().toAbsolutePath().normalize().equals(b.toPath().toAbsolutePath().normalize());</span>
+    }
+
+    /**
+     * Gets the text of a color component.
+     *
+     * @param component component between 0 and 255 (it is clamped).
+     * @return text of the component as a float between 0 and 1.
+     */
+    private static String colorText(final short component) {
+<span class="fc" id="L936">        return COLOR_TEXTS[Math.max(0, Math.min(MAX_COLOR, component))];</span>
+    }
+
+    /**
+     * Builds the texts of the color components.
+     *
+     * @return texts, one for each value from 0 to 255.
+     */
+    private static String[] buildColorTexts() {
+<span class="fc" id="L945">        final var texts = new String[COLOR_VALUES];</span>
+<span class="fc bfc" id="L946" title="All 2 branches covered.">        for (var i = 0; i &lt; COLOR_VALUES; i++) {</span>
+<span class="fc" id="L947">            texts[i] = Float.toString(i / (float) MAX_COLOR);</span>
+        }
+<span class="fc" id="L949">        return texts;</span>
+    }
+
+    /**
+     * Closes a stream ignoring failures. Used to release streams after a failure.
+     *
+     * @param closeable stream to be closed, which can be null.
+     */
+    private static void closeQuietly(final OutputStream closeable) {
+<span class="pc bpc" id="L958" title="1 of 2 branches missed.">        if (closeable != null) {</span>
+            try {
+<span class="nc" id="L960">                closeable.close();</span>
+<span class="nc" id="L961">            } catch (final IOException ignored) {</span>
+                // nothing else can be done
+<span class="nc" id="L963">            }</span>
+        }
+<span class="fc" id="L965">    }</span>
+
+    /**
+     * State shared by the chunks while writing.
+     */
+    private static final class ChunkState {
+
+        /**
+         * Number of vertices written so far.
+         */
+        private long vertexOffset;
+
+        /**
+         * Number of texture coordinates written so far.
+         */
+        private long textureOffset;
+
+        /**
+         * Number of normals written so far.
+         */
+        private long normalOffset;
+
+        /**
+         * Name of the latest group written, or null for none.
+         */
+        private String groupName;
+
+        /**
+         * Latest material found.
+         */
+        private Material material;
+
+        /**
+         * Name of the latest material written, or null if no material has been written.
+         */
+        private String materialName;
+    }
+
+    /**
+     * Encodes text as UTF-8 into a buffer that is written to a stream when full. Numbers do not depend on the locale
+     * and are never written with a system call for each value.
+     */
+    private static final class TextBuffer {
+
+        /**
+         * Destination.
+         */
+        private final OutputStream out;
+
+        /**
+         * Pending bytes.
+         */
+<span class="fc" id="L1017">        private final byte[] buffer = new byte[TEXT_BUFFER_SIZE];</span>
+
+        /**
+         * Number of pending bytes.
+         */
+        private int length;
+
+        /**
+         * Constructor.
+         *
+         * @param out destination.
+         */
+<span class="fc" id="L1029">        TextBuffer(final OutputStream out) {</span>
+<span class="fc" id="L1030">            this.out = out;</span>
+<span class="fc" id="L1031">        }</span>
+
+        /**
+         * Writes an ASCII character.
+         *
+         * @param c character.
+         * @throws IOException if an I/O error occurs.
+         */
+        void write(final char c) throws IOException {
+<span class="fc bfc" id="L1040" title="All 2 branches covered.">            if (length == buffer.length) {</span>
+<span class="fc" id="L1041">                flush();</span>
+            }
+<span class="fc" id="L1043">            buffer[length++] = (byte) c;</span>
+<span class="fc" id="L1044">        }</span>
+
+        /**
+         * Writes ASCII text.
+         *
+         * @param text text.
+         * @throws IOException if an I/O error occurs.
+         */
+        void write(final String text) throws IOException {
+<span class="fc bfc" id="L1053" title="All 2 branches covered.">            for (var i = 0; i &lt; text.length(); i++) {</span>
+<span class="fc" id="L1054">                write(text.charAt(i));</span>
+            }
+<span class="fc" id="L1056">        }</span>
+
+        /**
+         * Writes a float with the shortest text that reads back as the same value.
+         *
+         * @param value value.
+         * @throws IOException if an I/O error occurs.
+         */
+        void write(final float value) throws IOException {
+<span class="fc" id="L1065">            write(Float.toString(value));</span>
+<span class="fc" id="L1066">        }</span>
+
+        /**
+         * Writes a non-negative number.
+         *
+         * @param value value.
+         * @throws IOException if an I/O error occurs.
+         */
+        void write(final long value) throws IOException {
+<span class="fc bfc" id="L1075" title="All 2 branches covered.">            if (value &gt;= DECIMAL) {</span>
+<span class="fc" id="L1076">                write(value / DECIMAL);</span>
+            }
+<span class="fc" id="L1078">            write((char) ('0' + (int) (value % DECIMAL)));</span>
+<span class="fc" id="L1079">        }</span>
+
+        /**
+         * Writes text that can contain any character.
+         *
+         * @param text text.
+         * @throws IOException if an I/O error occurs.
+         */
+        void writeUtf8(final String text) throws IOException {
+<span class="fc bfc" id="L1088" title="All 2 branches covered.">            for (final var b : text.getBytes(StandardCharsets.UTF_8)) {</span>
+<span class="pc bpc" id="L1089" title="1 of 2 branches missed.">                if (length == buffer.length) {</span>
+<span class="nc" id="L1090">                    flush();</span>
+                }
+<span class="fc" id="L1092">                buffer[length++] = b;</span>
+            }
+<span class="fc" id="L1094">        }</span>
+
+        /**
+         * Writes pending bytes to the destination.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        void flush() throws IOException {
+<span class="fc" id="L1102">            out.write(buffer, 0, length);</span>
+<span class="fc" id="L1103">            length = 0;</span>
+<span class="fc" id="L1104">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

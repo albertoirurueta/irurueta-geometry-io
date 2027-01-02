@@ -1,0 +1,329 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GLTFCameraWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.gltf</a> &gt; <span class="el_source">GLTFCameraWriter.java</span></div><h1>GLTFCameraWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.gltf;
+
+import com.irurueta.geometry.io.AnimationChannel;
+import com.irurueta.geometry.io.AnimationSampler;
+import com.irurueta.geometry.io.GeometryFeature;
+import com.irurueta.geometry.io.SceneCamera;
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Writes the cameras of a scene as cameras of glTF, and converts the channels that animate them.
+ * &lt;p&gt;
+ * glTF only has the vertical field of view, so a horizontal one gives {@code 2 * atan(tan(x / 2) / aspectRatio)}, which
+ * is resampled when the field of view or the aspect ratio are animated. A camera with a horizontal field of view and
+ * without aspect ratio is written with an aspect ratio of 1. The near plane of an orthographic camera cannot be
+ * negative in glTF. What is changed or left out is added to a set of lost features.
+ */
+public final class GLTFCameraWriter {
+
+    /**
+     * Aspect ratio of a camera with a horizontal field of view that does not have one.
+     */
+    private static final double DEFAULT_ASPECT_RATIO = 1.0;
+
+    /**
+     * Far plane of an orthographic camera whose whole view volume is behind it, since glTF needs a positive one.
+     */
+    private static final double SMALLEST_FAR = Float.MIN_NORMAL;
+
+    /**
+     * Not instantiable.
+     */
+    private GLTFCameraWriter() {
+    }
+
+    /**
+     * Builds the JSON of a camera.
+     *
+     * @param camera camera of the scene.
+     * @param lost   set where {@link GeometryFeature#SCENE_CAMERAS} is added if the camera is changed.
+     * @return JSON object of the camera.
+     */
+    public static String toJson(final SceneCamera camera, final Set&lt;GeometryFeature&gt; lost) {
+<span class="fc" id="L62">        final var json = new StringBuilder(&quot;{&quot;);</span>
+<span class="fc bfc" id="L63" title="All 2 branches covered.">        if (camera.getName() != null) {</span>
+<span class="fc" id="L64">            json.append(&quot;\&quot;name\&quot;:&quot;).append(GLTFMaterialWriter.quote(camera.getName())).append(',');</span>
+        }
+<span class="fc bfc" id="L66" title="All 2 branches covered.">        final var perspective = camera.getType() == SceneCamera.Type.PERSPECTIVE;</span>
+<span class="fc bfc" id="L67" title="All 2 branches covered.">        final var type = perspective ? GLTFFormat.KEY_PERSPECTIVE : GLTFFormat.KEY_ORTHOGRAPHIC;</span>
+<span class="fc" id="L68">        json.append(&quot;\&quot;type\&quot;:\&quot;&quot;).append(type).append(&quot;\&quot;,\&quot;&quot;).append(type).append(&quot;\&quot;:{&quot;);</span>
+<span class="fc" id="L69">        var near = camera.getNear();</span>
+<span class="fc" id="L70">        var far = camera.getFar();</span>
+<span class="fc bfc" id="L71" title="All 2 branches covered.">        if (perspective) {</span>
+<span class="fc" id="L72">            var yfov = camera.getVerticalFieldOfView();</span>
+<span class="fc" id="L73">            var aspectRatio = camera.getAspectRatio();</span>
+<span class="fc bfc" id="L74" title="All 2 branches covered.">            if (camera.isHorizontal()) {</span>
+<span class="fc bfc" id="L75" title="All 2 branches covered.">                if (camera.isAspectRatioAvailable()) {</span>
+<span class="fc" id="L76">                    yfov = verticalFieldOfView(camera.getHorizontalFieldOfView(), aspectRatio);</span>
+                } else {
+<span class="fc" id="L78">                    yfov = camera.getHorizontalFieldOfView();</span>
+<span class="fc" id="L79">                    aspectRatio = DEFAULT_ASPECT_RATIO;</span>
+<span class="fc" id="L80">                    lost.add(GeometryFeature.SCENE_CAMERAS);</span>
+                }
+            }
+<span class="fc" id="L83">            append(json, GLTFFormat.KEY_YFOV, yfov);</span>
+<span class="fc bfc" id="L84" title="All 2 branches covered.">            if (!Double.isNaN(aspectRatio)) {</span>
+<span class="fc" id="L85">                json.append(',');</span>
+<span class="fc" id="L86">                append(json, GLTFFormat.KEY_ASPECT_RATIO, aspectRatio);</span>
+            }
+<span class="fc" id="L88">        } else {</span>
+<span class="fc" id="L89">            append(json, GLTFFormat.KEY_XMAG, camera.getHalfWidth());</span>
+<span class="fc" id="L90">            json.append(',');</span>
+<span class="fc" id="L91">            append(json, GLTFFormat.KEY_YMAG, camera.getHalfHeight());</span>
+<span class="fc bfc" id="L92" title="All 2 branches covered.">            if (near &lt; 0.0) {</span>
+<span class="fc" id="L93">                near = 0.0;</span>
+<span class="fc bfc" id="L94" title="All 2 branches covered.">                far = far &gt; 0.0 ? far : SMALLEST_FAR;</span>
+<span class="fc" id="L95">                lost.add(GeometryFeature.SCENE_CAMERAS);</span>
+            }
+        }
+<span class="fc" id="L98">        json.append(',');</span>
+<span class="fc" id="L99">        append(json, GLTFFormat.KEY_ZNEAR, near);</span>
+<span class="fc bfc" id="L100" title="All 2 branches covered.">        if (Double.isFinite(far)) {</span>
+<span class="fc" id="L101">            json.append(',');</span>
+<span class="fc" id="L102">            append(json, GLTFFormat.KEY_ZFAR, far);</span>
+        }
+<span class="fc" id="L104">        return json.append(&quot;}}&quot;).toString();</span>
+    }
+
+    /**
+     * Converts the channels of one camera in an animation, cut to its duration.
+     *
+     * @param sampler sampler of the animation.
+     * @param index   index of the camera in the scene.
+     * @param camera  the camera of that index.
+     * @param lost    set where {@link GeometryFeature#ANIMATIONS} is added for channels that are left out or changed,
+     *                and {@link GeometryFeature#SCENE_CAMERAS} for a horizontal field of view without aspect ratio.
+     * @return one track for each animated property of the file, which is empty if the camera is not animated.
+     * @throws IllegalArgumentException if a value does not fit in a {@code float}.
+     */
+    static List&lt;CameraTrack&gt; tracks(final AnimationSampler sampler, final int index, final SceneCamera camera,
+                                    final Set&lt;GeometryFeature&gt; lost) {
+<span class="fc" id="L120">        final var channels = channelsOf(sampler, index);</span>
+<span class="fc" id="L121">        final var result = new ArrayList&lt;CameraTrack&gt;();</span>
+<span class="fc bfc" id="L122" title="All 2 branches covered.">        if (channels.isEmpty()) {</span>
+<span class="fc" id="L123">            return result;</span>
+        }
+<span class="fc" id="L125">        final var duration = sampler.getAnimation().getDuration();</span>
+<span class="fc bfc" id="L126" title="All 2 branches covered.">        final var perspective = camera.getType() == SceneCamera.Type.PERSPECTIVE;</span>
+<span class="fc bfc" id="L127" title="All 2 branches covered.">        final var prefix = (perspective ? GLTFFormat.KEY_PERSPECTIVE : GLTFFormat.KEY_ORTHOGRAPHIC) + &quot;/&quot;;</span>
+<span class="fc bfc" id="L128" title="All 2 branches covered.">        if (perspective) {</span>
+<span class="fc" id="L129">            addFieldOfView(result, sampler, channels, camera, prefix, lost);</span>
+<span class="fc" id="L130">            final var aspectRatio = channels.get(AnimationChannel.Property.ASPECT_RATIO);</span>
+<span class="fc bfc" id="L131" title="All 2 branches covered.">            if (aspectRatio != null) {</span>
+<span class="fc bfc" id="L132" title="All 2 branches covered.">                if (camera.isAspectRatioAvailable()) {</span>
+<span class="fc" id="L133">                    result.add(new CameraTrack(prefix + GLTFFormat.KEY_ASPECT_RATIO,</span>
+<span class="fc" id="L134">                            convert(sampler, aspectRatio, camera.getAspectRatio(), duration)));</span>
+                } else {
+<span class="fc" id="L136">                    lost.add(GeometryFeature.ANIMATIONS);</span>
+                }
+            }
+<span class="fc" id="L139">        } else {</span>
+<span class="fc" id="L140">            addValue(result, sampler, channels.get(AnimationChannel.Property.HALF_WIDTH), camera.getHalfWidth(),</span>
+                    prefix + GLTFFormat.KEY_XMAG);
+<span class="fc" id="L142">            addValue(result, sampler, channels.get(AnimationChannel.Property.HALF_HEIGHT), camera.getHalfHeight(),</span>
+                    prefix + GLTFFormat.KEY_YMAG);
+        }
+
+<span class="fc" id="L146">        final var near = channels.get(AnimationChannel.Property.NEAR);</span>
+<span class="fc bfc" id="L147" title="All 2 branches covered.">        if (near != null) {</span>
+<span class="fc bfc" id="L148" title="All 2 branches covered.">            var track = convert(sampler, near, perspective ? camera.getNear() : Math.max(camera.getNear(), 0.0),</span>
+                    duration);
+<span class="fc bfc" id="L150" title="All 4 branches covered.">            if (!perspective &amp;&amp; !track.isWithin(0.0, Double.POSITIVE_INFINITY)) {</span>
+<span class="fc" id="L151">                track = clampNear(sampler, near, duration, lost);</span>
+            }
+<span class="fc" id="L153">            result.add(new CameraTrack(prefix + GLTFFormat.KEY_ZNEAR, track));</span>
+        }
+<span class="fc" id="L155">        final var far = channels.get(AnimationChannel.Property.FAR);</span>
+<span class="fc bfc" id="L156" title="All 2 branches covered.">        if (far != null) {</span>
+<span class="fc bfc" id="L157" title="All 2 branches covered.">            if (Double.isFinite(camera.getFar())) {</span>
+<span class="fc" id="L158">                result.add(new CameraTrack(prefix + GLTFFormat.KEY_ZFAR,</span>
+<span class="fc" id="L159">                        convert(sampler, far, camera.getFar(), duration)));</span>
+            } else {
+<span class="fc" id="L161">                lost.add(GeometryFeature.ANIMATIONS);</span>
+            }
+        }
+<span class="fc" id="L164">        return result;</span>
+    }
+
+    /**
+     * Adds the track of the vertical field of view of a perspective camera, if it changes.
+     *
+     * @param result   tracks where it is added.
+     * @param sampler  sampler of the animation.
+     * @param channels index of the channel of each animated property of the camera.
+     * @param camera   the camera.
+     * @param prefix   prefix of the name of the property.
+     * @param lost     set where lost features are added.
+     */
+    private static void addFieldOfView(final List&lt;CameraTrack&gt; result, final AnimationSampler sampler,
+                                       final Map&lt;AnimationChannel.Property, Integer&gt; channels,
+                                       final SceneCamera camera, final String prefix,
+                                       final Set&lt;GeometryFeature&gt; lost) {
+<span class="fc" id="L181">        final var name = prefix + GLTFFormat.KEY_YFOV;</span>
+<span class="fc bfc" id="L182" title="All 2 branches covered.">        if (!camera.isHorizontal()) {</span>
+<span class="fc" id="L183">            addValue(result, sampler, channels.get(AnimationChannel.Property.VERTICAL_FIELD_OF_VIEW),</span>
+<span class="fc" id="L184">                    camera.getVerticalFieldOfView(), name);</span>
+<span class="fc" id="L185">            return;</span>
+        }
+
+<span class="fc" id="L188">        final var fieldOfView = channels.get(AnimationChannel.Property.HORIZONTAL_FIELD_OF_VIEW);</span>
+<span class="fc bfc" id="L189" title="All 2 branches covered.">        if (!camera.isAspectRatioAvailable()) {</span>
+<span class="fc bfc" id="L190" title="All 2 branches covered.">            if (fieldOfView != null) {</span>
+<span class="fc" id="L191">                lost.add(GeometryFeature.SCENE_CAMERAS);</span>
+            }
+<span class="fc" id="L193">            addValue(result, sampler, fieldOfView, camera.getHorizontalFieldOfView(), name);</span>
+<span class="fc" id="L194">            return;</span>
+        }
+
+<span class="fc" id="L197">        final var aspectRatio = channels.get(AnimationChannel.Property.ASPECT_RATIO);</span>
+<span class="fc" id="L198">        final var all = sampler.getAnimation().getChannels();</span>
+<span class="fc" id="L199">        final var used = new ArrayList&lt;AnimationChannel&gt;();</span>
+<span class="fc bfc" id="L200" title="All 2 branches covered.">        if (fieldOfView != null) {</span>
+<span class="fc" id="L201">            used.add(all.get(fieldOfView));</span>
+        }
+<span class="fc bfc" id="L203" title="All 2 branches covered.">        if (aspectRatio != null) {</span>
+<span class="fc" id="L204">            used.add(all.get(aspectRatio));</span>
+        }
+<span class="fc bfc" id="L206" title="All 2 branches covered.">        if (used.isEmpty()) {</span>
+<span class="fc" id="L207">            return;</span>
+        }
+<span class="fc" id="L209">        final var value = new double[1];</span>
+<span class="fc" id="L210">        result.add(new CameraTrack(name, GLTFTrackConverter.resample(used, (time, output) -&gt; {</span>
+<span class="fc" id="L211">            var horizontal = camera.getHorizontalFieldOfView();</span>
+<span class="fc bfc" id="L212" title="All 2 branches covered.">            if (fieldOfView != null) {</span>
+<span class="fc" id="L213">                sampler.sampleChannel(fieldOfView, time, value, 0);</span>
+<span class="fc" id="L214">                horizontal = value[0];</span>
+            }
+<span class="fc" id="L216">            var aspect = camera.getAspectRatio();</span>
+<span class="fc bfc" id="L217" title="All 2 branches covered.">            if (aspectRatio != null) {</span>
+<span class="fc" id="L218">                sampler.sampleChannel(aspectRatio, time, value, 0);</span>
+<span class="fc" id="L219">                aspect = value[0];</span>
+            }
+<span class="fc" id="L221">            output[0] = verticalFieldOfView(horizontal, aspect);</span>
+<span class="fc" id="L222">        }, GLTFTrackSampler.Kind.values(1), sampler.getAnimation().getDuration())));</span>
+<span class="fc" id="L223">    }</span>
+
+    /**
+     * Adds the track of a property that is the same in glTF, if it has a channel.
+     *
+     * @param result  tracks where it is added.
+     * @param sampler sampler of the animation.
+     * @param channel index of the channel, or null.
+     * @param rest    value without animation.
+     * @param name    name of the property.
+     */
+    private static void addValue(final List&lt;CameraTrack&gt; result, final AnimationSampler sampler,
+                                 final Integer channel, final double rest, final String name) {
+<span class="fc bfc" id="L236" title="All 2 branches covered.">        if (channel != null) {</span>
+<span class="fc" id="L237">            result.add(new CameraTrack(name,</span>
+<span class="fc" id="L238">                    convert(sampler, channel, rest, sampler.getAnimation().getDuration())));</span>
+        }
+<span class="fc" id="L240">    }</span>
+
+    /**
+     * Converts the channel of one value.
+     *
+     * @param sampler  sampler of the animation.
+     * @param channel  index of the channel.
+     * @param rest     value without animation.
+     * @param duration duration of the animation.
+     * @return the track.
+     */
+    private static GLTFTrack convert(final AnimationSampler sampler, final int channel, final double rest,
+                                     final double duration) {
+<span class="fc" id="L253">        return GLTFTrackConverter.convert(sampler, new int[]{channel}, new double[]{rest}, duration);</span>
+    }
+
+    /**
+     * Resamples the near plane of an orthographic camera without its negative values.
+     *
+     * @param sampler  sampler of the animation.
+     * @param channel  index of the channel.
+     * @param duration duration of the animation.
+     * @param lost     set where {@link GeometryFeature#ANIMATIONS} is added if a value is negative.
+     * @return the track.
+     */
+    private static GLTFTrack clampNear(final AnimationSampler sampler, final int channel, final double duration,
+                                       final Set&lt;GeometryFeature&gt; lost) {
+<span class="fc" id="L267">        final var used = List.of(sampler.getAnimation().getChannels().get(channel));</span>
+<span class="fc" id="L268">        return GLTFTrackConverter.resample(used, (time, output) -&gt; {</span>
+<span class="fc" id="L269">            sampler.sampleChannel(channel, time, output, 0);</span>
+<span class="fc bfc" id="L270" title="All 2 branches covered.">            if (output[0] &lt; 0.0) {</span>
+<span class="fc" id="L271">                output[0] = 0.0;</span>
+<span class="fc" id="L272">                lost.add(GeometryFeature.ANIMATIONS);</span>
+            }
+<span class="fc" id="L274">        }, GLTFTrackSampler.Kind.values(1), duration);</span>
+    }
+
+    /**
+     * Gets the channels of one camera.
+     *
+     * @param sampler sampler of the animation.
+     * @param camera  index of the camera.
+     * @return index of the channel of each animated property.
+     */
+    private static Map&lt;AnimationChannel.Property, Integer&gt; channelsOf(final AnimationSampler sampler,
+                                                                      final int camera) {
+<span class="fc" id="L286">        final var result = new EnumMap&lt;AnimationChannel.Property, Integer&gt;(AnimationChannel.Property.class);</span>
+<span class="fc" id="L287">        final var channels = sampler.getAnimation().getChannels();</span>
+<span class="fc bfc" id="L288" title="All 2 branches covered.">        for (var i = 0; i &lt; channels.size(); i++) {</span>
+<span class="fc" id="L289">            final var channel = channels.get(i);</span>
+<span class="fc bfc" id="L290" title="All 4 branches covered.">            if (channel.getTargetType() == AnimationChannel.TargetType.CAMERA &amp;&amp; channel.getTargetIndex() == camera) {</span>
+<span class="fc" id="L291">                result.put(channel.getProperty(), i);</span>
+            }
+        }
+<span class="fc" id="L294">        return result;</span>
+    }
+
+    /**
+     * Computes a vertical field of view from a horizontal one.
+     *
+     * @param horizontal  horizontal field of view in radians.
+     * @param aspectRatio width divided by height.
+     * @return vertical field of view in radians.
+     */
+    private static double verticalFieldOfView(final double horizontal, final double aspectRatio) {
+        // atan2 gives a number even if an interpolated aspect ratio is zero
+<span class="fc" id="L306">        return 2.0 * Math.atan2(Math.tan(horizontal / 2.0), aspectRatio);</span>
+    }
+
+    /**
+     * Appends a member with a number to a JSON object.
+     *
+     * @param json  object being built.
+     * @param name  name of the member.
+     * @param value finite value.
+     */
+    private static void append(final StringBuilder json, final String name, final double value) {
+<span class="fc" id="L317">        json.append('&quot;').append(name).append(&quot;\&quot;:&quot;).append(value);</span>
+<span class="fc" id="L318">    }</span>
+
+    /**
+     * Keyframes of one property of a camera.
+     *
+     * @param property property of the camera in the file, relative to it, such as {@code perspective/yfov}.
+     * @param track    keyframes of the property.
+     */
+<span class="fc" id="L326">    record CameraTrack(String property, GLTFTrack track) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

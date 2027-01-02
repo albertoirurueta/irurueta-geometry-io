@@ -1,0 +1,246 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>OBJCornerMap.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.obj</a> &gt; <span class="el_source">OBJCornerMap.java</span></div><h1>OBJCornerMap.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.obj;
+
+import java.util.Arrays;
+
+/**
+ * Map from the corner of a face, given by its vertex, texture and normal indices in an OBJ file, to the index of the
+ * vertex that was added to a chunk for it. It is meant to be cleared and reused between chunks.
+ * &lt;p&gt;
+ * It is implemented here because a {@link java.util.HashMap} creates a key, a boxed value and a node for each vertex,
+ * {@code LongIntMap} cannot hold keys of three indices, and no irurueta dependency has such a map.
+ * &lt;p&gt;
+ * It uses open addressing with linear probing. Its capacity starts small and doubles when half of it is used, up to
+ * 2^30 slots, which is enough for the 536,870,909 vertices that a chunk can hold at most. When
+ * {@link #clear()} finds that less than an eighth of the capacity was used, it replaces the arrays with smaller ones.
+ * &lt;p&gt;
+ * Instances are not thread safe.
+ */
+public final class OBJCornerMap {
+
+    /**
+     * Value returned for a missing corner, which also marks a free slot.
+     */
+    private static final int MISSING = -1;
+
+    /**
+     * Capacity of a new map. Capacities are powers of two.
+     */
+    private static final int INITIAL_CAPACITY = 16;
+
+    /**
+     * The capacity is shrunk when the number of entries is lower than the capacity divided by this value.
+     */
+    private static final int SHRINK_DIVISOR = 8;
+
+    /**
+     * Largest capacity, which is the largest power of two that is a valid length of an array.
+     */
+    private static final int MAX_CAPACITY = 0x40000000;
+
+    /**
+     * Mask of the texture index in a packed pair.
+     */
+    private static final long TEXTURE_MASK = 0xFFFFFFFFL;
+
+    /**
+     * Odd multiplier (2^64 divided by the golden ratio) that spreads consecutive indices over the slots.
+     */
+    private static final long HASH_MULTIPLIER = 0x9E3779B97F4A7C15L;
+
+    /**
+     * Vertex index (high 32 bits) and texture index (low 32 bits) of each slot. They are only meaningful if the slot
+     * is used. Arrays have one element for each slot, so that their length never exceeds the capacity.
+     */
+    private long[] pairs;
+
+    /**
+     * Normal index of each slot. It is only meaningful if the slot is used.
+     */
+    private int[] normals;
+
+    /**
+     * Value of each slot, or {@link #MISSING} if the slot is free.
+     */
+    private int[] values;
+
+    /**
+     * Number of entries.
+     */
+    private int size;
+
+    /**
+     * Creates an empty map.
+     */
+<span class="fc" id="L89">    public OBJCornerMap() {</span>
+<span class="fc" id="L90">        allocate(INITIAL_CAPACITY);</span>
+<span class="fc" id="L91">    }</span>
+
+    /**
+     * Gets the value of a corner.
+     *
+     * @param vertex  vertex index.
+     * @param texture texture index.
+     * @param normal  normal index.
+     * @return the value of the corner, or -1 if the map does not contain it.
+     */
+    public int get(final int vertex, final int texture, final int normal) {
+<span class="fc" id="L102">        return values[slot(vertex, texture, normal)];</span>
+    }
+
+    // CPD-OFF: same table management as LongIntMap, not shared to keep the lookups free of virtual calls
+    /**
+     * Sets the value of a corner, replacing its previous value if it had one.
+     *
+     * @param vertex  vertex index.
+     * @param texture texture index.
+     * @param normal  normal index.
+     * @param value   value of the corner, from 0.
+     * @throws IllegalArgumentException if the value is negative.
+     */
+    public void put(final int vertex, final int texture, final int normal, final int value) {
+<span class="fc bfc" id="L116" title="All 2 branches covered.">        if (value &lt; 0) {</span>
+<span class="fc" id="L117">            throw new IllegalArgumentException(&quot;value must not be negative: &quot; + value);</span>
+        }
+
+<span class="fc" id="L120">        final var slot = slot(vertex, texture, normal);</span>
+<span class="fc bfc" id="L121" title="All 2 branches covered.">        final var isNew = values[slot] == MISSING;</span>
+<span class="fc" id="L122">        store(slot, vertex, texture, normal, value);</span>
+<span class="fc bfc" id="L123" title="All 2 branches covered.">        if (isNew) {</span>
+<span class="fc" id="L124">            size++;</span>
+<span class="fc bfc" id="L125" title="All 2 branches covered.">            if (size &gt;= values.length / 2) {</span>
+<span class="fc" id="L126">                grow();</span>
+            }
+        }
+<span class="fc" id="L129">    }</span>
+
+    /**
+     * Removes all the entries, shrinking the capacity if it is much larger than the number of entries removed.
+     */
+    public void clear() {
+<span class="fc bfc" id="L135" title="All 4 branches covered.">        if (values.length &gt; INITIAL_CAPACITY &amp;&amp; size &lt; values.length / SHRINK_DIVISOR) {</span>
+<span class="fc" id="L136">            var capacity = INITIAL_CAPACITY;</span>
+<span class="fc bfc" id="L137" title="All 2 branches covered.">            while (capacity / 2 &lt;= size) {</span>
+<span class="fc" id="L138">                capacity *= 2;</span>
+            }
+<span class="fc" id="L140">            allocate(capacity);</span>
+<span class="fc" id="L141">        } else {</span>
+<span class="fc" id="L142">            Arrays.fill(values, MISSING);</span>
+        }
+<span class="fc" id="L144">        size = 0;</span>
+<span class="fc" id="L145">    }</span>
+
+    /**
+     * Gets the number of entries.
+     *
+     * @return the number of entries.
+     */
+    public int size() {
+<span class="fc" id="L153">        return size;</span>
+    }
+
+    /**
+     * Gets the number of slots of the map.
+     *
+     * @return the capacity.
+     */
+    int capacity() {
+<span class="fc" id="L162">        return values.length;</span>
+    }
+    // CPD-ON
+
+    /**
+     * Replaces the arrays with empty ones.
+     *
+     * @param capacity number of slots, which is a power of two.
+     */
+    private void allocate(final int capacity) {
+<span class="fc" id="L172">        pairs = new long[capacity];</span>
+<span class="fc" id="L173">        normals = new int[capacity];</span>
+<span class="fc" id="L174">        values = new int[capacity];</span>
+<span class="fc" id="L175">        Arrays.fill(values, MISSING);</span>
+<span class="fc" id="L176">    }</span>
+
+    /**
+     * Stores a corner into a slot.
+     *
+     * @param slot    slot.
+     * @param vertex  vertex index.
+     * @param texture texture index.
+     * @param normal  normal index.
+     * @param value   value of the corner.
+     */
+    private void store(final int slot, final int vertex, final int texture, final int normal, final int value) {
+<span class="fc" id="L188">        pairs[slot] = pair(vertex, texture);</span>
+<span class="fc" id="L189">        normals[slot] = normal;</span>
+<span class="fc" id="L190">        values[slot] = value;</span>
+<span class="fc" id="L191">    }</span>
+
+    /**
+     * Finds the slot of a corner, which always exists because at least half of the slots are free.
+     *
+     * @param vertex  vertex index.
+     * @param texture texture index.
+     * @param normal  normal index.
+     * @return the slot that holds the corner, or the free slot where it must be added.
+     */
+    private int slot(final int vertex, final int texture, final int normal) {
+<span class="fc" id="L202">        final var mask = values.length - 1;</span>
+<span class="fc" id="L203">        final var hash = ((vertex * HASH_MULTIPLIER + texture) * HASH_MULTIPLIER + normal) * HASH_MULTIPLIER;</span>
+        // the highest bits of the product are the best mixed ones
+<span class="fc" id="L205">        var slot = (int) (hash &gt;&gt;&gt; Long.numberOfLeadingZeros(mask));</span>
+<span class="fc" id="L206">        final var pair = pair(vertex, texture);</span>
+<span class="pc bpc" id="L207" title="1 of 6 branches missed.">        while (values[slot] != MISSING &amp;&amp; (pairs[slot] != pair || normals[slot] != normal)) {</span>
+<span class="fc" id="L208">            slot = (slot + 1) &amp; mask;</span>
+        }
+<span class="fc" id="L210">        return slot;</span>
+    }
+
+    /**
+     * Doubles the capacity, keeping the entries.
+     *
+     * @throws IllegalStateException if the capacity cannot grow any more.
+     */
+    private void grow() {
+<span class="fc" id="L219">        final var oldPairs = pairs;</span>
+<span class="fc" id="L220">        final var oldNormals = normals;</span>
+<span class="fc" id="L221">        final var oldValues = values;</span>
+<span class="pc bpc" id="L222" title="1 of 2 branches missed.">        if (oldValues.length &gt;= MAX_CAPACITY) {</span>
+<span class="nc" id="L223">            throw new IllegalStateException(&quot;too many corners&quot;);</span>
+        }
+<span class="fc" id="L225">        allocate(oldValues.length * 2);</span>
+<span class="fc bfc" id="L226" title="All 2 branches covered.">        for (var i = 0; i &lt; oldValues.length; i++) {</span>
+<span class="fc bfc" id="L227" title="All 2 branches covered.">            if (oldValues[i] != MISSING) {</span>
+<span class="fc" id="L228">                final var vertex = (int) (oldPairs[i] &gt;&gt; Integer.SIZE);</span>
+<span class="fc" id="L229">                final var texture = (int) oldPairs[i];</span>
+<span class="fc" id="L230">                store(slot(vertex, texture, oldNormals[i]), vertex, texture, oldNormals[i], oldValues[i]);</span>
+            }
+        }
+<span class="fc" id="L233">    }</span>
+
+    /**
+     * Packs a vertex index and a texture index.
+     *
+     * @param vertex  vertex index.
+     * @param texture texture index.
+     * @return both indices in a single value.
+     */
+    private static long pair(final int vertex, final int texture) {
+<span class="fc" id="L243">        return ((long) vertex &lt;&lt; Integer.SIZE) | (texture &amp; TEXTURE_MASK);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

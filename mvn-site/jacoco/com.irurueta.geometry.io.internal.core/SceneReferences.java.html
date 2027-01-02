@@ -1,0 +1,307 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SceneReferences.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">SceneReferences.java</span></div><h1>SceneReferences.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.Scene;
+import com.irurueta.geometry.io.SceneNode;
+import com.irurueta.geometry.io.SceneSkin;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Resolves the references of the chunks that are written to the elements of the scene that is written with them.
+ * &lt;p&gt;
+ * Chunks can refer to the nodes and skins of the scene that was set, or to those of another reading of the same file,
+ * which is the scene of the reader that returns the chunks (the source scene). A reference is first searched by
+ * identity in the scene that was set, and then by its index in the source scene, which is only possible if both scenes
+ * have the same structure: nodes with the same parents, skins with the same joints and the same number of materials.
+ * A reference that cannot be resolved is an error, so that nothing is lost silently.
+ * &lt;p&gt;
+ * The materials of chunks are not checked: writers store those that are neither in {@link #materials()} nor a
+ * {@link #sharedMaterial(int)} as they do without a scene.
+ */
+public final class SceneReferences {
+
+    /**
+     * Index returned for a chunk that does not have a node or a skin.
+     */
+    private static final int NONE = -1;
+
+    /**
+     * Number of coordinates of a vertex.
+     */
+    private static final int COORDINATES_PER_VERTEX = 3;
+
+    /**
+     * Mask to read a joint as unsigned.
+     */
+    private static final int UNSIGNED_SHORT_MASK = 0xffff;
+
+    /**
+     * End of the message of a reference that cannot be resolved.
+     */
+    private static final String NOT_IN_SCENE = &quot; is not in the scene&quot;;
+
+    /**
+     * End of the message of a joint out of range.
+     */
+    private static final String JOINTS_SUFFIX = &quot; joints&quot;;
+
+    /**
+     * Scene that was set, whose indices are returned.
+     */
+    private final Scene scene;
+
+    /**
+     * Source scene if it has the same structure as the scene that was set, or null.
+     */
+    private final Scene matchingSource;
+
+    /**
+     * Index of each skin of the scene that was set.
+     */
+    private final Map&lt;SceneSkin, Integer&gt; skinIndices;
+
+    /**
+     * Index of each skin of the matching source scene.
+     */
+    private final Map&lt;SceneSkin, Integer&gt; sourceSkinIndices;
+
+    /**
+     * Constructor.
+     *
+     * @param scene       scene that was set, which is the one that is written.
+     * @param sourceScene scene of the reader of the chunks, or null if it does not have one.
+     * @throws IllegalArgumentException if the scene that was set is null.
+     */
+<span class="fc" id="L94">    public SceneReferences(final Scene scene, final Scene sourceScene) {</span>
+<span class="fc bfc" id="L95" title="All 2 branches covered.">        if (scene == null) {</span>
+<span class="fc" id="L96">            throw new IllegalArgumentException(&quot;scene must not be null&quot;);</span>
+        }
+<span class="fc" id="L98">        this.scene = scene;</span>
+<span class="fc bfc" id="L99" title="All 4 branches covered.">        matchingSource = sourceScene != null &amp;&amp; haveSameStructure(scene, sourceScene) ? sourceScene : null;</span>
+<span class="fc" id="L100">        skinIndices = indexSkins(scene);</span>
+<span class="fc" id="L101">        sourceSkinIndices = indexSkins(matchingSource);</span>
+<span class="fc" id="L102">    }</span>
+
+    /**
+     * Returns the index in the scene that was set of the node of a chunk.
+     *
+     * @param chunk chunk being written.
+     * @return index of the node, or -1 if the chunk does not have one.
+     * @throws GeometryDataException if the node cannot be resolved.
+     */
+    public int nodeOf(final DataChunk chunk) throws GeometryDataException {
+<span class="fc" id="L112">        final var node = chunk.getNode();</span>
+<span class="fc bfc" id="L113" title="All 2 branches covered.">        if (node == null) {</span>
+<span class="fc" id="L114">            return NONE;</span>
+        }
+<span class="fc" id="L116">        final var index = node.getIndex();</span>
+<span class="fc bfc" id="L117" title="All 4 branches covered.">        if (contains(scene, node) || contains(matchingSource, node)) {</span>
+<span class="fc" id="L118">            return index;</span>
+        }
+<span class="fc" id="L120">        throw new GeometryDataException(&quot;the node &quot; + index + &quot; of &quot; + describe(chunk) + NOT_IN_SCENE);</span>
+    }
+
+    /**
+     * Returns the index in the scene that was set of the skin of a chunk, and checks that the joints of the chunk are
+     * joints of that skin. Only joints with a weight over 0 are checked, and all of them if there are no weights.
+     *
+     * @param chunk chunk being written.
+     * @return index of the skin, or -1 if the chunk does not have one.
+     * @throws GeometryDataException if the skin cannot be resolved, if the chunk has a skin but no node, or if the
+     *                               chunk has joints that its skin does not have.
+     */
+    public int skinOf(final DataChunk chunk) throws GeometryDataException {
+<span class="fc" id="L133">        final var skin = chunk.getSkin();</span>
+<span class="fc bfc" id="L134" title="All 2 branches covered.">        if (skin == null) {</span>
+<span class="fc" id="L135">            return NONE;</span>
+        }
+<span class="fc bfc" id="L137" title="All 2 branches covered.">        if (chunk.getNode() == null) {</span>
+<span class="fc" id="L138">            throw new GeometryDataException(describe(chunk) + &quot; has a skin but no node&quot;);</span>
+        }
+<span class="fc" id="L140">        var index = skinIndices.get(skin);</span>
+<span class="fc bfc" id="L141" title="All 2 branches covered.">        if (index == null) {</span>
+<span class="fc" id="L142">            index = sourceSkinIndices.get(skin);</span>
+        }
+<span class="fc bfc" id="L144" title="All 2 branches covered.">        if (index == null) {</span>
+<span class="fc" id="L145">            throw new GeometryDataException(&quot;the skin of &quot; + describe(chunk) + NOT_IN_SCENE);</span>
+        }
+<span class="fc" id="L147">        checkJoints(chunk, scene.getSkins().get(index).getJointCount());</span>
+<span class="fc" id="L148">        return index;</span>
+    }
+
+    /**
+     * Returns the materials of the scene to be written, in the order of the scene. They are those of the scene that
+     * was set, so a material that was replaced or edited in it is the one that is written.
+     *
+     * @return materials of the scene.
+     */
+    public List&lt;Material&gt; materials() {
+<span class="fc" id="L158">        return scene.getMaterials();</span>
+    }
+
+    /**
+     * Returns the material that the chunks of the reader share for a material of the scene. It is the material at the
+     * same index of the source scene if it has the same structure as the scene that was set, and otherwise the
+     * material of the scene that was set. A writer must give its chunks the index of the material of the scene, and
+     * must only write the texture maps that this material has, because a texture that could not be written was removed
+     * from it and is not in the output.
+     *
+     * @param index index of a material of {@link #materials()}.
+     * @return material that chunks share for that index.
+     */
+    public Material sharedMaterial(final int index) {
+<span class="fc bfc" id="L172" title="All 2 branches covered.">        return (matchingSource != null ? matchingSource : scene).getMaterials().get(index);</span>
+    }
+
+    /**
+     * Checks that the palette and the joint indices of a chunk refer to joints of its skin.
+     *
+     * @param chunk      chunk being written.
+     * @param jointCount number of joints of the skin.
+     * @throws GeometryDataException if a joint or a position of the palette is out of range.
+     */
+    private static void checkJoints(final DataChunk chunk, final int jointCount) throws GeometryDataException {
+<span class="fc" id="L183">        final var palette = chunk.getJointPalette();</span>
+<span class="fc bfc" id="L184" title="All 2 branches covered.">        if (palette != null) {</span>
+<span class="fc bfc" id="L185" title="All 2 branches covered.">            for (final var joint : palette) {</span>
+<span class="fc bfc" id="L186" title="All 4 branches covered.">                if (joint &lt; 0 || joint &gt;= jointCount) {</span>
+<span class="fc" id="L187">                    throw new GeometryDataException(&quot;the palette of &quot; + describe(chunk) + &quot; has the joint &quot; + joint</span>
+                            + &quot;, but its skin has &quot; + jointCount + JOINTS_SUFFIX);
+                }
+            }
+        }
+<span class="fc" id="L192">        final var joints = chunk.getJointIndicesData();</span>
+<span class="fc bfc" id="L193" title="All 2 branches covered.">        if (joints == null) {</span>
+<span class="fc" id="L194">            return;</span>
+        }
+<span class="fc" id="L196">        final var weights = chunk.getJointWeightsData();</span>
+<span class="fc bfc" id="L197" title="All 2 branches covered.">        final var limit = palette != null ? palette.length : jointCount;</span>
+<span class="fc bfc" id="L198" title="All 2 branches covered.">        for (var i = 0; i &lt; joints.length; i++) {</span>
+<span class="fc" id="L199">            final var joint = joints[i] &amp; UNSIGNED_SHORT_MASK;</span>
+<span class="fc bfc" id="L200" title="All 6 branches covered.">            if (joint &gt;= limit &amp;&amp; (weights == null || weights[i] &gt; 0.0f)) {</span>
+<span class="fc" id="L201">                throw new GeometryDataException(describe(chunk) + &quot; has the joint index &quot; + joint + &quot;, but its &quot;</span>
+<span class="fc bfc" id="L202" title="All 2 branches covered.">                        + (palette != null ? &quot;palette&quot; : &quot;skin&quot;) + &quot; has &quot; + limit + JOINTS_SUFFIX);</span>
+            }
+        }
+<span class="fc" id="L205">    }</span>
+
+    /**
+     * Indicates if a node is an instance of a scene.
+     *
+     * @param owner scene, which can be null.
+     * @param node  node to be searched.
+     * @return true if the node belongs to the scene.
+     */
+    private static boolean contains(final Scene owner, final SceneNode node) {
+<span class="pc bpc" id="L215" title="1 of 6 branches missed.">        return owner != null &amp;&amp; node.getIndex() &lt; owner.getNodeCount() &amp;&amp; owner.getNode(node.getIndex()) == node;</span>
+    }
+
+    /**
+     * Describes a chunk for an error message.
+     *
+     * @param chunk chunk to be described.
+     * @return description of the chunk.
+     */
+    private static String describe(final DataChunk chunk) {
+<span class="fc" id="L225">        final var name = chunk.getName();</span>
+<span class="fc bfc" id="L226" title="All 2 branches covered.">        if (name != null) {</span>
+<span class="fc" id="L227">            return &quot;the chunk \&quot;&quot; + name + &quot;\&quot;&quot;;</span>
+        }
+<span class="fc" id="L229">        final var coordinates = chunk.getVerticesCoordinatesData();</span>
+<span class="pc bpc" id="L230" title="1 of 2 branches missed.">        return &quot;a chunk without name with &quot; + (coordinates != null ? coordinates.length / COORDINATES_PER_VERTEX : 0)</span>
+                + &quot; vertices&quot;;
+    }
+
+    /**
+     * Indicates if two scenes have nodes with the same parents, skins with the same joints and the same number of
+     * materials.
+     *
+     * @param first  first scene.
+     * @param second second scene.
+     * @return true if the structures are equal.
+     */
+    private static boolean haveSameStructure(final Scene first, final Scene second) {
+<span class="fc bfc" id="L243" title="All 4 branches covered.">        if (first.getNodeCount() != second.getNodeCount() || first.getSkins().size() != second.getSkins().size()</span>
+<span class="fc bfc" id="L244" title="All 2 branches covered.">                || first.getMaterials().size() != second.getMaterials().size()) {</span>
+<span class="fc" id="L245">            return false;</span>
+        }
+<span class="fc bfc" id="L247" title="All 2 branches covered.">        for (var i = 0; i &lt; first.getNodeCount(); i++) {</span>
+<span class="fc bfc" id="L248" title="All 2 branches covered.">            if (parentOf(first.getNode(i)) != parentOf(second.getNode(i))) {</span>
+<span class="fc" id="L249">                return false;</span>
+            }
+        }
+<span class="fc bfc" id="L252" title="All 2 branches covered.">        for (var i = 0; i &lt; first.getSkins().size(); i++) {</span>
+<span class="fc bfc" id="L253" title="All 2 branches covered.">            if (!haveSameJoints(first.getSkins().get(i), second.getSkins().get(i))) {</span>
+<span class="fc" id="L254">                return false;</span>
+            }
+        }
+<span class="fc" id="L257">        return true;</span>
+    }
+
+    /**
+     * Indicates if two skins have the same joints in the same order.
+     *
+     * @param first  first skin.
+     * @param second second skin.
+     * @return true if the joints are equal.
+     */
+    private static boolean haveSameJoints(final SceneSkin first, final SceneSkin second) {
+<span class="fc bfc" id="L268" title="All 2 branches covered.">        if (first.getJointCount() != second.getJointCount()) {</span>
+<span class="fc" id="L269">            return false;</span>
+        }
+<span class="fc bfc" id="L271" title="All 2 branches covered.">        for (var i = 0; i &lt; first.getJointCount(); i++) {</span>
+<span class="fc bfc" id="L272" title="All 2 branches covered.">            if (first.getJoint(i) != second.getJoint(i)) {</span>
+<span class="fc" id="L273">                return false;</span>
+            }
+        }
+<span class="fc" id="L276">        return true;</span>
+    }
+
+    /**
+     * Maps each skin of a scene to its index.
+     *
+     * @param owner scene, which can be null.
+     * @return indices of the skins by instance.
+     */
+    private static Map&lt;SceneSkin, Integer&gt; indexSkins(final Scene owner) {
+<span class="fc" id="L286">        final var result = new IdentityHashMap&lt;SceneSkin, Integer&gt;();</span>
+<span class="fc bfc" id="L287" title="All 2 branches covered.">        if (owner != null) {</span>
+<span class="fc" id="L288">            final var skins = owner.getSkins();</span>
+<span class="fc bfc" id="L289" title="All 2 branches covered.">            for (var i = 0; i &lt; skins.size(); i++) {</span>
+<span class="fc" id="L290">                result.putIfAbsent(skins.get(i), i);</span>
+            }
+        }
+<span class="fc" id="L293">        return result;</span>
+    }
+
+    /**
+     * Returns the index of the parent of a node.
+     *
+     * @param node node.
+     * @return index of its parent, or -1 if it is a root.
+     */
+    private static int parentOf(final SceneNode node) {
+<span class="fc" id="L303">        final var parent = node.getParent();</span>
+<span class="fc bfc" id="L304" title="All 2 branches covered.">        return parent != null ? parent.getIndex() : NONE;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

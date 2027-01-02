@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>USDAFaceSubsets.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.usd</a> &gt; <span class="el_source">USDAFaceSubsets.java</span></div><h1>USDAFaceSubsets.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.usd;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * Gives the subset of each face of a mesh, from the face indices of its {@code GeomSubset} prims, when the faces are
+ * visited in ascending order. A face in several subsets gets the first one of the list, and a face in none gets
+ * {@link #NONE}. Indices that are negative or that are never asked for are ignored.
+ * &lt;p&gt;
+ * The indices are staged, and there can be as many as faces, so they are never held in the heap. Each ascending subset
+ * is read through a small window. The others are first sorted in blocks of limited size, which are written to a
+ * temporary {@link ChunkStaging} and read through windows of their own. A {@link USDAIndexMerge} merges all the
+ * windows, so the time to visit all the faces is {@code O(faces * log(windows))}, and the windows share a total size,
+ * so that memory does not depend on the number of faces.
+ * &lt;p&gt;
+ * The {@code int} values are read with {@link ChunkStaging#readInts(long, int, int)}, so the file access of the source
+ * staging must be open ({@link ChunkStaging#openFileAccess()}) while an instance is built and used. The source is not
+ * closed. Instances own the temporary file of the sorted blocks, which is deleted by {@link #close()}. They are not
+ * thread safe.
+ */
+final class USDAFaceSubsets implements AutoCloseable {
+
+    /**
+     * Subset of a face that is in none.
+     */
+    static final int NONE = -1;
+
+    /**
+     * Number of indices of each block that is sorted in the heap.
+     */
+    private static final int BLOCK_SIZE = 1048576;
+
+    /**
+     * Number of indices that all the windows hold together, unless there are so many that each one has the smallest
+     * size.
+     */
+    private static final int TOTAL_WINDOW_SIZE = 262144;
+
+    /**
+     * Merge of the runs of indices, each one tagged with the position of its subset.
+     */
+<span class="fc" id="L62">    private final USDAIndexMerge merge = new USDAIndexMerge();</span>
+
+    /**
+     * Temporary file with the sorted blocks. It is only created if a subset is not ascending.
+     */
+<span class="fc" id="L67">    private final ChunkStaging sorted = new ChunkStaging();</span>
+
+    /**
+     * Constructor.
+     *
+     * @param source  staging that holds the face indices, with its file access open.
+     * @param subsets face indices of each subset, in the order of the layer.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a staging ends before the indices.
+     */
+    USDAFaceSubsets(final ChunkStaging source, final List&lt;Subset&gt; subsets) throws IOException, GeometryDataException {
+<span class="fc" id="L78">        this(source, subsets, BLOCK_SIZE, TOTAL_WINDOW_SIZE);</span>
+<span class="fc" id="L79">    }</span>
+
+    /**
+     * Constructor with the sizes of the blocks and windows.
+     *
+     * @param source          staging that holds the face indices, with its file access open.
+     * @param subsets         face indices of each subset, in the order of the layer.
+     * @param blockSize       number of indices of each block that is sorted in the heap, 1 or more.
+     * @param totalWindowSize number of indices that the windows share.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a staging ends before the indices.
+     */
+    USDAFaceSubsets(final ChunkStaging source, final List&lt;Subset&gt; subsets, final int blockSize,
+<span class="fc" id="L92">                    final int totalWindowSize) throws IOException, GeometryDataException {</span>
+<span class="fc" id="L93">        var success = false;</span>
+        try {
+<span class="fc" id="L95">            var writing = false;</span>
+<span class="fc bfc" id="L96" title="All 2 branches covered.">            for (var i = 0; i &lt; subsets.size(); i++) {</span>
+<span class="fc" id="L97">                final var subset = subsets.get(i);</span>
+<span class="fc bfc" id="L98" title="All 2 branches covered.">                if (subset.count() == 0) {</span>
+<span class="fc" id="L99">                    continue;</span>
+                }
+<span class="fc bfc" id="L101" title="All 2 branches covered.">                if (subset.ascending()) {</span>
+<span class="fc" id="L102">                    merge.add(source, subset.offset(), subset.count(), i);</span>
+                } else {
+<span class="fc bfc" id="L104" title="All 2 branches covered.">                    if (!writing) {</span>
+<span class="fc" id="L105">                        sorted.begin();</span>
+<span class="fc" id="L106">                        writing = true;</span>
+                    }
+<span class="fc" id="L108">                    sortInBlocks(source, subset, i, blockSize);</span>
+                }
+            }
+<span class="fc bfc" id="L111" title="All 2 branches covered.">            if (writing) {</span>
+<span class="fc" id="L112">                sorted.end();</span>
+<span class="fc" id="L113">                sorted.openFileAccess();</span>
+            }
+<span class="fc" id="L115">            merge.start(totalWindowSize);</span>
+<span class="fc" id="L116">            success = true;</span>
+        } finally {
+<span class="fc bfc" id="L118" title="All 2 branches covered.">            if (!success) {</span>
+<span class="fc" id="L119">                sorted.close();</span>
+            }
+        }
+<span class="fc" id="L122">    }</span>
+
+    /**
+     * Deletes the temporary file of the sorted blocks. Every face is in no subset afterwards. It can be called any
+     * number of times.
+     */
+    @Override
+    public void close() {
+<span class="fc" id="L130">        merge.clear();</span>
+<span class="fc" id="L131">        sorted.close();</span>
+<span class="fc" id="L132">    }</span>
+
+    /**
+     * Gets the subset of a face. Faces must be asked for in ascending order, although some can be skipped and the same
+     * one can be asked for again.
+     *
+     * @param face number of the face, not lower than the one of the previous call.
+     * @return position in the list of subsets of the first one that contains the face, or {@link #NONE}.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a staging ends before the indices.
+     */
+    int subsetOf(final long face) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L144" title="All 4 branches covered.">        while (merge.hasValue() &amp;&amp; merge.value() &lt; face) {</span>
+<span class="fc" id="L145">            merge.advance();</span>
+        }
+<span class="fc bfc" id="L147" title="All 4 branches covered.">        return merge.hasValue() &amp;&amp; merge.value() == face ? merge.tag() : NONE;</span>
+    }
+
+    /**
+     * Gets the temporary file of the sorted blocks.
+     *
+     * @return path of the file, or null if every subset is ascending or it has been deleted.
+     */
+    Path getTemporaryFile() {
+<span class="fc" id="L156">        return sorted.getPath();</span>
+    }
+
+    /**
+     * Sorts the indices of a subset in blocks, writes them to the temporary file and adds a run for each block.
+     *
+     * @param source    staging that holds the face indices.
+     * @param subset    indices of the subset.
+     * @param index     position of the subset in the list.
+     * @param blockSize number of indices of each block.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the source ends before the indices.
+     */
+    private void sortInBlocks(final ChunkStaging source, final Subset subset, final int index, final int blockSize)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L171">        var done = 0L;</span>
+<span class="fc bfc" id="L172" title="All 2 branches covered.">        while (done &lt; subset.count()) {</span>
+<span class="fc" id="L173">            final var n = (int) Math.min(blockSize, subset.count() - done);</span>
+<span class="fc" id="L174">            final var block = source.readInts(subset.offset() + done * Integer.BYTES, Integer.BYTES, n);</span>
+<span class="fc" id="L175">            Arrays.sort(block);</span>
+<span class="fc" id="L176">            final var offset = sorted.position();</span>
+<span class="fc bfc" id="L177" title="All 2 branches covered.">            for (final var value : block) {</span>
+<span class="fc" id="L178">                sorted.putInt(value);</span>
+            }
+<span class="fc" id="L180">            merge.add(sorted, offset, n, index);</span>
+<span class="fc" id="L181">            done += n;</span>
+<span class="fc" id="L182">        }</span>
+<span class="fc" id="L183">    }</span>
+
+    /**
+     * Face indices of a subset.
+     *
+     * @param offset    position in bytes of the first index in the source staging.
+     * @param count     number of indices.
+     * @param ascending true if no index is lower than the one before it.
+     */
+<span class="fc" id="L192">    record Subset(long offset, long count, boolean ascending) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

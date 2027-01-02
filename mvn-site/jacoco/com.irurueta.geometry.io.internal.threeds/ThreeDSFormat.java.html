@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ThreeDSFormat.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.threeds</a> &gt; <span class="el_source">ThreeDSFormat.java</span></div><h1>ThreeDSFormat.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.threeds;
+
+import com.irurueta.geometry.io.ThreeDSChunk;
+
+/**
+ * Detects 3DS files from their leading bytes.
+ */
+public final class ThreeDSFormat {
+
+    /**
+     * Number of bytes of the head of a file that are needed to detect the format: the header of the first chunk and
+     * the header of its first child.
+     */
+    public static final int HEAD_SIZE = 2 * ThreeDSChunkReader.HEADER_SIZE;
+
+    /**
+     * Number of bytes of the identifier of a chunk.
+     */
+    private static final int ID_BYTES = 2;
+
+    /**
+     * Mask to read the unsigned value of a byte.
+     */
+    private static final int BYTE_MASK = 0xff;
+
+    /**
+     * Number of bits of a byte.
+     */
+    private static final int BYTE_BITS = 8;
+
+    /**
+     * Prevents instantiation.
+     */
+    private ThreeDSFormat() {
+    }
+
+    /**
+     * Indicates whether leading bytes of a file are those of a 3DS file: the first chunk is {@code M3DMAGIC}, its
+     * size is at least the size of a header and at most the length of the file, and, when it has room for a child,
+     * the first child is {@code M3D_VERSION}, {@code MDATA} or {@code KFDATA}.
+     *
+     * @param head       leading bytes of the file.
+     * @param length     number of valid bytes in {@code head}.
+     * @param fileLength length of the file in bytes.
+     * @return true if the bytes are those of a 3DS file, false otherwise.
+     */
+    public static boolean isThreeDSHead(final byte[] head, final int length, final long fileLength) {
+<span class="fc" id="L63">        final var header = ThreeDSChunkReader.HEADER_SIZE;</span>
+<span class="fc bfc" id="L64" title="All 4 branches covered.">        if (length &lt; header || readId(head, 0) != ThreeDSChunk.M3DMAGIC) {</span>
+<span class="fc" id="L65">            return false;</span>
+        }
+<span class="fc" id="L67">        final var size = readSize(head);</span>
+<span class="pc bpc" id="L68" title="1 of 4 branches missed.">        if (size &lt; header || size &gt; fileLength) {</span>
+<span class="fc" id="L69">            return false;</span>
+        }
+<span class="fc bfc" id="L71" title="All 2 branches covered.">        if (size &lt; HEAD_SIZE) {</span>
+<span class="fc" id="L72">            return true;</span>
+        }
+<span class="fc bfc" id="L74" title="All 2 branches covered.">        if (length &lt; HEAD_SIZE) {</span>
+<span class="fc" id="L75">            return false;</span>
+        }
+<span class="fc" id="L77">        final var childId = readId(head, header);</span>
+<span class="pc bpc" id="L78" title="2 of 6 branches missed.">        return childId == ThreeDSChunk.M3D_VERSION || childId == ThreeDSChunk.MDATA</span>
+                || childId == ThreeDSChunk.KFDATA;
+    }
+
+    /**
+     * Reads the identifier of a chunk.
+     *
+     * @param head   bytes to read from.
+     * @param offset offset of the identifier.
+     * @return identifier of the chunk.
+     */
+    private static int readId(final byte[] head, final int offset) {
+<span class="fc" id="L90">        return (head[offset] &amp; BYTE_MASK) | ((head[offset + 1] &amp; BYTE_MASK) &lt;&lt; BYTE_BITS);</span>
+    }
+
+    /**
+     * Reads the size of the first chunk of the head.
+     *
+     * @param head bytes to read from.
+     * @return size of the chunk.
+     */
+    private static long readSize(final byte[] head) {
+<span class="fc" id="L100">        var size = 0L;</span>
+<span class="fc bfc" id="L101" title="All 2 branches covered.">        for (var i = Integer.BYTES - 1; i &gt;= 0; i--) {</span>
+<span class="fc" id="L102">            size = (size &lt;&lt; BYTE_BITS) | (head[ID_BYTES + i] &amp; BYTE_MASK);</span>
+        }
+<span class="fc" id="L104">        return size;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

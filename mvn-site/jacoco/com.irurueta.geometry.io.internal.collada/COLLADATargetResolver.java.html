@@ -1,0 +1,436 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>COLLADATargetResolver.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.collada</a> &gt; <span class="el_source">COLLADATargetResolver.java</span></div><h1>COLLADATargetResolver.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.collada;
+
+import com.irurueta.geometry.io.TransformOperation;
+import com.irurueta.geometry.io.internal.collada.COLLADAModel.Camera;
+import com.irurueta.geometry.io.internal.collada.COLLADAModel.Effect;
+import com.irurueta.geometry.io.internal.collada.COLLADAModel.Node;
+import com.irurueta.geometry.io.internal.collada.COLLADAModel.Property;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.regex.Pattern;
+
+/**
+ * Resolves the targets of the channels of a COLLADA document: {@code id/sid/sid}, optionally followed by
+ * {@code .MEMBER}, {@code (i)} or {@code (i)(j)}. The last scoped identifier is searched in the element of the
+ * identifier, whatever the ones in between are: the operations of a node, the parameters and the shading properties of
+ * an effect, or the values of a camera. The members are {@code X}, {@code Y}, {@code Z} and {@code ANGLE} of
+ * operations of nodes, and {@code R}, {@code G}, {@code B} and {@code A} of colors. {@code (i)(j)} is the element of a
+ * matrix in column {@code i} and row {@code j}.
+ * &lt;p&gt;
+ * The weights of morph controllers have their own syntax, without {@code /}: the identifier of the source of the
+ * weights, or of its {@code float_array}, selects all of them, and {@code id(i)} the weight that the accessor of that
+ * source has at position {@code i} of the array.
+ * &lt;p&gt;
+ * Targets that do not exist, or that the scene does not model (lights, shininess, other values of controllers,
+ * textures, {@code extra} elements and members that do not fit in the element), are not resolved.
+ */
+final class COLLADATargetResolver {
+
+    /**
+     * Number of rows and columns of a matrix.
+     */
+    private static final int MATRIX_SIZE = 4;
+
+    /**
+     * Position of the angle among the values of an axis rotation.
+     */
+    private static final int ROTATION_ANGLE = 3;
+
+    /**
+     * Members of vectors, in the order of their values.
+     */
+    private static final String VECTOR_MEMBERS = &quot;XYZ&quot;;
+
+    /**
+     * Members of colors, in the order of their values.
+     */
+    private static final String COLOR_MEMBERS = &quot;RGBA&quot;;
+
+    /**
+     * Member of the angle of a rotation or a skew.
+     */
+    private static final String ANGLE_MEMBER = &quot;ANGLE&quot;;
+
+    /**
+     * Segment with one or two indices: name, first index and optional second index.
+     */
+<span class="fc" id="L73">    private static final Pattern INDICES = Pattern.compile(&quot;([^()]*)\\((\\d{1,4})\\)(?:\\((\\d{1,4})\\))?&quot;);</span>
+
+    /**
+     * Identifier of a source of morph weights followed by one index, which fits in an {@code int}.
+     */
+<span class="fc" id="L78">    private static final Pattern WEIGHT_INDEX = Pattern.compile(&quot;(.+)\\((\\d{1,9})\\)&quot;);</span>
+
+    /**
+     * Shading properties of effects that can be animated.
+     */
+<span class="fc" id="L83">    private static final List&lt;String&gt; PROPERTIES = List.of(COLLADAModel.AMBIENT, COLLADAModel.DIFFUSE,</span>
+            COLLADAModel.SPECULAR, COLLADAModel.EMISSION, COLLADAModel.TRANSPARENT, COLLADAModel.TRANSPARENCY);
+
+    /**
+     * Document.
+     */
+    private final COLLADAModel model;
+
+    /**
+     * Constructor.
+     *
+     * @param model document, read with animated reading enabled.
+     */
+<span class="fc" id="L96">    COLLADATargetResolver(final COLLADAModel model) {</span>
+<span class="fc" id="L97">        this.model = model;</span>
+<span class="fc" id="L98">    }</span>
+
+    /**
+     * Resolves the target of a channel.
+     *
+     * @param target value of the {@code target} attribute, or null.
+     * @return element and range of its values, or empty if the channel must be skipped.
+     */
+    Optional&lt;Target&gt; resolve(final String target) {
+<span class="fc bfc" id="L107" title="All 2 branches covered.">        if (target == null) {</span>
+<span class="fc" id="L108">            return Optional.empty();</span>
+        }
+<span class="fc" id="L110">        final var text = target.trim();</span>
+<span class="fc" id="L111">        final var first = text.indexOf('/');</span>
+<span class="fc bfc" id="L112" title="All 2 branches covered.">        if (first &lt; 0) {</span>
+<span class="fc" id="L113">            return resolveMorph(text);</span>
+        }
+<span class="fc" id="L115">        final var id = text.substring(0, first);</span>
+<span class="fc" id="L116">        final var selection = Selection.parse(text.substring(text.lastIndexOf('/') + 1));</span>
+<span class="fc bfc" id="L117" title="All 2 branches covered.">        if (selection == null) {</span>
+<span class="fc" id="L118">            return Optional.empty();</span>
+        }
+
+<span class="fc" id="L121">        final var node = model.getNodes().get(id);</span>
+<span class="fc bfc" id="L122" title="All 2 branches covered.">        if (node != null) {</span>
+<span class="fc" id="L123">            return resolveNode(node, selection);</span>
+        }
+<span class="fc" id="L125">        final var effect = model.getEffects().get(id);</span>
+<span class="fc bfc" id="L126" title="All 2 branches covered.">        if (effect != null) {</span>
+<span class="fc" id="L127">            return resolveEffect(id, effect, selection);</span>
+        }
+<span class="fc" id="L129">        final var camera = model.getCameras().get(id);</span>
+<span class="fc bfc" id="L130" title="All 2 branches covered.">        return camera != null ? resolveCamera(id, camera, selection) : Optional.empty();</span>
+    }
+
+    /**
+     * Resolves the target of the weights of a morph controller.
+     *
+     * @param text target without {@code /}.
+     * @return target, or empty.
+     */
+    private Optional&lt;Target&gt; resolveMorph(final String text) {
+<span class="fc" id="L140">        final var sources = model.getMorphWeightSources();</span>
+<span class="fc" id="L141">        final var all = sources.get(text);</span>
+<span class="fc bfc" id="L142" title="All 2 branches covered.">        if (all != null) {</span>
+<span class="fc" id="L143">            return Optional.of(new MorphTarget(all.controller(), 0, all.count()));</span>
+        }
+<span class="fc" id="L145">        final var matcher = WEIGHT_INDEX.matcher(text);</span>
+<span class="fc bfc" id="L146" title="All 2 branches covered.">        if (!matcher.matches()) {</span>
+<span class="fc" id="L147">            return Optional.empty();</span>
+        }
+<span class="fc" id="L149">        final var source = sources.get(matcher.group(1));</span>
+<span class="fc bfc" id="L150" title="All 2 branches covered.">        if (source == null) {</span>
+<span class="fc" id="L151">            return Optional.empty();</span>
+        }
+<span class="fc" id="L153">        final var position = Integer.parseInt(matcher.group(2)) - source.offset();</span>
+<span class="fc bfc" id="L154" title="All 6 branches covered.">        if (position &lt; 0 || position % source.stride() != 0 || position / source.stride() &gt;= source.count()) {</span>
+<span class="fc" id="L155">            return Optional.empty();</span>
+        }
+<span class="fc" id="L157">        return Optional.of(new MorphTarget(source.controller(), position / source.stride(), 1));</span>
+    }
+
+    /**
+     * Resolves the target of an operation of a node.
+     *
+     * @param node      node.
+     * @param selection scoped identifier and member or indices.
+     * @return target, or empty.
+     */
+    private static Optional&lt;Target&gt; resolveNode(final Node node, final Selection selection) {
+<span class="fc" id="L168">        final var operations = node.operations();</span>
+<span class="fc bfc" id="L169" title="All 2 branches covered.">        for (var i = 0; i &lt; operations.size(); i++) {</span>
+<span class="fc" id="L170">            final var operation = operations.get(i);</span>
+<span class="fc bfc" id="L171" title="All 2 branches covered.">            if (selection.sid().equals(operation.getName())) {</span>
+<span class="fc" id="L172">                final var index = i;</span>
+<span class="fc" id="L173">                return range(operation, selection)</span>
+<span class="fc" id="L174">                        .map(range -&gt; new NodeTarget(node, index, range.first(), range.count()));</span>
+            }
+        }
+<span class="fc" id="L177">        return Optional.empty();</span>
+    }
+
+    /**
+     * Gets the values of an operation that are selected.
+     *
+     * @param operation operation.
+     * @param selection member or indices.
+     * @return range, or empty if it does not fit in the operation.
+     */
+    private static Optional&lt;Range&gt; range(final TransformOperation operation, final Selection selection) {
+<span class="fc" id="L188">        final var type = operation.getType();</span>
+<span class="fc" id="L189">        final var count = operation.getValues().length;</span>
+<span class="fc bfc" id="L190" title="All 2 branches covered.">        if (selection.member() != null) {</span>
+<span class="fc bfc" id="L191" title="All 2 branches covered.">            final var position = ANGLE_MEMBER.equals(selection.member())</span>
+<span class="fc" id="L192">                    ? angle(type) : vectorPosition(type, selection.member());</span>
+<span class="fc bfc" id="L193" title="All 2 branches covered.">            return position &lt; 0 ? Optional.empty() : Optional.of(new Range(position, 1));</span>
+        }
+<span class="fc bfc" id="L195" title="All 2 branches covered.">        if (selection.first() == null) {</span>
+<span class="fc" id="L196">            return Optional.of(new Range(0, count));</span>
+        }
+<span class="fc" id="L198">        final int first = selection.first();</span>
+<span class="fc bfc" id="L199" title="All 2 branches covered.">        if (type == TransformOperation.Type.MATRIX) {</span>
+            // only both indices select an element of a matrix, which is stored by columns
+<span class="fc" id="L201">            final var second = selection.second();</span>
+<span class="fc bfc" id="L202" title="All 6 branches covered.">            return second != null &amp;&amp; first &lt; MATRIX_SIZE &amp;&amp; second &lt; MATRIX_SIZE</span>
+<span class="fc" id="L203">                    ? Optional.of(new Range(first * MATRIX_SIZE + second, 1)) : Optional.empty();</span>
+        }
+<span class="fc bfc" id="L205" title="All 4 branches covered.">        return selection.second() == null &amp;&amp; first &lt; count ? Optional.of(new Range(first, 1)) : Optional.empty();</span>
+    }
+
+    /**
+     * Gets the position of a member of a vector in an operation.
+     *
+     * @param type   type of operation.
+     * @param member name of the member.
+     * @return position, or -1 if the operation does not have it.
+     */
+    private static int vectorPosition(final TransformOperation.Type type, final String member) {
+<span class="fc bfc" id="L216" title="All 2 branches covered.">        return switch (type) {</span>
+<span class="fc" id="L217">            case TRANSLATION, SCALE, AXIS_ROTATION -&gt; positionIn(VECTOR_MEMBERS, member);</span>
+<span class="fc" id="L218">            default -&gt; -1;</span>
+        };
+    }
+
+    /**
+     * Gets the position of a member among those of a kind of value.
+     *
+     * @param members names of the members, of one character each.
+     * @param member  name of the member.
+     * @return position, or -1 if it is not one of them.
+     */
+    private static int positionIn(final String members, final String member) {
+<span class="fc bfc" id="L230" title="All 2 branches covered.">        return member.length() == 1 ? members.indexOf(member) : -1;</span>
+    }
+
+    /**
+     * Gets the position of the angle of an operation.
+     *
+     * @param type type of operation.
+     * @return position, or -1 if it has no angle.
+     */
+    private static int angle(final TransformOperation.Type type) {
+<span class="fc bfc" id="L240" title="All 3 branches covered.">        return switch (type) {</span>
+<span class="fc" id="L241">            case AXIS_ROTATION -&gt; ROTATION_ANGLE;</span>
+<span class="fc" id="L242">            case SKEW -&gt; 0;</span>
+<span class="fc" id="L243">            default -&gt; -1;</span>
+        };
+    }
+
+    /**
+     * Resolves the target of a parameter or a shading property of an effect.
+     *
+     * @param id        identifier of the effect.
+     * @param effect    effect.
+     * @param selection scoped identifier and member or indices.
+     * @return target, or empty.
+     */
+    private static Optional&lt;Target&gt; resolveEffect(final String id, final Effect effect, final Selection selection) {
+<span class="fc" id="L256">        final var sid = selection.sid();</span>
+<span class="fc" id="L257">        final var names = new ArrayList&lt;String&gt;();</span>
+<span class="fc" id="L258">        float[] value = null;</span>
+<span class="fc bfc" id="L259" title="All 2 branches covered.">        for (final var name : PROPERTIES) {</span>
+<span class="fc" id="L260">            final var property = effect.properties().get(name);</span>
+<span class="pc bpc" id="L261" title="1 of 6 branches missed.">            if (property != null &amp;&amp; sid.equals(property.sid()) &amp;&amp; property.value() != null) {</span>
+<span class="fc" id="L262">                names.add(name);</span>
+<span class="fc" id="L263">                value = property.value();</span>
+            }
+<span class="fc" id="L265">        }</span>
+<span class="fc" id="L266">        final var param = effect.params().get(sid);</span>
+<span class="fc bfc" id="L267" title="All 6 branches covered.">        if (names.isEmpty() &amp;&amp; param != null &amp;&amp; param.value() != null) {</span>
+<span class="fc" id="L268">            value = param.value();</span>
+<span class="fc bfc" id="L269" title="All 2 branches covered.">            for (final var name : PROPERTIES) {</span>
+<span class="fc bfc" id="L270" title="All 2 branches covered.">                if (refersTo(effect.properties().get(name), sid)) {</span>
+<span class="fc" id="L271">                    names.add(name);</span>
+                }
+<span class="fc" id="L273">            }</span>
+        }
+<span class="fc bfc" id="L275" title="All 2 branches covered.">        if (names.isEmpty()) {</span>
+<span class="fc" id="L276">            return Optional.empty();</span>
+        }
+<span class="fc" id="L278">        return componentRange(value.length, selection)</span>
+<span class="fc" id="L279">                .map(range -&gt; new EffectTarget(id, names, range.first(), range.count()));</span>
+    }
+
+    /**
+     * Checks whether the value of a property is that of a parameter.
+     *
+     * @param property property, or null.
+     * @param sid      scoped identifier of the parameter.
+     * @return true if it is.
+     */
+    private static boolean refersTo(final Property property, final String sid) {
+<span class="fc bfc" id="L290" title="All 6 branches covered.">        return property != null &amp;&amp; property.value() == null &amp;&amp; sid.equals(property.param());</span>
+    }
+
+    /**
+     * Gets the values of a color or a number that are selected.
+     *
+     * @param count     number of values: more than one for a color.
+     * @param selection member or indices.
+     * @return range, or empty if it does not fit.
+     */
+    private static Optional&lt;Range&gt; componentRange(final int count, final Selection selection) {
+<span class="fc bfc" id="L301" title="All 2 branches covered.">        if (selection.member() != null) {</span>
+<span class="fc" id="L302">            final var position = positionIn(COLOR_MEMBERS, selection.member());</span>
+<span class="fc bfc" id="L303" title="All 6 branches covered.">            return count &gt; 1 &amp;&amp; position &gt;= 0 &amp;&amp; position &lt; count</span>
+<span class="fc" id="L304">                    ? Optional.of(new Range(position, 1)) : Optional.empty();</span>
+        }
+<span class="fc bfc" id="L306" title="All 2 branches covered.">        if (selection.first() == null) {</span>
+<span class="fc" id="L307">            return Optional.of(new Range(0, count));</span>
+        }
+<span class="fc bfc" id="L309" title="All 4 branches covered.">        return selection.second() == null &amp;&amp; selection.first() &lt; count</span>
+<span class="fc" id="L310">                ? Optional.of(new Range(selection.first(), 1)) : Optional.empty();</span>
+    }
+
+    /**
+     * Resolves the target of a value of a camera.
+     *
+     * @param id        identifier of the camera.
+     * @param camera    camera.
+     * @param selection scoped identifier and member or indices.
+     * @return target, or empty.
+     */
+    private static Optional&lt;Target&gt; resolveCamera(final String id, final Camera camera, final Selection selection) {
+        // a camera value is a single number, which has no members
+<span class="fc bfc" id="L323" title="All 4 branches covered.">        if (selection.member() != null || componentRange(1, selection).isEmpty()) {</span>
+<span class="fc" id="L324">            return Optional.empty();</span>
+        }
+<span class="fc" id="L326">        return camera.values().entrySet().stream()</span>
+<span class="fc" id="L327">                .filter(entry -&gt; selection.sid().equals(entry.getValue().sid()))</span>
+<span class="fc" id="L328">                .map(entry -&gt; (Target) new CameraTarget(id, entry.getKey()))</span>
+<span class="fc" id="L329">                .findFirst();</span>
+    }
+
+    /**
+     * Element that a channel animates.
+     */
+    sealed interface Target permits NodeTarget, EffectTarget, CameraTarget, MorphTarget {
+    }
+
+    /**
+     * Values of an operation of a node.
+     *
+     * @param node      node of the document.
+     * @param operation position of the operation in {@link Node#operations()}.
+     * @param first     first value, in the order of {@link TransformOperation#getValues()}. Matrices are stored by
+     *                  columns, whereas those of the document are written by rows. Angles are in radians in the
+     *                  operation, and in degrees in the document.
+     * @param count     number of values.
+     */
+<span class="fc" id="L348">    record NodeTarget(Node node, int operation, int first, int count) implements Target {</span>
+    }
+
+    /**
+     * Values of a color or number of an effect.
+     *
+     * @param effect     identifier of the effect.
+     * @param properties names of the shading properties that have the value, which are several if a parameter is used
+     *                   by several of them.
+     * @param first      first component.
+     * @param count      number of components.
+     */
+    record EffectTarget(String effect, List&lt;String&gt; properties, int first, int count) implements Target {
+
+        /**
+         * Copies the list.
+         */
+<span class="fc" id="L365">        EffectTarget {</span>
+<span class="fc" id="L366">            properties = List.copyOf(properties);</span>
+<span class="fc" id="L367">        }</span>
+    }
+
+    /**
+     * Value of a camera.
+     *
+     * @param camera  identifier of the camera.
+     * @param element name of the element of the value, as in {@link Camera#values()}.
+     */
+<span class="fc" id="L376">    record CameraTarget(String camera, String element) implements Target {</span>
+    }
+
+    /**
+     * Consecutive weights of a morph controller.
+     *
+     * @param controller identifier of the controller.
+     * @param first      first weight.
+     * @param count      number of weights.
+     */
+<span class="fc" id="L386">    record MorphTarget(String controller, int first, int count) implements Target {</span>
+    }
+
+    /**
+     * Range of values.
+     *
+     * @param first first value.
+     * @param count number of values.
+     */
+<span class="fc" id="L395">    private record Range(int first, int count) {</span>
+    }
+
+    /**
+     * Last segment of a target.
+     *
+     * @param sid    scoped identifier.
+     * @param member name of the member, or null.
+     * @param first  first index, or null.
+     * @param second second index, or null.
+     */
+<span class="fc" id="L406">    private record Selection(String sid, String member, Integer first, Integer second) {</span>
+
+        /**
+         * Parses the last segment of a target.
+         *
+         * @param segment segment.
+         * @return selection, or null if its indices are malformed.
+         */
+        private static Selection parse(final String segment) {
+<span class="fc bfc" id="L415" title="All 2 branches covered.">            if (segment.indexOf('(') &gt;= 0) {</span>
+<span class="fc" id="L416">                final var matcher = INDICES.matcher(segment);</span>
+<span class="fc bfc" id="L417" title="All 2 branches covered.">                if (!matcher.matches()) {</span>
+<span class="fc" id="L418">                    return null;</span>
+                }
+<span class="fc" id="L420">                final var second = matcher.group(3);</span>
+<span class="fc" id="L421">                return new Selection(matcher.group(1), null, Integer.valueOf(matcher.group(2)),</span>
+<span class="fc bfc" id="L422" title="All 2 branches covered.">                        second != null ? Integer.valueOf(second) : null);</span>
+            }
+<span class="fc" id="L424">            final var dot = segment.lastIndexOf('.');</span>
+<span class="fc bfc" id="L425" title="All 2 branches covered.">            if (dot &gt;= 0) {</span>
+<span class="fc" id="L426">                final var member = segment.substring(dot + 1);</span>
+<span class="fc bfc" id="L427" title="All 4 branches covered.">                if (ANGLE_MEMBER.equals(member) || positionIn(VECTOR_MEMBERS, member) &gt;= 0</span>
+<span class="fc bfc" id="L428" title="All 2 branches covered.">                        || positionIn(COLOR_MEMBERS, member) &gt;= 0) {</span>
+<span class="fc" id="L429">                    return new Selection(segment.substring(0, dot), member, null, null);</span>
+                }
+            }
+<span class="fc" id="L432">            return new Selection(segment, null, null, null);</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

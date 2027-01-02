@@ -1,0 +1,513 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>COLMAPCameraModel.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.sfm</a> &gt; <span class="el_source">COLMAPCameraModel.java</span></div><h1>COLMAPCameraModel.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.sfm;
+
+import com.irurueta.geometry.InhomogeneousPoint2D;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.Point2D;
+import com.irurueta.geometry.distortion.BrownConradyDistortion;
+import com.irurueta.geometry.distortion.Distortion;
+import com.irurueta.geometry.distortion.FieldOfViewDistortion;
+import com.irurueta.geometry.distortion.KannalaBrandtDistortion;
+import com.irurueta.geometry.distortion.RadialDistortion;
+import com.irurueta.geometry.distortion.RationalDistortion;
+import com.irurueta.geometry.distortion.ThinPrismFisheyeDistortion;
+import com.irurueta.geometry.distortion.estimators.LMSERadialDistortionEstimator;
+import com.irurueta.geometry.io.SfMCamera;
+import java.util.ArrayList;
+import java.util.Arrays;
+
+/**
+ * Camera models of COLMAP ({@code sensor/models.h}), with the mapping of each one to the types of
+ * {@code irurueta-geometry}: {@link PinholeCameraIntrinsicParameters} and the classes of the
+ * {@code com.irurueta.geometry.distortion} package. Parameters of COLMAP are in pixels for the focal length and
+ * the principal point, and the distortion is applied to normalised coordinates, as the {@link Distortion} classes
+ * do.
+ * &lt;p&gt;
+ * Mapping: {@code SIMPLE_PINHOLE} and {@code PINHOLE} have no distortion; {@code SIMPLE_RADIAL} and {@code RADIAL}
+ * use {@link RadialDistortion}; {@code OPENCV} uses {@link BrownConradyDistortion} with {@code k3 = 0};
+ * {@code FULL_OPENCV} uses {@link RationalDistortion}; {@code OPENCV_FISHEYE}, {@code SIMPLE_RADIAL_FISHEYE} and
+ * {@code RADIAL_FISHEYE} use {@link KannalaBrandtDistortion} (missing terms are 0); {@code FOV} uses
+ * {@link FieldOfViewDistortion}; {@code THIN_PRISM_FISHEYE} uses {@link ThinPrismFisheyeDistortion}.
+ * {@code RAD_TAN_THIN_PRISM_FISHEYE} and any unknown model have no equivalent in {@code irurueta-geometry}: their
+ * parameters are kept raw and the camera is not representable.
+ */
+<span class="fc" id="L48">public enum COLMAPCameraModel {</span>
+
+    /**
+     * Parameters: f, cx, cy.
+     */
+<span class="fc" id="L53">    SIMPLE_PINHOLE(0, 3),</span>
+
+    /**
+     * Parameters: fx, fy, cx, cy.
+     */
+<span class="fc" id="L58">    PINHOLE(1, 4),</span>
+
+    /**
+     * Parameters: f, cx, cy, k.
+     */
+<span class="fc" id="L63">    SIMPLE_RADIAL(2, 4),</span>
+
+    /**
+     * Parameters: f, cx, cy, k1, k2.
+     */
+<span class="fc" id="L68">    RADIAL(3, 5),</span>
+
+    /**
+     * Parameters: fx, fy, cx, cy, k1, k2, p1, p2.
+     */
+<span class="fc" id="L73">    OPENCV(4, 8),</span>
+
+    /**
+     * Parameters: fx, fy, cx, cy, k1, k2, k3, k4.
+     */
+<span class="fc" id="L78">    OPENCV_FISHEYE(5, 8),</span>
+
+    /**
+     * Parameters: fx, fy, cx, cy, k1, k2, p1, p2, k3, k4, k5, k6.
+     */
+<span class="fc" id="L83">    FULL_OPENCV(6, 12),</span>
+
+    /**
+     * Parameters: fx, fy, cx, cy, omega.
+     */
+<span class="fc" id="L88">    FOV(7, 5),</span>
+
+    /**
+     * Parameters: f, cx, cy, k.
+     */
+<span class="fc" id="L93">    SIMPLE_RADIAL_FISHEYE(8, 4),</span>
+
+    /**
+     * Parameters: f, cx, cy, k1, k2.
+     */
+<span class="fc" id="L98">    RADIAL_FISHEYE(9, 5),</span>
+
+    /**
+     * Parameters: fx, fy, cx, cy, k1, k2, p1, p2, k3, k4, sx1, sy1.
+     */
+<span class="fc" id="L103">    THIN_PRISM_FISHEYE(10, 12),</span>
+
+    /**
+     * Parameters: fx, fy, cx, cy, k0..k5, p0, p1, s0..s3. Not representable in {@code irurueta-geometry}.
+     */
+<span class="fc" id="L108">    RAD_TAN_THIN_PRISM_FISHEYE(11, 16);</span>
+
+    /**
+     * Prefix of the name of the model of a camera whose model id is not known.
+     */
+    public static final String UNKNOWN_PREFIX = &quot;UNKNOWN_&quot;;
+
+    /**
+     * Number of points per side of the grid used to fit a radial distortion.
+     */
+    private static final int GRID_SIZE = 9;
+
+    /**
+     * Number of parameters of a Brown-Conrady distortion.
+     */
+    private static final int BROWN_CONRADY_PARAMETERS = 5;
+
+    /**
+     * Number of parameters of a Kannala-Brandt distortion.
+     */
+    private static final int KANNALA_BRANDT_PARAMETERS = 4;
+
+    /**
+     * Index of the principal point in the parameters of the models with a single focal length.
+     */
+    private static final int SINGLE_FOCAL_CX = 1;
+
+    /**
+     * Index of the principal point in the parameters of the models with two focal lengths.
+     */
+    private static final int TWO_FOCAL_CX = 2;
+
+    /**
+     * Number of parameters of the intrinsics of the models with two focal lengths.
+     */
+    private static final int TWO_FOCAL_INTRINSICS = 4;
+
+    /**
+     * Number of parameters of the intrinsics of the models with a single focal length.
+     */
+    private static final int SINGLE_FOCAL_INTRINSICS = 3;
+
+    /**
+     * Identifier of the model in COLMAP files.
+     */
+    private final int id;
+
+    /**
+     * Number of parameters.
+     */
+    private final int parameterCount;
+
+    /**
+     * Constructor.
+     *
+     * @param id             identifier of the model.
+     * @param parameterCount number of parameters.
+     */
+<span class="fc" id="L166">    COLMAPCameraModel(final int id, final int parameterCount) {</span>
+<span class="fc" id="L167">        this.id = id;</span>
+<span class="fc" id="L168">        this.parameterCount = parameterCount;</span>
+<span class="fc" id="L169">    }</span>
+
+    /**
+     * Gets the identifier of the model in COLMAP binary files.
+     *
+     * @return identifier.
+     */
+    public int getId() {
+<span class="fc" id="L177">        return id;</span>
+    }
+
+    /**
+     * Gets the number of parameters.
+     *
+     * @return number of parameters.
+     */
+    public int getParameterCount() {
+<span class="fc" id="L186">        return parameterCount;</span>
+    }
+
+    /**
+     * Finds a model by identifier.
+     *
+     * @param id identifier.
+     * @return model, or null when unknown.
+     */
+    public static COLMAPCameraModel fromId(final int id) {
+<span class="fc bfc" id="L196" title="All 2 branches covered.">        for (final var model : values()) {</span>
+<span class="fc bfc" id="L197" title="All 2 branches covered.">            if (model.id == id) {</span>
+<span class="fc" id="L198">                return model;</span>
+            }
+        }
+<span class="fc" id="L201">        return null;</span>
+    }
+
+    /**
+     * Finds a model by name.
+     *
+     * @param name name, such as {@code OPENCV}.
+     * @return model, or null when unknown.
+     */
+    public static COLMAPCameraModel fromName(final String name) {
+<span class="fc bfc" id="L211" title="All 2 branches covered.">        for (final var model : values()) {</span>
+<span class="fc bfc" id="L212" title="All 2 branches covered.">            if (model.name().equals(name)) {</span>
+<span class="fc" id="L213">                return model;</span>
+            }
+        }
+<span class="fc" id="L216">        return null;</span>
+    }
+
+    /**
+     * Creates a camera with the parameters of a model that is not known. Its parameters are kept raw.
+     *
+     * @param id      identifier of the camera.
+     * @param modelId identifier of the unknown model.
+     * @param width   width in pixels.
+     * @param height  height in pixels.
+     * @param params  parameters.
+     * @return camera, not representable.
+     */
+    static SfMCamera unknownCamera(final long id, final int modelId, final int width, final int height,
+                                   final double[] params) {
+<span class="fc" id="L231">        return new SfMCamera(id, UNKNOWN_PREFIX + modelId, width, height, null, null, params);</span>
+    }
+
+    /**
+     * Creates a camera from the parameters of this model.
+     *
+     * @param cameraId identifier of the camera.
+     * @param width  width in pixels.
+     * @param height height in pixels.
+     * @param params parameters, in the order of COLMAP. They are kept as raw parameters.
+     * @return camera. It is not representable for {@link #RAD_TAN_THIN_PRISM_FISHEYE}.
+     * @throws IllegalArgumentException if the number of parameters is not the one of the model.
+     */
+    SfMCamera toCamera(final long cameraId, final int width, final int height, final double[] params) {
+<span class="fc bfc" id="L245" title="All 2 branches covered.">        if (params.length != parameterCount) {</span>
+<span class="fc" id="L246">            throw new IllegalArgumentException(&quot;wrong number of parameters for &quot; + name());</span>
+        }
+<span class="fc bfc" id="L248" title="All 2 branches covered.">        if (this == RAD_TAN_THIN_PRISM_FISHEYE) {</span>
+<span class="fc" id="L249">            return new SfMCamera(cameraId, name(), width, height, null, null, params);</span>
+        }
+<span class="fc" id="L251">        final var single = hasSingleFocalLength();</span>
+<span class="fc bfc" id="L252" title="All 2 branches covered.">        final var intrinsicCount = single ? SINGLE_FOCAL_INTRINSICS : TWO_FOCAL_INTRINSICS;</span>
+<span class="fc bfc" id="L253" title="All 2 branches covered.">        final var intrinsics = single</span>
+<span class="fc" id="L254">                ? new PinholeCameraIntrinsicParameters(params[0], params[0], params[SINGLE_FOCAL_CX],</span>
+                params[SINGLE_FOCAL_CX + 1], 0.0)
+<span class="fc" id="L256">                : new PinholeCameraIntrinsicParameters(params[0], params[1], params[TWO_FOCAL_CX],</span>
+                params[TWO_FOCAL_CX + 1], 0.0);
+<span class="fc" id="L258">        final var d = Arrays.copyOfRange(params, intrinsicCount, params.length);</span>
+<span class="fc bfc" id="L259" title="All 7 branches covered.">        final var distortion = switch (this) {</span>
+<span class="fc" id="L260">            case SIMPLE_PINHOLE, PINHOLE, RAD_TAN_THIN_PRISM_FISHEYE -&gt; null;</span>
+<span class="fc" id="L261">            case SIMPLE_RADIAL, RADIAL -&gt; new RadialDistortion(d);</span>
+<span class="fc" id="L262">            case OPENCV -&gt; new BrownConradyDistortion(Arrays.copyOf(d, BROWN_CONRADY_PARAMETERS));</span>
+<span class="fc" id="L263">            case FULL_OPENCV -&gt; new RationalDistortion(d);</span>
+            case OPENCV_FISHEYE, SIMPLE_RADIAL_FISHEYE, RADIAL_FISHEYE -&gt;
+<span class="fc" id="L265">                    new KannalaBrandtDistortion(Arrays.copyOf(d, KANNALA_BRANDT_PARAMETERS));</span>
+<span class="fc" id="L266">            case FOV -&gt; new FieldOfViewDistortion(d);</span>
+<span class="fc" id="L267">            case THIN_PRISM_FISHEYE -&gt; new ThinPrismFisheyeDistortion(d);</span>
+        };
+<span class="fc" id="L269">        return new SfMCamera(cameraId, name(), width, height, intrinsics, distortion, params);</span>
+    }
+
+    /**
+     * Gets the model of COLMAP that is closest to a camera. The model of the camera is kept when it is a COLMAP
+     * model that can hold it. Otherwise the model is chosen from its distortion: none gives {@link #PINHOLE}, a
+     * Brown radial distortion gives {@link #SIMPLE_RADIAL} or {@link #RADIAL} (or {@link #OPENCV} when the focal
+     * lengths differ), Brown-Conrady gives {@link #OPENCV} or {@link #FULL_OPENCV}, rational gives
+     * {@link #FULL_OPENCV}, Kannala-Brandt gives {@link #OPENCV_FISHEYE}, field of view gives {@link #FOV}, thin
+     * prism fisheye gives {@link #THIN_PRISM_FISHEYE}, and any other distortion (inverse, division) is
+     * approximated by {@link #RADIAL} (or {@link #OPENCV} when the focal lengths differ).
+     *
+     * @param camera camera.
+     * @return model of COLMAP.
+     * @throws IllegalArgumentException if the camera is null, or it is not representable and its raw parameters
+     *                                  are not those of a COLMAP model.
+     */
+    public static COLMAPCameraModel closestTo(final SfMCamera camera) {
+<span class="fc bfc" id="L287" title="All 2 branches covered.">        if (camera == null) {</span>
+<span class="fc" id="L288">            throw new IllegalArgumentException(&quot;camera must not be null&quot;);</span>
+        }
+<span class="fc" id="L290">        final var named = fromName(camera.getModelName());</span>
+<span class="fc bfc" id="L291" title="All 2 branches covered.">        if (!camera.isRepresentable()) {</span>
+<span class="pc bpc" id="L292" title="1 of 4 branches missed.">            if (named != null &amp;&amp; camera.getRawParameters().length == named.parameterCount) {</span>
+<span class="fc" id="L293">                return named;</span>
+            }
+<span class="fc" id="L295">            throw new IllegalArgumentException(&quot;camera is not representable&quot;);</span>
+        }
+<span class="pc bpc" id="L297" title="1 of 6 branches missed.">        if (named != null &amp;&amp; named != RAD_TAN_THIN_PRISM_FISHEYE &amp;&amp; named.accepts(camera)) {</span>
+<span class="fc" id="L298">            return named;</span>
+        }
+<span class="fc" id="L300">        final var intrinsics = camera.getIntrinsics();</span>
+<span class="fc bfc" id="L301" title="All 2 branches covered.">        final var sameFocal = intrinsics.getHorizontalFocalLength() == intrinsics.getVerticalFocalLength();</span>
+<span class="fc" id="L302">        final var distortion = camera.getDistortion();</span>
+<span class="fc bfc" id="L303" title="All 2 branches covered.">        if (distortion == null) {</span>
+<span class="fc" id="L304">            return PINHOLE;</span>
+        }
+<span class="fc bfc" id="L306" title="All 2 branches covered.">        if (distortion instanceof RadialDistortion radial) {</span>
+<span class="fc bfc" id="L307" title="All 2 branches covered.">            if (!sameFocal) {</span>
+<span class="fc" id="L308">                return OPENCV;</span>
+            }
+<span class="fc bfc" id="L310" title="All 2 branches covered.">            return radial.getKParams().length &lt;= 1 ? SIMPLE_RADIAL : RADIAL;</span>
+        }
+<span class="fc bfc" id="L312" title="All 2 branches covered.">        if (distortion instanceof BrownConradyDistortion brown) {</span>
+<span class="fc bfc" id="L313" title="All 2 branches covered.">            return brown.getK3() == 0.0 ? OPENCV : FULL_OPENCV;</span>
+        }
+<span class="fc bfc" id="L315" title="All 2 branches covered.">        if (distortion instanceof RationalDistortion) {</span>
+<span class="fc" id="L316">            return FULL_OPENCV;</span>
+        }
+<span class="fc bfc" id="L318" title="All 2 branches covered.">        if (distortion instanceof KannalaBrandtDistortion) {</span>
+<span class="fc" id="L319">            return OPENCV_FISHEYE;</span>
+        }
+<span class="fc bfc" id="L321" title="All 2 branches covered.">        if (distortion instanceof FieldOfViewDistortion) {</span>
+<span class="fc" id="L322">            return FOV;</span>
+        }
+<span class="fc bfc" id="L324" title="All 2 branches covered.">        if (distortion instanceof ThinPrismFisheyeDistortion) {</span>
+<span class="fc" id="L325">            return THIN_PRISM_FISHEYE;</span>
+        }
+<span class="fc bfc" id="L327" title="All 2 branches covered.">        return sameFocal ? RADIAL : OPENCV;</span>
+    }
+
+    /**
+     * Indicates whether the distortion of a camera is not exactly the one of the model that is closest to it, so
+     * that {@link #toParameters(SfMCamera)} has to approximate it. It happens with the inverse and division
+     * distortions, which COLMAP cannot hold, and with a missing distortion of a camera that is not representable.
+     *
+     * @param camera camera.
+     * @return true if the distortion is approximated.
+     * @throws IllegalArgumentException if the camera cannot be converted (see {@link #closestTo(SfMCamera)}).
+     */
+    public static boolean isApproximated(final SfMCamera camera) {
+<span class="fc" id="L340">        final var model = closestTo(camera);</span>
+<span class="fc bfc" id="L341" title="All 4 branches covered.">        return camera.isRepresentable() &amp;&amp; !model.accepts(camera);</span>
+    }
+
+    /**
+     * Gets the parameters of this model for a camera, in the order of COLMAP. A distortion that the model cannot
+     * hold exactly (see {@link #isApproximated(SfMCamera)}) is fitted: the distortion is applied to a grid of
+     * normalised points covering the image of the camera and a radial distortion is estimated with
+     * {@link LMSERadialDistortionEstimator}. The camera must have a known size for that.
+     *
+     * @param camera camera. It must be convertible to this model, as {@link #closestTo(SfMCamera)} returns.
+     * @return parameters.
+     * @throws IllegalArgumentException if the camera is not representable and not of this model, the model is
+     *                                  not the one for the camera, or a fit is needed and the size is unknown.
+     */
+    public double[] toParameters(final SfMCamera camera) {
+<span class="fc bfc" id="L356" title="All 2 branches covered.">        if (!camera.isRepresentable()) {</span>
+<span class="fc bfc" id="L357" title="All 2 branches covered.">            if (closestTo(camera) != this) {</span>
+<span class="fc" id="L358">                throw new IllegalArgumentException(&quot;camera is not of model &quot; + name());</span>
+            }
+<span class="fc" id="L360">            return camera.getRawParameters().clone();</span>
+        }
+<span class="fc" id="L362">        final var intrinsics = camera.getIntrinsics();</span>
+<span class="fc" id="L363">        final var fx = intrinsics.getHorizontalFocalLength();</span>
+<span class="fc" id="L364">        final var fy = intrinsics.getVerticalFocalLength();</span>
+<span class="fc" id="L365">        final var cx = intrinsics.getHorizontalPrincipalPoint();</span>
+<span class="fc" id="L366">        final var cy = intrinsics.getVerticalPrincipalPoint();</span>
+<span class="fc bfc" id="L367" title="All 2 branches covered.">        final var head = hasSingleFocalLength() ? new double[]{fx, cx, cy} : new double[]{fx, fy, cx, cy};</span>
+<span class="fc" id="L368">        final var tail = parameterCount - head.length;</span>
+<span class="fc" id="L369">        final var distortion = camera.getDistortion();</span>
+        final double[] d;
+<span class="fc bfc" id="L371" title="All 2 branches covered.">        if (tail == 0) {</span>
+<span class="fc" id="L372">            d = new double[0];</span>
+<span class="pc bpc" id="L373" title="1 of 4 branches missed.">        } else if (accepts(camera) &amp;&amp; distortion != null) {</span>
+<span class="fc" id="L374">            d = exactParameters(distortion, tail);</span>
+        } else {
+<span class="fc" id="L376">            d = fitRadial(camera, tail);</span>
+        }
+<span class="fc" id="L378">        final var result = new double[parameterCount];</span>
+<span class="fc" id="L379">        System.arraycopy(head, 0, result, 0, head.length);</span>
+<span class="fc" id="L380">        System.arraycopy(d, 0, result, head.length, tail);</span>
+<span class="fc" id="L381">        return result;</span>
+    }
+
+    /**
+     * Indicates whether this model holds a camera exactly.
+     *
+     * @param camera representable camera.
+     * @return true if it can.
+     */
+    private boolean accepts(final SfMCamera camera) {
+<span class="fc" id="L391">        final var intrinsics = camera.getIntrinsics();</span>
+<span class="pc bpc" id="L392" title="1 of 4 branches missed.">        if (intrinsics == null || intrinsics.getSkewness() != 0.0) {</span>
+<span class="fc" id="L393">            return false;</span>
+        }
+<span class="fc bfc" id="L395" title="All 2 branches covered.">        if (hasSingleFocalLength()</span>
+<span class="pc bpc" id="L396" title="1 of 2 branches missed.">                &amp;&amp; intrinsics.getHorizontalFocalLength() != intrinsics.getVerticalFocalLength()) {</span>
+<span class="nc" id="L397">            return false;</span>
+        }
+<span class="fc" id="L399">        final var distortion = camera.getDistortion();</span>
+<span class="pc bpc" id="L400" title="1 of 11 branches missed.">        return switch (this) {</span>
+<span class="pc bpc" id="L401" title="1 of 2 branches missed.">            case SIMPLE_PINHOLE, PINHOLE -&gt; distortion == null;</span>
+<span class="pc bpc" id="L402" title="2 of 4 branches missed.">            case SIMPLE_RADIAL -&gt; distortion instanceof RadialDistortion r &amp;&amp; r.getKParams().length &lt;= 1;</span>
+<span class="pc bpc" id="L403" title="1 of 4 branches missed.">            case RADIAL -&gt; distortion instanceof RadialDistortion r &amp;&amp; r.getKParams().length &lt;= 2;</span>
+<span class="pc bpc" id="L404" title="2 of 4 branches missed.">            case OPENCV -&gt; distortion instanceof BrownConradyDistortion b &amp;&amp; b.getK3() == 0.0</span>
+<span class="pc bpc" id="L405" title="1 of 4 branches missed.">                    || distortion instanceof RadialDistortion r &amp;&amp; r.getKParams().length &lt;= 2;</span>
+            case FULL_OPENCV -&gt;
+<span class="pc bpc" id="L407" title="1 of 4 branches missed.">                    distortion instanceof RationalDistortion || distortion instanceof BrownConradyDistortion;</span>
+<span class="fc" id="L408">            case OPENCV_FISHEYE -&gt; distortion instanceof KannalaBrandtDistortion;</span>
+<span class="fc" id="L409">            case SIMPLE_RADIAL_FISHEYE -&gt; distortion instanceof KannalaBrandtDistortion k</span>
+<span class="pc bpc" id="L410" title="2 of 4 branches missed.">                    &amp;&amp; zeroFrom(k.getParameters(), 1);</span>
+<span class="fc" id="L411">            case RADIAL_FISHEYE -&gt; distortion instanceof KannalaBrandtDistortion k</span>
+<span class="pc bpc" id="L412" title="2 of 4 branches missed.">                    &amp;&amp; zeroFrom(k.getParameters(), 2);</span>
+<span class="fc" id="L413">            case FOV -&gt; distortion instanceof FieldOfViewDistortion;</span>
+<span class="fc" id="L414">            case THIN_PRISM_FISHEYE -&gt; distortion instanceof ThinPrismFisheyeDistortion;</span>
+<span class="nc" id="L415">            case RAD_TAN_THIN_PRISM_FISHEYE -&gt; false;</span>
+        };
+    }
+
+    /**
+     * Indicates whether all the values of an array from an index are zero.
+     *
+     * @param values values.
+     * @param from   first index.
+     * @return true if they are zero.
+     */
+    private static boolean zeroFrom(final double[] values, final int from) {
+<span class="fc bfc" id="L427" title="All 2 branches covered.">        for (var i = from; i &lt; values.length; i++) {</span>
+<span class="pc bpc" id="L428" title="1 of 2 branches missed.">            if (values[i] != 0.0) {</span>
+<span class="nc" id="L429">                return false;</span>
+            }
+        }
+<span class="fc" id="L432">        return true;</span>
+    }
+
+    /**
+     * Gets the distortion parameters of a distortion that this model holds.
+     *
+     * @param distortion distortion.
+     * @param count      number of distortion parameters of this model.
+     * @return parameters in the order of COLMAP.
+     */
+    private static double[] exactParameters(final Distortion distortion, final int count) {
+<span class="fc bfc" id="L443" title="All 2 branches covered.">        if (distortion instanceof RadialDistortion radial) {</span>
+<span class="fc" id="L444">            final var k = radial.getKParams();</span>
+<span class="fc" id="L445">            final var result = new double[count];</span>
+            // COLMAP's RADIAL has k1, k2 and OPENCV has k1, k2, p1, p2 after the intrinsics
+<span class="fc" id="L447">            System.arraycopy(k, 0, result, 0, Math.min(k.length, Math.min(count, 2)));</span>
+<span class="fc" id="L448">            return result;</span>
+        }
+<span class="fc" id="L450">        final var p = distortion.getParameters();</span>
+<span class="fc" id="L451">        return Arrays.copyOf(p, count);</span>
+    }
+
+    /**
+     * Fits a radial distortion to the distortion of a camera.
+     *
+     * @param camera camera, with a known size.
+     * @param count  number of distortion parameters of this model: 1, 2 or 4 (OPENCV, with p1 = p2 = 0).
+     * @return parameters.
+     */
+    private static double[] fitRadial(final SfMCamera camera, final int count) {
+<span class="pc bpc" id="L462" title="1 of 4 branches missed.">        if (camera.getWidth() &lt;= 0 || camera.getHeight() &lt;= 0) {</span>
+<span class="fc" id="L463">            throw new IllegalArgumentException(&quot;the size of the camera is needed to fit its distortion&quot;);</span>
+        }
+<span class="fc" id="L465">        final var intrinsics = camera.getIntrinsics();</span>
+<span class="fc" id="L466">        final var distortion = camera.getDistortion();</span>
+<span class="fc" id="L467">        final var undistorted = new ArrayList&lt;Point2D&gt;();</span>
+<span class="fc" id="L468">        final var distorted = new ArrayList&lt;Point2D&gt;();</span>
+<span class="fc bfc" id="L469" title="All 2 branches covered.">        for (var i = 0; i &lt; GRID_SIZE; i++) {</span>
+<span class="fc bfc" id="L470" title="All 2 branches covered.">            for (var j = 0; j &lt; GRID_SIZE; j++) {</span>
+<span class="fc" id="L471">                final var u = camera.getWidth() * (double) i / (GRID_SIZE - 1);</span>
+<span class="fc" id="L472">                final var v = camera.getHeight() * (double) j / (GRID_SIZE - 1);</span>
+<span class="fc" id="L473">                final var x = (u - intrinsics.getHorizontalPrincipalPoint()) / intrinsics.getHorizontalFocalLength();</span>
+<span class="fc" id="L474">                final var y = (v - intrinsics.getVerticalPrincipalPoint()) / intrinsics.getVerticalFocalLength();</span>
+<span class="fc" id="L475">                final var point = new InhomogeneousPoint2D(x, y);</span>
+<span class="fc" id="L476">                final var result = new InhomogeneousPoint2D();</span>
+                try {
+<span class="fc" id="L478">                    distortion.distort(point, result);</span>
+<span class="nc" id="L479">                } catch (final Exception ignore) {</span>
+                    // points beyond the validity range of the distortion are left out
+<span class="nc" id="L481">                    continue;</span>
+<span class="fc" id="L482">                }</span>
+<span class="fc" id="L483">                undistorted.add(point);</span>
+<span class="fc" id="L484">                distorted.add(result);</span>
+            }
+        }
+        try {
+<span class="fc" id="L488">            final var estimator = new LMSERadialDistortionEstimator(distorted, undistorted);</span>
+<span class="fc" id="L489">            estimator.setLMSESolutionAllowed(true);</span>
+<span class="fc" id="L490">            estimator.setNumKParams(Math.min(count, 2));</span>
+<span class="fc" id="L491">            final var k = estimator.estimate().getKParams();</span>
+<span class="fc" id="L492">            final var result = new double[count];</span>
+<span class="fc" id="L493">            System.arraycopy(k, 0, result, 0, Math.min(k.length, count));</span>
+<span class="fc" id="L494">            return result;</span>
+<span class="nc" id="L495">        } catch (final Exception e) {</span>
+<span class="nc" id="L496">            throw new IllegalArgumentException(&quot;the distortion of the camera cannot be fitted&quot;, e);</span>
+        }
+    }
+
+    /**
+     * Indicates whether the model has a single focal length.
+     *
+     * @return true for {@code SIMPLE_PINHOLE}, {@code SIMPLE_RADIAL}, {@code RADIAL},
+     * {@code SIMPLE_RADIAL_FISHEYE} and {@code RADIAL_FISHEYE}.
+     */
+    private boolean hasSingleFocalLength() {
+<span class="fc bfc" id="L507" title="All 2 branches covered.">        return switch (this) {</span>
+<span class="fc" id="L508">            case SIMPLE_PINHOLE, SIMPLE_RADIAL, RADIAL, SIMPLE_RADIAL_FISHEYE, RADIAL_FISHEYE -&gt; true;</span>
+<span class="fc" id="L509">            default -&gt; false;</span>
+        };
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

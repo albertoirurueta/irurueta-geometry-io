@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PLYHeader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">PLYHeader.java</span></div><h1>PLYHeader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import java.util.LinkedList;
+import java.util.List;
+
+/**
+ * This class contains elements of the header of a PLY file.
+ * The header of a ply file is stored in text form at the beginning of the file.
+ */
+public class PLYHeader {
+    /**
+     * Line terminator used in the header.
+     */
+    private static final String NEW_LINE = &quot;\n&quot;;
+
+    /**
+     * Indicates storage mode of the file. This can be either binary big-endian,
+     * binary little-endian or ascii text.
+     */
+    private PLYStorageMode storageMode;
+
+    /**
+     * List containing all the elements forming the data of the file.
+     */
+    private final List&lt;PLYElement&gt; elements;
+
+    /**
+     * List containing all the string comments that the author might have stored
+     * in the file.
+     */
+    private final List&lt;String&gt; comments;
+
+    /**
+     * List of strings containing addition object information.
+     */
+    private final List&lt;String&gt; objInfos;
+
+    /**
+     * Constructor.
+     */
+<span class="fc" id="L56">    public PLYHeader() {</span>
+<span class="fc" id="L57">        storageMode = PLYStorageMode.PLY_ASCII;</span>
+<span class="fc" id="L58">        elements = new LinkedList&lt;&gt;();</span>
+<span class="fc" id="L59">        comments = new LinkedList&lt;&gt;();</span>
+<span class="fc" id="L60">        objInfos = new LinkedList&lt;&gt;();</span>
+<span class="fc" id="L61">    }</span>
+
+    /**
+     * Returns storage mode of this file.
+     *
+     * @return Storage mode of this file.
+     */
+    public PLYStorageMode getStorageMode() {
+<span class="fc" id="L69">        return storageMode;</span>
+    }
+
+    /**
+     * Sets storage mode of this file.
+     *
+     * @param storageMode Storage mode to be set.
+     */
+    public void setStorageMode(final PLYStorageMode storageMode) {
+<span class="fc" id="L78">        this.storageMode = storageMode;</span>
+<span class="fc" id="L79">    }</span>
+
+    /**
+     * Returns the structure of all the elements forming the data of this file.
+     *
+     * @return All the elements forming the data of this file.
+     */
+    public List&lt;PLYElement&gt; getElements() {
+<span class="fc" id="L87">        return elements;</span>
+    }
+
+    /**
+     * Returns a list of strings containing all the comments set by the author
+     * of this file.
+     *
+     * @return Comments of this file.
+     */
+    public List&lt;String&gt; getComments() {
+<span class="fc" id="L97">        return comments;</span>
+    }
+
+    /**
+     * Returns list of strings containing additional object information.
+     *
+     * @return Additional object information.
+     */
+    public List&lt;String&gt; getObjInfos() {
+<span class="fc" id="L106">        return objInfos;</span>
+    }
+
+    /**
+     * Converts header data into string format ready to be saved on a PLY file.
+     *
+     * @return Header data into string format.
+     */
+    @Override
+    public String toString() {
+<span class="fc" id="L116">        final var builder = new StringBuilder(&quot;ply\n&quot;);</span>
+
+<span class="fc bfc" id="L118" title="All 2 branches covered.">        if (storageMode != null) {</span>
+<span class="fc" id="L119">            builder.append(&quot;format &quot;);</span>
+<span class="pc bpc" id="L120" title="1 of 4 branches missed.">            switch (storageMode) {</span>
+<span class="fc" id="L121">                case PLY_ASCII -&gt; builder.append(&quot;ascii &quot;);</span>
+<span class="fc" id="L122">                case PLY_LITTLE_ENDIAN -&gt; builder.append(&quot;binary_little_endian &quot;);</span>
+<span class="fc" id="L123">                case PLY_BIG_ENDIAN -&gt; builder.append(&quot;binary_big_endian &quot;);</span>
+                default -&gt; {
+                    // no other storage modes are supported
+                }
+            }
+        }
+
+        // add version
+<span class="fc" id="L131">        builder.append(&quot;1.0&quot;).append(NEW_LINE);</span>
+
+        // add comments
+<span class="fc bfc" id="L134" title="All 2 branches covered.">        for (final var comment : comments) {</span>
+<span class="fc" id="L135">            builder.append(&quot;comment &quot;).append(comment).append(NEW_LINE);</span>
+<span class="fc" id="L136">        }</span>
+
+        // add obj_infos
+<span class="fc bfc" id="L139" title="All 2 branches covered.">        for (final var objInfo : objInfos) {</span>
+<span class="fc" id="L140">            builder.append(&quot;obj_info &quot;).append(objInfo).append(NEW_LINE);</span>
+<span class="fc" id="L141">        }</span>
+
+        // dd elements
+<span class="fc bfc" id="L144" title="All 2 branches covered.">        for (final var element : elements) {</span>
+            // NOTE: elements already contain carrier return on their textual
+            // representation
+<span class="fc" id="L147">            builder.append(element.toString());</span>
+<span class="fc" id="L148">        }</span>
+
+<span class="fc" id="L150">        builder.append(&quot;end_header\n&quot;);</span>
+
+<span class="fc" id="L152">        return builder.toString();</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

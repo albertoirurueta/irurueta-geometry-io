@@ -1,0 +1,283 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>USDASkeleton.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.usd</a> &gt; <span class="el_source">USDASkeleton.java</span></div><h1>USDASkeleton.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.usd;
+
+import com.irurueta.geometry.Transform4x4;
+import com.irurueta.geometry.io.GeometryDataException;
+import java.util.ArrayDeque;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Joints of a {@code Skeleton} prim: their hierarchy, which comes from their paths ({@code Hips/Spine}), their rest
+ * transforms and the inverses of their bind transforms. All matrices have column vectors in column-major order, which
+ * is the order of the numbers of the file.
+ */
+final class USDASkeleton {
+
+    /**
+     * Parent of a root joint.
+     */
+    static final int NO_JOINT = -1;
+
+    /**
+     * Separator of the segments of the path of a joint.
+     */
+    private static final String SEPARATOR = &quot;/&quot;;
+
+    /**
+     * Paths of the joints, in the order of the skeleton.
+     */
+    private final List&lt;String&gt; joints;
+
+    /**
+     * Position of each joint by its path.
+     */
+<span class="fc" id="L51">    private final Map&lt;String, Integer&gt; indices = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Position of the parent of each joint.
+     */
+    private final int[] parents;
+
+    /**
+     * Local rest transforms, 16 values per joint.
+     */
+    private final double[] restTransforms;
+
+    /**
+     * Inverses of the bind transforms, 16 values per joint.
+     */
+    private final double[] inverseBindTransforms;
+
+    /**
+     * Constructor.
+     *
+     * @param prim   {@code Skeleton} prim.
+     * @param joints paths of its joints.
+     * @throws GeometryDataException if the joints or their transforms are wrong.
+     */
+<span class="fc" id="L75">    private USDASkeleton(final USDAPrim prim, final List&lt;String&gt; joints) throws GeometryDataException {</span>
+<span class="fc" id="L76">        this.joints = joints;</span>
+<span class="fc" id="L77">        final var size = joints.size();</span>
+<span class="fc" id="L78">        parents = readParents(prim);</span>
+
+<span class="fc" id="L80">        final var bind = matrices(prim, USDFormat.ATTR_BIND_TRANSFORMS);</span>
+<span class="fc" id="L81">        final var rest = matrices(prim, USDFormat.ATTR_REST_TRANSFORMS);</span>
+<span class="fc bfc" id="L82" title="All 4 branches covered.">        if (bind == null &amp;&amp; size &gt; 0) {</span>
+<span class="fc" id="L83">            throw prim.error(&quot;Missing &quot; + USDFormat.ATTR_BIND_TRANSFORMS);</span>
+        }
+<span class="fc" id="L85">        inverseBindTransforms = new double[size * Transform4x4.MATRIX_LENGTH];</span>
+<span class="fc bfc" id="L86" title="All 2 branches covered.">        for (var joint = 0; joint &lt; size; joint++) {</span>
+<span class="fc" id="L87">            final var offset = joint * Transform4x4.MATRIX_LENGTH;</span>
+<span class="fc bfc" id="L88" title="All 2 branches covered.">            if (!Transform4x4.invert(bind, offset, inverseBindTransforms, offset)) {</span>
+<span class="fc" id="L89">                throw prim.error(&quot;The bind transform of the joint &quot; + joints.get(joint) + &quot; has no inverse&quot;);</span>
+            }
+        }
+<span class="fc bfc" id="L92" title="All 2 branches covered.">        restTransforms = rest != null ? rest : restFromBind(bind);</span>
+<span class="fc" id="L93">    }</span>
+
+    /**
+     * Reads the joints of a skeleton.
+     *
+     * @param prim {@code Skeleton} prim.
+     * @return the joints.
+     * @throws GeometryDataException if a joint is repeated, the number of matrices does not match that of joints or a
+     *                               bind transform has no inverse.
+     */
+    static USDASkeleton of(final USDAPrim prim) throws GeometryDataException {
+<span class="fc" id="L104">        final var tokens = prim.tokens(USDFormat.ATTR_JOINTS);</span>
+<span class="fc bfc" id="L105" title="All 2 branches covered.">        return new USDASkeleton(prim, tokens != null ? tokens : List.of());</span>
+    }
+
+    /**
+     * Gets the number of joints.
+     *
+     * @return number of joints.
+     */
+    int size() {
+<span class="fc" id="L114">        return joints.size();</span>
+    }
+
+    /**
+     * Gets the name of a joint, which is the last segment of its path.
+     *
+     * @param joint position of the joint.
+     * @return name.
+     */
+    String name(final int joint) {
+<span class="fc" id="L124">        final var path = joints.get(joint);</span>
+<span class="fc" id="L125">        return path.substring(path.lastIndexOf(SEPARATOR) + 1);</span>
+    }
+
+    /**
+     * Gets the position of a joint.
+     *
+     * @param path path of the joint.
+     * @return position, or {@link #NO_JOINT} if there is none with that path.
+     */
+    int indexOf(final String path) {
+<span class="fc" id="L135">        return indices.getOrDefault(path, NO_JOINT);</span>
+    }
+
+    /**
+     * Gets the parent of a joint, which is its nearest ancestor that is a joint.
+     *
+     * @param joint position of the joint.
+     * @return position of the parent, which can be after that of the joint, or {@link #NO_JOINT}.
+     */
+    int parent(final int joint) {
+<span class="fc" id="L145">        return parents[joint];</span>
+    }
+
+    /**
+     * Gets the positions of the joints sorted so that parents come before their children.
+     *
+     * @return positions of the joints.
+     */
+    int[] parentsFirst() {
+<span class="fc" id="L154">        final var result = new int[size()];</span>
+<span class="fc" id="L155">        final var added = new boolean[size()];</span>
+<span class="fc" id="L156">        final var pending = new ArrayDeque&lt;Integer&gt;();</span>
+<span class="fc" id="L157">        var count = 0;</span>
+<span class="fc bfc" id="L158" title="All 2 branches covered.">        for (var joint = 0; joint &lt; size(); joint++) {</span>
+<span class="fc bfc" id="L159" title="All 4 branches covered.">            for (var current = joint; current != NO_JOINT &amp;&amp; !added[current]; current = parents[current]) {</span>
+<span class="fc" id="L160">                pending.push(current);</span>
+<span class="fc" id="L161">                added[current] = true;</span>
+            }
+<span class="fc bfc" id="L163" title="All 2 branches covered.">            while (!pending.isEmpty()) {</span>
+<span class="fc" id="L164">                result[count++] = pending.pop();</span>
+            }
+        }
+<span class="fc" id="L167">        return result;</span>
+    }
+
+    /**
+     * Gets the local rest transform of a joint.
+     *
+     * @param joint position of the joint.
+     * @return matrix of 16 values.
+     */
+    double[] restTransform(final int joint) {
+<span class="fc" id="L177">        return Arrays.copyOfRange(restTransforms, joint * Transform4x4.MATRIX_LENGTH,</span>
+                (joint + 1) * Transform4x4.MATRIX_LENGTH);
+    }
+
+    /**
+     * Copies the inverse bind transform of a joint.
+     *
+     * @param joint  position of the joint.
+     * @param result array where the 16 values are copied.
+     * @param offset position of the first value.
+     */
+    void copyInverseBindTransform(final int joint, final double[] result, final int offset) {
+<span class="fc" id="L189">        System.arraycopy(inverseBindTransforms, joint * Transform4x4.MATRIX_LENGTH, result, offset,</span>
+                Transform4x4.MATRIX_LENGTH);
+<span class="fc" id="L191">    }</span>
+
+    /**
+     * Finds the parent of each joint and keeps the position of each path.
+     *
+     * @param prim {@code Skeleton} prim.
+     * @return position of the parent of each joint.
+     * @throws GeometryDataException if a joint is repeated.
+     */
+    private int[] readParents(final USDAPrim prim) throws GeometryDataException {
+        // a tree of the segments of the paths, so that the time is linear in the length of the paths
+<span class="fc" id="L202">        final var root = new Segment();</span>
+<span class="fc bfc" id="L203" title="All 2 branches covered.">        for (var joint = 0; joint &lt; joints.size(); joint++) {</span>
+<span class="fc" id="L204">            final var path = joints.get(joint);</span>
+<span class="fc bfc" id="L205" title="All 2 branches covered.">            if (indices.putIfAbsent(path, joint) != null) {</span>
+<span class="fc" id="L206">                throw prim.error(&quot;Repeated joint: &quot; + path);</span>
+            }
+<span class="fc" id="L208">            var segment = root;</span>
+<span class="fc bfc" id="L209" title="All 2 branches covered.">            for (final var name : path.split(SEPARATOR)) {</span>
+<span class="fc" id="L210">                segment = segment.children.computeIfAbsent(name, key -&gt; new Segment());</span>
+            }
+<span class="fc" id="L212">            segment.joint = joint;</span>
+        }
+
+<span class="fc" id="L215">        final var result = new int[joints.size()];</span>
+<span class="fc bfc" id="L216" title="All 2 branches covered.">        for (var joint = 0; joint &lt; joints.size(); joint++) {</span>
+<span class="fc" id="L217">            var segment = root;</span>
+<span class="fc" id="L218">            var parent = NO_JOINT;</span>
+<span class="fc bfc" id="L219" title="All 2 branches covered.">            for (final var name : joints.get(joint).split(SEPARATOR)) {</span>
+<span class="pc bpc" id="L220" title="1 of 4 branches missed.">                if (segment.joint != NO_JOINT &amp;&amp; segment.joint != joint) {</span>
+<span class="fc" id="L221">                    parent = segment.joint;</span>
+                }
+<span class="fc" id="L223">                segment = segment.children.get(name);</span>
+            }
+<span class="fc" id="L225">            result[joint] = parent;</span>
+        }
+<span class="fc" id="L227">        return result;</span>
+    }
+
+    /**
+     * Reads the matrices of the joints.
+     *
+     * @param prim      {@code Skeleton} prim.
+     * @param attribute name of the attribute.
+     * @return 16 values per joint, or null if the attribute has no value.
+     * @throws GeometryDataException if there is not one matrix for each joint.
+     */
+    private double[] matrices(final USDAPrim prim, final String attribute) throws GeometryDataException {
+<span class="fc" id="L239">        final var result = prim.numbers(attribute);</span>
+<span class="fc bfc" id="L240" title="All 4 branches covered.">        if (result != null &amp;&amp; result.length != (long) joints.size() * Transform4x4.MATRIX_LENGTH) {</span>
+<span class="fc" id="L241">            throw prim.error(attribute + &quot; must have a matrix for each of the &quot; + joints.size() + &quot; joints&quot;);</span>
+        }
+<span class="fc" id="L243">        return result;</span>
+    }
+
+    /**
+     * Gets the local rest transforms that the bind transforms give.
+     *
+     * @param bind bind transforms in the space of the skeleton, or null if there are no joints.
+     * @return local transforms.
+     */
+    private double[] restFromBind(final double[] bind) {
+<span class="fc" id="L253">        final var result = new double[size() * Transform4x4.MATRIX_LENGTH];</span>
+<span class="fc bfc" id="L254" title="All 2 branches covered.">        for (var joint = 0; joint &lt; size(); joint++) {</span>
+<span class="fc" id="L255">            final var offset = joint * Transform4x4.MATRIX_LENGTH;</span>
+<span class="fc" id="L256">            final var parent = parents[joint];</span>
+<span class="fc bfc" id="L257" title="All 2 branches covered.">            if (parent == NO_JOINT) {</span>
+<span class="fc" id="L258">                System.arraycopy(bind, offset, result, offset, Transform4x4.MATRIX_LENGTH);</span>
+            } else {
+<span class="fc" id="L260">                Transform4x4.multiply(inverseBindTransforms, parent * Transform4x4.MATRIX_LENGTH, bind, offset,</span>
+                        result, offset);
+            }
+        }
+<span class="fc" id="L264">        return result;</span>
+    }
+
+    /**
+     * Segment of the paths of the joints.
+     */
+<span class="fc" id="L270">    private static final class Segment {</span>
+
+        /**
+         * Segments that follow this one, by name.
+         */
+<span class="fc" id="L275">        private final Map&lt;String, Segment&gt; children = new HashMap&lt;&gt;();</span>
+
+        /**
+         * Position of the joint whose path ends here, or {@link #NO_JOINT}.
+         */
+<span class="fc" id="L280">        private int joint = NO_JOINT;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

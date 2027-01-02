@@ -1,0 +1,372 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GLTFTrack.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.gltf</a> &gt; <span class="el_source">GLTFTrack.java</span></div><h1>GLTFTrack.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.gltf;
+
+import java.util.Arrays;
+
+/**
+ * Keyframes of one property as glTF stores them: float times, float values and one of the interpolations of glTF.
+ * &lt;p&gt;
+ * Values are packed keyframe after keyframe, with {@link #getComponentCount()} values each. Quaternions are
+ * (x, y, z, w), with the scalar part last, as in the file. Tangents of {@link Interpolation#CUBICSPLINE} are
+ * derivatives per second.
+ * &lt;p&gt;
+ * The constructor checks what the reader requires, so that an instance can always be written: times are finite, not
+ * negative and strictly increasing, values and tangents are finite, quaternions are not zero, and only cubic splines
+ * have tangents, which need at least two keyframes.
+ * &lt;p&gt;
+ * Instances are immutable.
+ */
+final class GLTFTrack {
+
+    /**
+     * Number of values of a quaternion.
+     */
+    private static final int QUATERNION_COMPONENTS = 4;
+
+    /**
+     * Factor between the length of a segment and the time from a keyframe to its B&amp;eacute;zier control point.
+     */
+    private static final double CONTROL_POINTS = 3.0;
+
+    /**
+     * Rounding error accepted in the control points of a cubic spline.
+     */
+    private static final double LIMIT_TOLERANCE = 1e-6;
+
+    /**
+     * Interpolation between keyframes.
+     */
+    private final Interpolation interpolation;
+
+    /**
+     * Number of values of each keyframe.
+     */
+    private final int componentCount;
+
+    /**
+     * Whether the values are quaternions.
+     */
+    private final boolean rotation;
+
+    /**
+     * Times of the keyframes in seconds.
+     */
+    private final float[] times;
+
+    /**
+     * Values of the keyframes.
+     */
+    private final float[] values;
+
+    /**
+     * Incoming tangents, or null if the interpolation is not cubic.
+     */
+    private final float[] inTangents;
+
+    /**
+     * Outgoing tangents, or null if the interpolation is not cubic.
+     */
+    private final float[] outTangents;
+
+    /**
+     * Constructor. Arrays are copied.
+     *
+     * @param interpolation  interpolation between keyframes.
+     * @param componentCount number of values of each keyframe, at least one, and 4 for rotations.
+     * @param rotation       whether the values are quaternions (x, y, z, w).
+     * @param times          times of the keyframes in seconds, at least one.
+     * @param values         values of the keyframes.
+     * @param inTangents     incoming tangents, as many as values, for cubic splines, and null otherwise.
+     * @param outTangents    outgoing tangents, as many as values, for cubic splines, and null otherwise.
+     * @throws IllegalArgumentException if the arguments break any of the rules of the class.
+     */
+    GLTFTrack(final Interpolation interpolation, final int componentCount, final boolean rotation,
+<span class="fc" id="L98">              final float[] times, final float[] values, final float[] inTangents, final float[] outTangents) {</span>
+<span class="pc bpc" id="L99" title="2 of 6 branches missed.">        if (interpolation == null || times == null || values == null) {</span>
+<span class="fc" id="L100">            throw new IllegalArgumentException(&quot;interpolation, times and values must not be null&quot;);</span>
+        }
+<span class="fc bfc" id="L102" title="All 6 branches covered.">        if (componentCount &lt; 1 || (rotation &amp;&amp; componentCount != QUATERNION_COMPONENTS)) {</span>
+<span class="fc" id="L103">            throw new IllegalArgumentException(&quot;wrong number of components: &quot; + componentCount);</span>
+        }
+<span class="fc" id="L105">        checkTimes(times);</span>
+<span class="fc" id="L106">        final var length = (long) times.length * componentCount;</span>
+<span class="fc" id="L107">        checkValues(values, length);</span>
+<span class="fc bfc" id="L108" title="All 2 branches covered.">        final var cubic = interpolation == Interpolation.CUBICSPLINE;</span>
+<span class="fc bfc" id="L109" title="All 2 branches covered.">        if (cubic) {</span>
+<span class="fc bfc" id="L110" title="All 2 branches covered.">            if (times.length &lt; 2) {</span>
+<span class="fc" id="L111">                throw new IllegalArgumentException(&quot;cubic splines need at least two keyframes&quot;);</span>
+            }
+<span class="fc" id="L113">            checkValues(inTangents, length);</span>
+<span class="fc" id="L114">            checkValues(outTangents, length);</span>
+<span class="pc bpc" id="L115" title="1 of 4 branches missed.">        } else if (inTangents != null || outTangents != null) {</span>
+<span class="fc" id="L116">            throw new IllegalArgumentException(&quot;only cubic splines have tangents&quot;);</span>
+        }
+<span class="fc bfc" id="L118" title="All 2 branches covered.">        if (rotation) {</span>
+<span class="fc" id="L119">            checkQuaternions(values);</span>
+        }
+<span class="fc" id="L121">        this.interpolation = interpolation;</span>
+<span class="fc" id="L122">        this.componentCount = componentCount;</span>
+<span class="fc" id="L123">        this.rotation = rotation;</span>
+<span class="fc" id="L124">        this.times = times.clone();</span>
+<span class="fc" id="L125">        this.values = values.clone();</span>
+<span class="fc bfc" id="L126" title="All 2 branches covered.">        this.inTangents = cubic ? inTangents.clone() : null;</span>
+<span class="fc bfc" id="L127" title="All 2 branches covered.">        this.outTangents = cubic ? outTangents.clone() : null;</span>
+<span class="fc" id="L128">    }</span>
+
+    /**
+     * Gets the interpolation between keyframes.
+     *
+     * @return interpolation.
+     */
+    Interpolation getInterpolation() {
+<span class="fc" id="L136">        return interpolation;</span>
+    }
+
+    /**
+     * Gets the number of values of each keyframe.
+     *
+     * @return number of values.
+     */
+    int getComponentCount() {
+<span class="fc" id="L145">        return componentCount;</span>
+    }
+
+    /**
+     * Indicates whether the values are quaternions.
+     *
+     * @return true if they are.
+     */
+    boolean isRotation() {
+<span class="fc" id="L154">        return rotation;</span>
+    }
+
+    /**
+     * Gets the number of keyframes.
+     *
+     * @return number of keyframes, at least one.
+     */
+    int getKeyframeCount() {
+<span class="fc" id="L163">        return times.length;</span>
+    }
+
+    /**
+     * Gets the times of the keyframes.
+     *
+     * @return copy of the times in seconds.
+     */
+    float[] getTimes() {
+<span class="fc" id="L172">        return times.clone();</span>
+    }
+
+    /**
+     * Gets the values of the keyframes.
+     *
+     * @return copy of the values.
+     */
+    float[] getValues() {
+<span class="fc" id="L181">        return values.clone();</span>
+    }
+
+    /**
+     * Gets the incoming tangents.
+     *
+     * @return copy of the incoming tangents, or null if the interpolation is not cubic.
+     */
+    float[] getInTangents() {
+<span class="fc bfc" id="L190" title="All 2 branches covered.">        return inTangents == null ? null : inTangents.clone();</span>
+    }
+
+    /**
+     * Gets the outgoing tangents.
+     *
+     * @return copy of the outgoing tangents, or null if the interpolation is not cubic.
+     */
+    float[] getOutTangents() {
+<span class="fc bfc" id="L199" title="All 2 branches covered.">        return outTangents == null ? null : outTangents.clone();</span>
+    }
+
+    /**
+     * Indicates whether the track stays within some limits. For cubic splines, the control points of the B&amp;eacute;zier
+     * curve of each segment are checked, so a curve whose control points are within the limits stays within them.
+     *
+     * @param minimum smallest value.
+     * @param maximum largest value.
+     * @return true if it does.
+     */
+    boolean isWithin(final double minimum, final double maximum) {
+<span class="fc bfc" id="L211" title="All 2 branches covered.">        for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc bfc" id="L212" title="All 4 branches covered.">            if (values[i] &lt; minimum || values[i] &gt; maximum) {</span>
+<span class="fc" id="L213">                return false;</span>
+            }
+        }
+<span class="fc bfc" id="L216" title="All 2 branches covered.">        if (interpolation == Interpolation.CUBICSPLINE) {</span>
+<span class="fc bfc" id="L217" title="All 2 branches covered.">            for (var k = 1; k &lt; times.length; k++) {</span>
+<span class="fc" id="L218">                final var third = (times[k] - (double) times[k - 1]) / CONTROL_POINTS;</span>
+<span class="fc bfc" id="L219" title="All 2 branches covered.">                for (var i = 0; i &lt; componentCount; i++) {</span>
+<span class="fc" id="L220">                    final var end = k * componentCount + i;</span>
+<span class="fc" id="L221">                    final var start = end - componentCount;</span>
+<span class="fc" id="L222">                    final var first = values[start] + third * outTangents[start];</span>
+<span class="fc" id="L223">                    final var second = values[end] - third * inTangents[end];</span>
+<span class="fc bfc" id="L224" title="All 2 branches covered.">                    if (Math.min(first, second) &lt; minimum - LIMIT_TOLERANCE</span>
+<span class="fc bfc" id="L225" title="All 2 branches covered.">                            || Math.max(first, second) &gt; maximum + LIMIT_TOLERANCE) {</span>
+<span class="fc" id="L226">                        return false;</span>
+                    }
+                }
+            }
+        }
+<span class="fc" id="L231">        return true;</span>
+    }
+
+    /**
+     * Creates a track from keyframes in double precision, as the model of the library has them: quaternions are
+     * (a, b, c, d), scalar first. Quaternions are reordered and the signs of consecutive ones are aligned, together with
+     * those of their tangents, because glTF viewers do not align the signs of cubic ones. Times that are the same as
+     * {@code float} are joined, keeping the last keyframe, so cubic splines must not have any.
+     *
+     * @param interpolation  interpolation between keyframes.
+     * @param componentCount number of values of each keyframe.
+     * @param rotation       whether the values are quaternions.
+     * @param times          times of the keyframes in seconds, not decreasing.
+     * @param values         values of the keyframes.
+     * @param inTangents     incoming tangents for cubic splines, or null.
+     * @param outTangents    outgoing tangents for cubic splines, or null.
+     * @return the track.
+     * @throws IllegalArgumentException if the result breaks any of the rules of the class, for example because a value
+     *                                  does not fit in a {@code float}.
+     */
+    static GLTFTrack of(final Interpolation interpolation, final int componentCount, final boolean rotation,
+                        final double[] times, final double[] values, final double[] inTangents,
+                        final double[] outTangents) {
+<span class="fc bfc" id="L254" title="All 2 branches covered.">        final var cubic = interpolation == Interpolation.CUBICSPLINE;</span>
+<span class="fc" id="L255">        final var floatTimes = new float[times.length];</span>
+<span class="fc" id="L256">        final var floatValues = new float[values.length];</span>
+<span class="fc bfc" id="L257" title="All 2 branches covered.">        final var in = cubic ? new float[values.length] : null;</span>
+<span class="fc bfc" id="L258" title="All 2 branches covered.">        final var out = cubic ? new float[values.length] : null;</span>
+
+<span class="fc" id="L260">        var count = 0;</span>
+<span class="fc" id="L261">        var sign = 1.0;</span>
+<span class="fc bfc" id="L262" title="All 2 branches covered.">        for (var k = 0; k &lt; times.length; k++) {</span>
+<span class="fc" id="L263">            final var time = (float) times[k];</span>
+<span class="fc bfc" id="L264" title="All 4 branches covered.">            if (count &gt; 0 &amp;&amp; time == floatTimes[count - 1]) {</span>
+                // the last keyframe of those with the same time is kept
+<span class="fc" id="L266">                count--;</span>
+            }
+<span class="fc" id="L268">            final var source = k * componentCount;</span>
+<span class="fc" id="L269">            final var destination = count * componentCount;</span>
+<span class="fc" id="L270">            floatTimes[count] = time;</span>
+<span class="fc bfc" id="L271" title="All 4 branches covered.">            if (rotation &amp;&amp; count &gt; 0) {</span>
+<span class="fc" id="L272">                var dot = 0.0;</span>
+<span class="fc bfc" id="L273" title="All 2 branches covered.">                for (var i = 0; i &lt; QUATERNION_COMPONENTS; i++) {</span>
+                    // the scalar part is moved to the last position
+<span class="fc" id="L275">                    dot += values[source + (i + 1) % QUATERNION_COMPONENTS] * floatValues[destination</span>
+                            - componentCount + i];
+                }
+<span class="fc bfc" id="L278" title="All 2 branches covered.">                sign = dot &lt; 0.0 ? -1.0 : 1.0;</span>
+<span class="fc" id="L279">            } else {</span>
+<span class="fc" id="L280">                sign = 1.0;</span>
+            }
+<span class="fc bfc" id="L282" title="All 2 branches covered.">            for (var i = 0; i &lt; componentCount; i++) {</span>
+<span class="fc bfc" id="L283" title="All 2 branches covered.">                final var j = source + (rotation ? (i + 1) % QUATERNION_COMPONENTS : i);</span>
+<span class="fc" id="L284">                floatValues[destination + i] = (float) (sign * values[j]);</span>
+<span class="fc bfc" id="L285" title="All 2 branches covered.">                if (cubic) {</span>
+<span class="fc" id="L286">                    in[destination + i] = (float) (sign * inTangents[j]);</span>
+<span class="fc" id="L287">                    out[destination + i] = (float) (sign * outTangents[j]);</span>
+                }
+            }
+<span class="fc" id="L290">            count++;</span>
+        }
+
+<span class="fc" id="L293">        final var length = count * componentCount;</span>
+<span class="fc" id="L294">        return new GLTFTrack(interpolation, componentCount, rotation, Arrays.copyOf(floatTimes, count),</span>
+<span class="fc bfc" id="L295" title="All 2 branches covered.">                Arrays.copyOf(floatValues, length), cubic ? Arrays.copyOf(in, length) : null,</span>
+<span class="fc bfc" id="L296" title="All 2 branches covered.">                cubic ? Arrays.copyOf(out, length) : null);</span>
+    }
+
+    /**
+     * Checks the times of the keyframes.
+     *
+     * @param times the times.
+     * @throws IllegalArgumentException if there are none, or they are not finite, not negative and strictly
+     *                                  increasing.
+     */
+    private static void checkTimes(final float[] times) {
+<span class="fc bfc" id="L307" title="All 2 branches covered.">        if (times.length == 0) {</span>
+<span class="fc" id="L308">            throw new IllegalArgumentException(&quot;at least one keyframe is required&quot;);</span>
+        }
+<span class="fc" id="L310">        var previous = -1.0f;</span>
+<span class="fc bfc" id="L311" title="All 2 branches covered.">        for (final var time : times) {</span>
+<span class="pc bpc" id="L312" title="1 of 6 branches missed.">            if (!(time &gt;= 0.0f &amp;&amp; time &gt; previous &amp;&amp; time &lt; Float.POSITIVE_INFINITY)) {</span>
+<span class="fc" id="L313">                throw new IllegalArgumentException(&quot;times must be finite, not negative and strictly increasing&quot;);</span>
+            }
+<span class="fc" id="L315">            previous = time;</span>
+        }
+<span class="fc" id="L317">    }</span>
+
+    /**
+     * Checks values or tangents.
+     *
+     * @param array    the array.
+     * @param expected expected length.
+     * @throws IllegalArgumentException if the array is null, has another length or a value that is not finite.
+     */
+    private static void checkValues(final float[] array, final long expected) {
+<span class="fc bfc" id="L327" title="All 4 branches covered.">        if (array == null || array.length != expected) {</span>
+<span class="fc" id="L328">            throw new IllegalArgumentException(&quot;values and tangents must have length &quot; + expected);</span>
+        }
+<span class="fc bfc" id="L330" title="All 2 branches covered.">        for (final var value : array) {</span>
+<span class="fc bfc" id="L331" title="All 2 branches covered.">            if (!Float.isFinite(value)) {</span>
+<span class="fc" id="L332">                throw new IllegalArgumentException(&quot;values and tangents must be finite&quot;);</span>
+            }
+        }
+<span class="fc" id="L335">    }</span>
+
+    /**
+     * Checks that no quaternion is zero.
+     *
+     * @param quaternions the quaternions.
+     * @throws IllegalArgumentException if one is zero.
+     */
+    private static void checkQuaternions(final float[] quaternions) {
+<span class="fc bfc" id="L344" title="All 2 branches covered.">        for (var offset = 0; offset &lt; quaternions.length; offset += QUATERNION_COMPONENTS) {</span>
+<span class="fc bfc" id="L345" title="All 8 branches covered.">            if (quaternions[offset] == 0.0f &amp;&amp; quaternions[offset + 1] == 0.0f &amp;&amp; quaternions[offset + 2] == 0.0f</span>
+                    &amp;&amp; quaternions[offset + QUATERNION_COMPONENTS - 1] == 0.0f) {
+<span class="fc" id="L347">                throw new IllegalArgumentException(&quot;quaternions must not be zero&quot;);</span>
+            }
+        }
+<span class="fc" id="L350">    }</span>
+
+    /**
+     * Interpolation of a sampler of glTF.
+     */
+<span class="fc" id="L355">    enum Interpolation {</span>
+        /**
+         * Each value is held until the next keyframe.
+         */
+<span class="fc" id="L359">        STEP,</span>
+
+        /**
+         * Linear interpolation, spherical for rotations.
+         */
+<span class="fc" id="L364">        LINEAR,</span>
+
+        /**
+         * Cubic Hermite spline with tangents per second.
+         */
+<span class="fc" id="L369">        CUBICSPLINE</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

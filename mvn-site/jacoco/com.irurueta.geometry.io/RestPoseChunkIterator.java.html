@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>RestPoseChunkIterator.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">RestPoseChunkIterator.java</span></div><h1>RestPoseChunkIterator.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.ProjectiveTransformation3D;
+import com.irurueta.geometry.Transform4x4;
+import com.irurueta.geometry.io.internal.core.SceneReferences;
+import com.irurueta.geometry.io.internal.gltf.GLTFScene;
+import java.io.IOException;
+
+/**
+ * Iterator of the chunks of a source as they are in the rest pose of a scene, for writers whose output cannot hold the
+ * scene.
+ * &lt;p&gt;
+ * A chunk with a node is given without node, skin, joints, morph targets and vertex animation, and with the global rest matrix of its
+ * node in the scene as transform, which is the placement that a static reading of the source has. Joint matrices and
+ * morph weights are not applied, and vertex animations are not evaluated. A chunk without node keeps its transform. The chunks of the source are never modified,
+ * and their arrays are shared with the returned ones, so only one chunk is held at a time.
+ */
+class RestPoseChunkIterator implements DataChunkIterator {
+
+    /**
+     * Writer consuming the chunks.
+     */
+    private final GeometryWriter writer;
+
+    /**
+     * Iterator of the source.
+     */
+    private final DataChunkIterator source;
+
+    /**
+     * Scene that was set to the writer.
+     */
+    private final Scene scene;
+
+    /**
+     * References of the chunks to the scene, or null until the first chunk with a node is found.
+     */
+    private SceneReferences references;
+
+    /**
+     * Rest pose of the scene, or null until the first chunk with a node is found.
+     */
+    private ScenePose pose;
+
+    /**
+     * Constructor.
+     *
+     * @param writer writer consuming the chunks.
+     * @param source iterator of the source.
+     * @param scene  scene that was set to the writer.
+     */
+<span class="fc" id="L67">    RestPoseChunkIterator(final GeometryWriter writer, final DataChunkIterator source, final Scene scene) {</span>
+<span class="fc" id="L68">        this.writer = writer;</span>
+<span class="fc" id="L69">        this.source = source;</span>
+<span class="fc" id="L70">        this.scene = scene;</span>
+<span class="fc" id="L71">    }</span>
+
+    @Override
+    public boolean hasNext() {
+<span class="fc" id="L75">        return source.hasNext();</span>
+    }
+
+    @Override
+    public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
+<span class="fc" id="L80">        final var chunk = source.next();</span>
+<span class="fc bfc" id="L81" title="All 4 branches covered.">        final var skinned = chunk.getSkin() != null || chunk.getJointIndicesData() != null</span>
+<span class="fc bfc" id="L82" title="All 4 branches covered.">                || chunk.getJointWeightsData() != null || chunk.getJointPalette() != null;</span>
+<span class="fc" id="L83">        final var morphed = chunk.areMorphTargetsAvailable();</span>
+<span class="fc" id="L84">        final var animated = chunk.isVertexAnimationAvailable();</span>
+        // the scene may not have declared what its chunks have
+<span class="fc bfc" id="L86" title="All 2 branches covered.">        if (skinned) {</span>
+<span class="fc" id="L87">            writer.reportLost(GeometryFeature.SKINNING);</span>
+        }
+<span class="fc bfc" id="L89" title="All 2 branches covered.">        if (morphed) {</span>
+<span class="fc" id="L90">            writer.reportLost(GeometryFeature.MORPH_TARGETS);</span>
+        }
+<span class="fc bfc" id="L92" title="All 2 branches covered.">        if (animated) {</span>
+<span class="fc" id="L93">            writer.reportLost(GeometryFeature.VERTEX_ANIMATIONS);</span>
+        }
+
+<span class="fc bfc" id="L96" title="All 2 branches covered.">        if (chunk.getNode() != null) {</span>
+<span class="fc" id="L97">            return chunk.withoutSceneReferences(restTransform(chunk));</span>
+        }
+<span class="fc bfc" id="L99" title="All 6 branches covered.">        return skinned || morphed || animated ? chunk.withoutSceneReferences(chunk.getTransform()) : chunk;</span>
+    }
+
+    /**
+     * Gets the transformation of the node of a chunk in the rest pose of the scene.
+     *
+     * @param chunk chunk with a node.
+     * @return transformation, or null if it is the identity.
+     * @throws GeometryDataException if the node is not in the scene, or its matrix cannot be a transformation.
+     */
+    private ProjectiveTransformation3D restTransform(final DataChunk chunk) throws GeometryDataException {
+<span class="fc bfc" id="L110" title="All 2 branches covered.">        if (references == null) {</span>
+            // the scene of the reader is only available once it has started reading
+<span class="fc bfc" id="L112" title="All 2 branches covered.">            final var sourceScene = writer.reader instanceof final AnimatableReader animatable</span>
+<span class="fc" id="L113">                    ? animatable.getScene() : null;</span>
+<span class="fc" id="L114">            references = new SceneReferences(scene, sourceScene);</span>
+<span class="fc" id="L115">            pose = new ScenePose(scene);</span>
+        }
+<span class="fc" id="L117">        final var matrix = new double[Transform4x4.MATRIX_LENGTH];</span>
+<span class="fc" id="L118">        pose.copyGlobalMatrix(references.nodeOf(chunk), matrix);</span>
+<span class="fc" id="L119">        return GLTFScene.transformOf(matrix);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,261 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GLTFPointerResolver.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.gltf</a> &gt; <span class="el_source">GLTFPointerResolver.java</span></div><h1>GLTFPointerResolver.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.gltf;
+
+import com.irurueta.geometry.io.AnimationChannel;
+import com.irurueta.geometry.io.GeometryDataException;
+import java.io.IOException;
+import java.util.List;
+import static com.irurueta.geometry.io.internal.gltf.GLTFFormat.*;
+
+/**
+ * Resolves the pointers of {@code KHR_animation_pointer} to the targets of the channels of the scene.
+ * &lt;p&gt;
+ * Pointers are JSON Pointers (RFC 6901) into the document. The supported ones are the translation, rotation, scale and
+ * visibility of a node, the base colour and the emissive colour of a material, and the field of view or magnification
+ * and the clipping planes of a camera. The values of a magnification that is negative in the file change their sign, as
+ * the camera of the scene has its absolute value. Any other pointer is not an error: it resolves to nothing, so that its channel
+ * is skipped.
+ * &lt;p&gt;
+ * Instances are not thread safe.
+ */
+final class GLTFPointerResolver {
+
+    /**
+     * Separator of the tokens of a JSON Pointer.
+     */
+    private static final char SEPARATOR = '/';
+
+    /**
+     * Factor of the values that are used as they are in the file.
+     */
+    private static final double NO_FACTOR = 1.0;
+
+    /**
+     * Factor of the values of a magnification that is negative in the file, whose camera has its absolute value.
+     */
+    private static final double NEGATED = -1.0;
+
+    /**
+     * Value that means that a token is not the index of an element.
+     */
+    private static final int NO_INDEX = -1;
+
+    /**
+     * Base of the digits of an index.
+     */
+    private static final int RADIX = 10;
+
+    /**
+     * Property of a node that holds its visibility.
+     */
+    private static final String NODE_VISIBILITY = KEY_EXTENSIONS + SEPARATOR + EXT_NODE_VISIBILITY + SEPARATOR
+            + KEY_VISIBLE;
+
+    /**
+     * Property of a material that holds its base colour.
+     */
+    private static final String BASE_COLOR = KEY_PBR_METALLIC_ROUGHNESS + SEPARATOR + KEY_BASE_COLOR_FACTOR;
+
+    /**
+     * Start of the properties of a perspective camera.
+     */
+    private static final String PERSPECTIVE = KEY_PERSPECTIVE + SEPARATOR;
+
+    /**
+     * Start of the properties of an orthographic camera.
+     */
+    private static final String ORTHOGRAPHIC = KEY_ORTHOGRAPHIC + SEPARATOR;
+
+    /**
+     * Document that the pointers point into.
+     */
+    private final GLTFDocument document;
+
+    /**
+     * Scene and position of each node of the document in it.
+     */
+    private final GLTFScene.Hierarchy hierarchy;
+
+    /**
+     * Cameras of the document, or null until a pointer to a camera needs them.
+     */
+    private List&lt;GLTFDocument.Camera&gt; cameras;
+
+    /**
+     * Constructor.
+     *
+     * @param document  document that the pointers point into.
+     * @param hierarchy scene of the document and position of each of its nodes in it.
+     */
+<span class="fc" id="L104">    GLTFPointerResolver(final GLTFDocument document, final GLTFScene.Hierarchy hierarchy) {</span>
+<span class="fc" id="L105">        this.document = document;</span>
+<span class="fc" id="L106">        this.hierarchy = hierarchy;</span>
+<span class="fc" id="L107">    }</span>
+
+    /**
+     * Resolves a pointer. It moves the file access of the document the first time that a camera is needed.
+     *
+     * @param pointer pointer of a channel.
+     * @return target in the scene, or null if the channel must be skipped: the property is not supported or is not
+     * defined by the file, the index is not valid, or the node is not reached by the scene.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the cameras of the document are not valid.
+     */
+    Target resolve(final String pointer) throws IOException, GeometryDataException {
+        // a pointer is made of an empty text, the collection, the index of the element and the property
+<span class="fc" id="L120">        final var collectionEnd = pointer.indexOf(SEPARATOR, 1);</span>
+<span class="fc bfc" id="L121" title="All 2 branches covered.">        final var indexEnd = collectionEnd &lt; 0 ? -1 : pointer.indexOf(SEPARATOR, collectionEnd + 1);</span>
+<span class="fc bfc" id="L122" title="All 4 branches covered.">        if (indexEnd &lt; 0 || pointer.charAt(0) != SEPARATOR) {</span>
+<span class="fc" id="L123">            return null;</span>
+        }
+<span class="fc" id="L125">        final var token = pointer.substring(collectionEnd + 1, indexEnd);</span>
+<span class="fc" id="L126">        final var property = pointer.substring(indexEnd + 1);</span>
+<span class="fc bfc" id="L127" title="All 4 branches covered.">        return switch (pointer.substring(1, collectionEnd)) {</span>
+<span class="fc" id="L128">            case KEY_NODES -&gt; resolveNode(token, property);</span>
+<span class="fc" id="L129">            case KEY_MATERIALS -&gt; resolveMaterial(token, property);</span>
+<span class="fc" id="L130">            case KEY_CAMERAS -&gt; resolveCamera(token, property);</span>
+<span class="fc" id="L131">            default -&gt; null;</span>
+        };
+    }
+
+    /**
+     * Resolves a property of a node.
+     *
+     * @param token    index of the node in the document.
+     * @param property property of the node.
+     * @return target, or null if the channel must be skipped.
+     */
+    private Target resolveNode(final String token, final String property) {
+        // the positions in the scene are indexed by mesh when there are no nodes, so their length is not used
+<span class="fc" id="L144">        final var index = indexOf(token, document.getNodes().size());</span>
+<span class="fc bfc" id="L145" title="All 4 branches covered.">        if (index == NO_INDEX || hierarchy.sceneNodes()[index] &lt; 0) {</span>
+<span class="fc" id="L146">            return null;</span>
+        }
+<span class="fc" id="L148">        final var node = hierarchy.sceneNodes()[index];</span>
+<span class="fc bfc" id="L149" title="All 4 branches covered.">        return switch (property) {</span>
+<span class="fc" id="L150">            case KEY_TRANSLATION -&gt; new Target(AnimationChannel.Property.TRANSLATION, node, NO_FACTOR);</span>
+<span class="fc" id="L151">            case KEY_ROTATION -&gt; new Target(AnimationChannel.Property.ROTATION, node, NO_FACTOR);</span>
+<span class="fc" id="L152">            case KEY_SCALE -&gt; new Target(AnimationChannel.Property.SCALE, node, NO_FACTOR);</span>
+<span class="fc bfc" id="L153" title="All 2 branches covered.">            default -&gt; NODE_VISIBILITY.equals(property)</span>
+<span class="fc" id="L154">                    ? new Target(AnimationChannel.Property.VISIBILITY, node, NO_FACTOR) : null;</span>
+        };
+    }
+
+    /**
+     * Resolves a property of a material.
+     *
+     * @param token    index of the material in the document.
+     * @param property property of the material.
+     * @return target, or null if the channel must be skipped.
+     */
+    private Target resolveMaterial(final String token, final String property) {
+<span class="fc" id="L166">        final var index = indexOf(token, document.getMaterials().size());</span>
+<span class="fc bfc" id="L167" title="All 2 branches covered.">        if (index == NO_INDEX) {</span>
+<span class="fc" id="L168">            return null;</span>
+        }
+<span class="fc" id="L170">        final var material = document.getMaterials().get(index);</span>
+<span class="fc bfc" id="L171" title="All 2 branches covered.">        if (KEY_EMISSIVE_FACTOR.equals(property)) {</span>
+            // the emissive colour of the material already has the strength
+<span class="fc" id="L173">            return new Target(AnimationChannel.Property.EMISSIVE_COLOR, index, material.emissiveStrength());</span>
+        }
+        // specular glossiness replaces the base colour
+<span class="fc bfc" id="L176" title="All 4 branches covered.">        return BASE_COLOR.equals(property) &amp;&amp; material.specularGlossiness() == null</span>
+<span class="fc" id="L177">                ? new Target(AnimationChannel.Property.BASE_COLOR, index, NO_FACTOR) : null;</span>
+    }
+
+    /**
+     * Resolves a property of a camera.
+     *
+     * @param token    index of the camera in the document.
+     * @param property property of the camera.
+     * @return target, or null if the channel must be skipped.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the cameras of the document are not valid.
+     */
+    private Target resolveCamera(final String token, final String property)
+            throws IOException, GeometryDataException {
+<span class="fc bfc" id="L191" title="All 2 branches covered.">        if (cameras == null) {</span>
+<span class="fc" id="L192">            cameras = document.readCameras();</span>
+        }
+<span class="fc" id="L194">        final var index = indexOf(token, cameras.size());</span>
+<span class="fc bfc" id="L195" title="All 2 branches covered.">        if (index == NO_INDEX) {</span>
+<span class="fc" id="L196">            return null;</span>
+        }
+<span class="fc" id="L198">        final var camera = cameras.get(index);</span>
+<span class="fc" id="L199">        final var perspective = KEY_PERSPECTIVE.equals(camera.type());</span>
+<span class="fc bfc" id="L200" title="All 2 branches covered.">        final var prefix = perspective ? PERSPECTIVE : ORTHOGRAPHIC;</span>
+<span class="fc bfc" id="L201" title="All 2 branches covered.">        if (!property.startsWith(prefix)) {</span>
+<span class="fc" id="L202">            return null;</span>
+        }
+<span class="fc bfc" id="L204" title="All 7 branches covered.">        final var result = switch (property.substring(prefix.length())) {</span>
+<span class="fc bfc" id="L205" title="All 2 branches covered.">            case KEY_YFOV -&gt; perspective ? AnimationChannel.Property.VERTICAL_FIELD_OF_VIEW : null;</span>
+<span class="fc bfc" id="L206" title="All 4 branches covered.">            case KEY_ASPECT_RATIO -&gt; perspective &amp;&amp; !Double.isNaN(camera.aspectRatio())</span>
+<span class="fc" id="L207">                    ? AnimationChannel.Property.ASPECT_RATIO : null;</span>
+<span class="fc bfc" id="L208" title="All 2 branches covered.">            case KEY_XMAG -&gt; perspective ? null : AnimationChannel.Property.HALF_WIDTH;</span>
+<span class="fc bfc" id="L209" title="All 2 branches covered.">            case KEY_YMAG -&gt; perspective ? null : AnimationChannel.Property.HALF_HEIGHT;</span>
+<span class="fc" id="L210">            case KEY_ZNEAR -&gt; AnimationChannel.Property.NEAR;</span>
+            // only a perspective camera can omit zfar
+<span class="fc bfc" id="L212" title="All 2 branches covered.">            case KEY_ZFAR -&gt; Double.isNaN(camera.zfar()) ? null : AnimationChannel.Property.FAR;</span>
+<span class="fc" id="L213">            default -&gt; null;</span>
+        };
+<span class="fc bfc" id="L215" title="All 2 branches covered.">        if (result == null) {</span>
+<span class="fc" id="L216">            return null;</span>
+        }
+        // the camera of the scene has the absolute value of a negative magnification, so its keyframes change sign too
+<span class="fc bfc" id="L219" title="All 6 branches covered.">        final var negative = result == AnimationChannel.Property.HALF_WIDTH &amp;&amp; camera.xmag() &lt; 0.0</span>
+<span class="fc bfc" id="L220" title="All 2 branches covered.">                || result == AnimationChannel.Property.HALF_HEIGHT &amp;&amp; camera.ymag() &lt; 0.0;</span>
+<span class="fc bfc" id="L221" title="All 2 branches covered.">        return new Target(result, index, negative ? NEGATED : NO_FACTOR);</span>
+    }
+
+    /**
+     * Gets the index that a token of a JSON Pointer represents: ASCII digits without leading zeros.
+     *
+     * @param token token.
+     * @param count number of elements.
+     * @return index, or {@link #NO_INDEX} if the token is not an index or there is no element with it.
+     */
+    private static int indexOf(final String token, final int count) {
+<span class="fc" id="L232">        final var length = token.length();</span>
+<span class="fc bfc" id="L233" title="All 6 branches covered.">        if (length == 0 || (length &gt; 1 &amp;&amp; token.charAt(0) == '0')) {</span>
+<span class="fc" id="L234">            return NO_INDEX;</span>
+        }
+<span class="fc" id="L236">        var result = 0L;</span>
+<span class="fc bfc" id="L237" title="All 2 branches covered.">        for (var i = 0; i &lt; length; i++) {</span>
+<span class="fc" id="L238">            final var c = token.charAt(i);</span>
+<span class="fc bfc" id="L239" title="All 4 branches covered.">            if (c &lt; '0' || c &gt; '9') {</span>
+<span class="fc" id="L240">                return NO_INDEX;</span>
+            }
+<span class="fc" id="L242">            result = result * RADIX + c - '0';</span>
+            // checked at each digit, so that a huge index does not overflow
+<span class="fc bfc" id="L244" title="All 2 branches covered.">            if (result &gt;= count) {</span>
+<span class="fc" id="L245">                return NO_INDEX;</span>
+            }
+        }
+<span class="fc" id="L248">        return (int) result;</span>
+    }
+
+    /**
+     * Target of a channel in the scene.
+     *
+     * @param property animated property.
+     * @param index    index of the node, material or camera in the scene.
+     * @param factor   factor that multiplies the values and tangents of the file.
+     */
+<span class="fc" id="L258">    record Target(AnimationChannel.Property property, int index, double factor) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

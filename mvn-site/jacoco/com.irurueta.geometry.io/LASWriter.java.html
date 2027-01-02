@@ -1,0 +1,743 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>LASWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">LASWriter.java</span></div><h1>LASWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.io.internal.las.LASFormat;
+import com.irurueta.geometry.io.internal.las.LASHeader;
+import java.io.BufferedOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.util.Arrays;
+import java.util.EnumSet;
+import java.util.Set;
+
+/**
+ * Writes the points of a source as a LAS file (ASPRS), version 1.2 or 1.4.
+ * &lt;p&gt;
+ * The point data record format comes from the data. Version 1.2 (the default, the most compatible) uses format 0, 1
+ * (attribute {@code gps_time}), 2 (colors) or 3 (both). Version 1.4 uses format 6, 7 (colors) or 8 (colors and the
+ * attribute {@code nir}). With {@link LASVersion#V1_2}, the attribute {@code nir}, a classification above 31 or more
+ * points than 32 bits hold make {@link #write()} throw a {@link GeometryDataException} that says to use
+ * {@link LASVersion#V1_4}.
+ * &lt;p&gt;
+ * The offset of the header is the origin (see {@link PointCloudWriter}), and each coordinate is stored as
+ * {@code round(value / scale)} in a 32-bit integer, where {@code value} is relative to the origin. A value that does
+ * not fit makes {@link #write()} throw a {@link GeometryDataException} that says to use a larger scale. The header has
+ * the bounds, the counts by return, {@code irurueta-geometry-io} and its version as the generating software, and the
+ * creation date. Colors are 8-bit values multiplied by 257, so that they fill the 16-bit fields.
+ * &lt;p&gt;
+ * The attributes named like {@link LASAttribute#getAttributeName()} are held. Their values are rounded and clamped
+ * to the range of their field (they are {@code float} values, so {@code gps_time} loses precision). Missing
+ * attributes are written as 0. {@code classification_flags} and {@code scanner_channel} only exist in version 1.4.
+ * Other attributes, normals and the alpha of colors are lost.
+ * &lt;p&gt;
+ * The points are written to a second temporary file before being copied to the output, because the counts by return
+ * of the header are only known when all the points have been seen, and the output may be a stream. The temporary file
+ * is deleted when writing ends, also after a failure.
+ */
+public class LASWriter extends PointCloudWriter {
+
+    /**
+     * Default version.
+     */
+<span class="fc" id="L64">    public static final LASVersion DEFAULT_VERSION = LASVersion.V1_2;</span>
+
+    /**
+     * Default scale of the coordinates (1 mm).
+     */
+    public static final double DEFAULT_SCALE = 0.001;
+
+    /**
+     * Name of the software that is written in the header.
+     */
+    private static final String SOFTWARE = &quot;irurueta-geometry-io&quot;;
+
+    /**
+     * Number of points that a 32-bit count holds.
+     */
+    private static final long MAX_UNSIGNED_INT = 0xFFFFFFFFL;
+
+    /**
+     * Highest classification of record formats 0 to 5.
+     */
+    private static final int MAX_LEGACY_CLASSIFICATION = 31;
+
+    /**
+     * Record format of version 1.4 without colors.
+     */
+    private static final int FORMAT_BASE = 6;
+
+    /**
+     * Record format of version 1.4 with colors.
+     */
+    private static final int FORMAT_COLORS = 7;
+
+    /**
+     * Record format of version 1.4 with colors and near infrared.
+     */
+    private static final int FORMAT_NIR = 8;
+
+    /**
+     * Number of axes.
+     */
+    private static final int AXES = 3;
+
+    /**
+     * Number of bytes of the text field of the generating software.
+     */
+    private static final int SOFTWARE_LENGTH = 32;
+
+    /**
+     * Offset in the header of the generating software.
+     */
+    private static final int SOFTWARE_OFFSET = 58;
+
+    /**
+     * Offset in the header of the day of the year of the creation date.
+     */
+    private static final int CREATION_DAY_OFFSET = 90;
+
+    /**
+     * Offset in the header of the year of the creation date.
+     */
+    private static final int CREATION_YEAR_OFFSET = 92;
+
+    /**
+     * Offset in the header of the five 32-bit counts by return of version 1.2.
+     */
+    private static final int LEGACY_RETURNS_OFFSET = 111;
+
+    /**
+     * Offset in the header of the fifteen 64-bit counts by return of version 1.4.
+     */
+    private static final int EXTENDED_RETURNS_OFFSET = 255;
+
+    /**
+     * Number of counts by return of version 1.2.
+     */
+    private static final int LEGACY_RETURNS = 5;
+
+    /**
+     * Number of counts by return of version 1.4.
+     */
+    private static final int EXTENDED_RETURNS = 15;
+
+    /**
+     * Multiplier that converts an 8-bit color value to a 16-bit one.
+     */
+    private static final int COLOR_FACTOR = 257;
+
+    /**
+     * Number of records converted and written at once.
+     */
+    private static final int BLOCK_POINTS = 4096;
+
+    /**
+     * Size of the buffer used to copy the points to the output.
+     */
+    private static final int COPY_BUFFER_SIZE = 65536;
+
+    /**
+     * Prefix of the temporary file of the points.
+     */
+    private static final String POINTS_PREFIX = &quot;las-points-&quot;;
+
+    /**
+     * Suffix of the temporary file of the points.
+     */
+    private static final String POINTS_SUFFIX = &quot;.tmp&quot;;
+
+    /**
+     * Maximum unsigned 16-bit value.
+     */
+    private static final int MAX_16_BITS = 0xFFFF;
+
+    /**
+     * Maximum unsigned 8-bit value.
+     */
+    private static final int MAX_8_BITS = 0xFF;
+
+    /**
+     * Maximum value of a 4-bit field.
+     */
+    private static final int MAX_4_BITS = 0x0F;
+
+    /**
+     * Maximum value of a 3-bit field.
+     */
+    private static final int MAX_3_BITS = 0x07;
+
+    /**
+     * Maximum value of the scanner channel (2 bits).
+     */
+    private static final int MAX_2_BITS = 0x03;
+
+    /**
+     * Shift of the number of returns in formats 6 to 10, and of the scanner channel.
+     */
+    private static final int SHIFT_4 = 4;
+
+    /**
+     * Shift of the number of returns in formats 0 to 5.
+     */
+    private static final int SHIFT_3 = 3;
+
+    /**
+     * Shift of the scan direction bit.
+     */
+    private static final int SHIFT_SCAN_DIRECTION = 6;
+
+    /**
+     * Shift of the edge of flight line bit.
+     */
+    private static final int SHIFT_EDGE = 7;
+
+    /**
+     * Offset in a record of the intensity.
+     */
+    private static final int INTENSITY_OFFSET = 12;
+
+    /**
+     * Offset in a record of the first flags byte.
+     */
+    private static final int FLAGS_OFFSET = 14;
+
+    /**
+     * Offset in a record of the second flags byte (classification in formats 0 to 5).
+     */
+    private static final int FLAGS_2_OFFSET = 15;
+
+    /**
+     * Offset in a record of the classification of formats 6 to 10, and of the scan angle rank of formats 0 to 5.
+     */
+    private static final int OFFSET_16 = 16;
+
+    /**
+     * Offset in a record of the user data.
+     */
+    private static final int USER_DATA_OFFSET = 17;
+
+    /**
+     * Offset in a record of the point source id of formats 0 to 5, and of the scan angle of formats 6 to 10.
+     */
+    private static final int OFFSET_18 = 18;
+
+    /**
+     * Offset in a record of the point source id of formats 6 to 10.
+     */
+    private static final int POINT_SOURCE_OFFSET_EXTENDED = 20;
+
+    /**
+     * Version to write.
+     */
+<span class="fc" id="L254">    private LASVersion version = DEFAULT_VERSION;</span>
+
+    /**
+     * Scale of the coordinates.
+     */
+<span class="fc" id="L259">    private double scale = DEFAULT_SCALE;</span>
+
+    /**
+     * Clock that gives the creation date.
+     */
+<span class="fc" id="L264">    private Clock clock = Clock.systemUTC();</span>
+
+    /**
+     * Record format of the file being written.
+     */
+    private int recordFormat;
+
+    /**
+     * Temporary file with the points.
+     */
+    private File pointsFile;
+
+    /**
+     * Output of the temporary file with the points.
+     */
+    private OutputStream pointsOut;
+
+    /**
+     * Counts by return of the file being written.
+     */
+<span class="fc" id="L284">    private final long[] returnCounts = new long[EXTENDED_RETURNS];</span>
+
+    /**
+     * Constructor to write into a file.
+     *
+     * @param reader reader to read a 3D file.
+     * @param file   file where the points are written.
+     */
+    public LASWriter(final GeometryReader reader, final File file) {
+<span class="fc" id="L293">        super(reader, file);</span>
+<span class="fc" id="L294">    }</span>
+
+    /**
+     * Constructor to write into a file.
+     *
+     * @param reader   reader to read a 3D file.
+     * @param file     file where the points are written.
+     * @param listener listener to be notified of progress changes or when writing starts or finishes.
+     */
+    public LASWriter(final GeometryReader reader, final File file, final GeometryWriterListener listener) {
+<span class="fc" id="L304">        super(reader, file, listener);</span>
+<span class="fc" id="L305">    }</span>
+
+    /**
+     * Constructor to write into a stream, which is flushed but not closed.
+     *
+     * @param reader reader to read a 3D file.
+     * @param stream stream where the points are written.
+     */
+    public LASWriter(final GeometryReader reader, final OutputStream stream) {
+<span class="fc" id="L314">        super(reader, stream);</span>
+<span class="fc" id="L315">    }</span>
+
+    /**
+     * Constructor to write into a stream, which is flushed but not closed.
+     *
+     * @param reader   reader to read a 3D file.
+     * @param stream   stream where the points are written.
+     * @param listener listener to be notified of progress changes or when writing starts or finishes.
+     */
+    public LASWriter(final GeometryReader reader, final OutputStream stream, final GeometryWriterListener listener) {
+<span class="fc" id="L325">        super(reader, stream, listener);</span>
+<span class="fc" id="L326">    }</span>
+
+    /**
+     * Gets the version that is written.
+     *
+     * @return version (1.2 by default).
+     */
+    public LASVersion getVersion() {
+<span class="fc" id="L334">        return version;</span>
+    }
+
+    /**
+     * Sets the version that is written.
+     *
+     * @param version version to be written.
+     * @throws LockedException          if this writer is locked processing a file.
+     * @throws IllegalArgumentException if the version is null.
+     */
+    public void setVersion(final LASVersion version) throws LockedException {
+<span class="fc bfc" id="L345" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L346">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L348" title="All 2 branches covered.">        if (version == null) {</span>
+<span class="fc" id="L349">            throw new IllegalArgumentException(&quot;version is required&quot;);</span>
+        }
+<span class="fc" id="L351">        this.version = version;</span>
+<span class="fc" id="L352">    }</span>
+
+    /**
+     * Gets the scale of the coordinates: the size of one unit of the stored integers.
+     *
+     * @return scale (0.001 by default).
+     */
+    public double getScale() {
+<span class="fc" id="L360">        return scale;</span>
+    }
+
+    /**
+     * Sets the scale of the coordinates. Each coordinate is stored as {@code round(value / scale)} in a 32-bit
+     * integer, so a larger scale covers a larger extent with less resolution.
+     *
+     * @param scale scale, positive and finite.
+     * @throws LockedException          if this writer is locked processing a file.
+     * @throws IllegalArgumentException if the scale is not positive and finite.
+     */
+    public void setScale(final double scale) throws LockedException {
+<span class="fc bfc" id="L372" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L373">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L375" title="All 4 branches covered.">        if (!(scale &gt; 0.0) || !Double.isFinite(scale)) {</span>
+<span class="fc" id="L376">            throw new IllegalArgumentException(&quot;scale must be positive and finite&quot;);</span>
+        }
+<span class="fc" id="L378">        this.scale = scale;</span>
+<span class="fc" id="L379">    }</span>
+
+    /**
+     * Reads the points and writes them.
+     *
+     * @throws GeometryDataException if reading fails, writing fails, a lost feature is found and this writer is strict,
+     *                               or the points cannot be written in the requested version or with the scale.
+     * @throws IOException           if an I/O error occurs, or the output file is the file read by the reader.
+     * @throws NotReadyException     if a reader or an output has not been provided.
+     * @throws LockedException       if this writer is locked processing a file.
+     */
+    @Override
+    public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
+<span class="fc" id="L392">        Arrays.fill(returnCounts, 0L);</span>
+        try {
+<span class="fc" id="L394">            super.write();</span>
+        } finally {
+<span class="fc" id="L396">            discardPoints();</span>
+        }
+<span class="fc" id="L398">    }</span>
+
+    /**
+     * Gets the features that this format holds besides points, transforms and colors: only extra attributes.
+     *
+     * @return held features.
+     */
+    @Override
+    protected Set&lt;GeometryFeature&gt; getHeldFeatures() {
+<span class="fc" id="L407">        return EnumSet.of(GeometryFeature.EXTRA_ATTRIBUTES);</span>
+    }
+
+    /**
+     * Indicates whether an attribute is held: the ones named like {@link LASAttribute}, except
+     * {@code classification_flags} and {@code scanner_channel} in version 1.2.
+     *
+     * @param name name of the attribute.
+     * @return true if the attribute is held.
+     */
+    @Override
+    protected boolean holdsAttribute(final String name) {
+<span class="fc" id="L419">        final var attribute = attributeOf(name);</span>
+<span class="fc bfc" id="L420" title="All 2 branches covered.">        if (attribute == null) {</span>
+<span class="fc" id="L421">            return false;</span>
+        }
+<span class="fc bfc" id="L423" title="All 4 branches covered.">        return version == LASVersion.V1_4 || !isExtendedOnly(attribute);</span>
+    }
+
+    /**
+     * Chooses the record format, checks the limits of the version and prepares the temporary file of the points.
+     * Nothing is written to the output until {@link #writeEnd(OutputStream, Summary)}.
+     *
+     * @param out     output.
+     * @param summary totals found while staging the points.
+     * @throws GeometryDataException if the points cannot be written in the version.
+     * @throws IOException           if the temporary file cannot be created.
+     */
+    @Override
+    protected void writeHeader(final OutputStream out, final Summary summary)
+            throws GeometryDataException, IOException {
+<span class="fc" id="L438">        final var attributes = summary.getAttributes();</span>
+<span class="fc" id="L439">        final var hasGps = attributes.containsKey(LASAttribute.GPS_TIME.getAttributeName());</span>
+<span class="fc" id="L440">        final var hasNir = attributes.containsKey(LASAttribute.NIR.getAttributeName());</span>
+<span class="fc" id="L441">        final var hasColors = summary.hasColors();</span>
+<span class="fc bfc" id="L442" title="All 2 branches covered.">        if (version == LASVersion.V1_2) {</span>
+<span class="fc bfc" id="L443" title="All 2 branches covered.">            if (hasNir) {</span>
+<span class="fc" id="L444">                throw new GeometryDataException(&quot;Attribute nir needs LAS 1.4: use LASVersion.V1_4&quot;);</span>
+            }
+<span class="fc bfc" id="L446" title="All 2 branches covered.">            if (summary.getPointCount() &gt; MAX_UNSIGNED_INT) {</span>
+<span class="fc" id="L447">                throw new GeometryDataException(&quot;LAS 1.2 holds up to &quot; + MAX_UNSIGNED_INT</span>
+                        + &quot; points: use LASVersion.V1_4&quot;);
+            }
+<span class="fc bfc" id="L450" title="All 4 branches covered.">            recordFormat = (hasGps ? 1 : 0) + (hasColors ? 2 : 0);</span>
+<span class="fc bfc" id="L451" title="All 2 branches covered.">        } else if (hasNir) {</span>
+<span class="fc" id="L452">            recordFormat = FORMAT_NIR;</span>
+        } else {
+<span class="fc bfc" id="L454" title="All 2 branches covered.">            recordFormat = hasColors ? FORMAT_COLORS : FORMAT_BASE;</span>
+        }
+
+<span class="fc bfc" id="L457" title="All 2 branches covered.">        final var folder = getTemporaryFolder() != null ? getTemporaryFolder()</span>
+<span class="fc bfc" id="L458" title="All 2 branches covered.">                : getFile() != null ? getFile().getAbsoluteFile().getParentFile() : null;</span>
+<span class="fc" id="L459">        pointsFile = File.createTempFile(POINTS_PREFIX, POINTS_SUFFIX, folder);</span>
+<span class="fc" id="L460">        pointsOut = new BufferedOutputStream(Files.newOutputStream(pointsFile.toPath()), COPY_BUFFER_SIZE);</span>
+<span class="fc" id="L461">    }</span>
+
+    /**
+     * Converts the points of a chunk to records and stores them in the temporary file.
+     *
+     * @param out     output.
+     * @param summary totals found while staging the points.
+     * @param chunk   chunk of points whose missing data have been completed.
+     * @throws GeometryDataException if a coordinate does not fit with the scale, or a classification needs version 1.4.
+     * @throws IOException           if an I/O error occurs.
+     */
+    @Override
+    protected void writePoints(final OutputStream out, final Summary summary, final DataChunk chunk)
+            throws GeometryDataException, IOException {
+<span class="fc" id="L475">        final var coords = chunk.getVerticesCoordinatesData();</span>
+<span class="fc" id="L476">        final var count = coords.length / AXES;</span>
+<span class="fc" id="L477">        final var recordLength = LASFormat.recordLength(recordFormat);</span>
+<span class="fc" id="L478">        final var extended = LASFormat.isExtended(recordFormat);</span>
+<span class="fc bfc" id="L479" title="All 2 branches covered.">        final var colors = chunk.isColorDataAvailable() ? chunk.getColorData() : null;</span>
+<span class="fc" id="L480">        final var values = new float[LASAttribute.values().length][];</span>
+<span class="fc" id="L481">        final var components = new int[values.length];</span>
+<span class="fc bfc" id="L482" title="All 2 branches covered.">        for (final var attribute : LASAttribute.values()) {</span>
+<span class="fc" id="L483">            final var found = chunk.getVertexAttribute(attribute.getAttributeName());</span>
+<span class="fc bfc" id="L484" title="All 2 branches covered.">            if (found != null) {</span>
+<span class="fc" id="L485">                values[attribute.ordinal()] = found.getValues();</span>
+<span class="fc" id="L486">                components[attribute.ordinal()] = found.getComponents();</span>
+            }
+        }
+
+<span class="fc" id="L490">        final var block = new byte[Math.min(count, BLOCK_POINTS) * recordLength];</span>
+<span class="fc" id="L491">        final var buffer = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L492">        var done = 0;</span>
+<span class="fc bfc" id="L493" title="All 2 branches covered.">        while (done &lt; count) {</span>
+<span class="fc" id="L494">            final var n = Math.min(count - done, BLOCK_POINTS);</span>
+<span class="fc" id="L495">            Arrays.fill(block, 0, n * recordLength, (byte) 0);</span>
+<span class="fc bfc" id="L496" title="All 2 branches covered.">            for (var i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L497">                final var point = done + i;</span>
+<span class="fc" id="L498">                final var at = i * recordLength;</span>
+<span class="fc bfc" id="L499" title="All 2 branches covered.">                for (var axis = 0; axis &lt; AXES; axis++) {</span>
+<span class="fc" id="L500">                    buffer.putInt(at + axis * Integer.BYTES, toInteger(coords[point * AXES + axis]));</span>
+                }
+<span class="fc" id="L502">                writeAttributes(buffer, at, point, values, components, extended);</span>
+<span class="pc bpc" id="L503" title="1 of 4 branches missed.">                if (colors != null &amp;&amp; LASFormat.hasColor(recordFormat)) {</span>
+<span class="fc" id="L504">                    final var colorAt = at + LASFormat.colorOffset(recordFormat);</span>
+<span class="fc bfc" id="L505" title="All 2 branches covered.">                    for (var c = 0; c &lt; AXES; c++) {</span>
+<span class="fc" id="L506">                        buffer.putShort(colorAt + c * Short.BYTES,</span>
+<span class="fc" id="L507">                                (short) (clamp(colors[point * AXES + c], 0, MAX_8_BITS) * COLOR_FACTOR));</span>
+                    }
+                }
+            }
+<span class="fc" id="L511">            pointsOut.write(block, 0, n * recordLength);</span>
+<span class="fc" id="L512">            done += n;</span>
+<span class="fc" id="L513">        }</span>
+<span class="fc" id="L514">    }</span>
+
+    /**
+     * Writes the header with the bounds, the counts by return and the creation date, and then copies the points.
+     *
+     * @param out     output.
+     * @param summary totals found while staging the points.
+     * @throws GeometryDataException if the header cannot be created.
+     * @throws IOException           if an I/O error occurs.
+     */
+    @Override
+    protected void writeEnd(final OutputStream out, final Summary summary) throws GeometryDataException, IOException {
+<span class="fc" id="L526">        pointsOut.close();</span>
+<span class="fc" id="L527">        pointsOut = null;</span>
+
+<span class="fc bfc" id="L529" title="All 2 branches covered.">        final var empty = summary.getPointCount() == 0;</span>
+<span class="fc bfc" id="L530" title="All 2 branches covered.">        final var min = empty ? new double[AXES]</span>
+<span class="fc" id="L531">                : new double[]{summary.getMinX(), summary.getMinY(), summary.getMinZ()};</span>
+<span class="fc bfc" id="L532" title="All 2 branches covered.">        final var max = empty ? new double[AXES]</span>
+<span class="fc" id="L533">                : new double[]{summary.getMaxX(), summary.getMaxY(), summary.getMaxZ()};</span>
+<span class="fc" id="L534">        final var steps = new double[]{scale, scale, scale};</span>
+<span class="fc" id="L535">        final var header = new LASHeader(version, recordFormat, summary.getPointCount(), steps, summary.getOrigin(),</span>
+                min, max);
+<span class="fc" id="L537">        final var bytes = new byte[header.getHeaderSize()];</span>
+<span class="fc" id="L538">        final var buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L539">        header.write(buffer);</span>
+<span class="fc" id="L540">        completeHeader(buffer);</span>
+<span class="fc" id="L541">        out.write(bytes);</span>
+
+<span class="fc" id="L543">        final var copy = new byte[COPY_BUFFER_SIZE];</span>
+<span class="fc" id="L544">        try (var in = new FileInputStream(pointsFile)) {</span>
+            int n;
+<span class="fc bfc" id="L546" title="All 2 branches covered.">            while ((n = in.read(copy)) &gt; 0) {</span>
+<span class="fc" id="L547">                out.write(copy, 0, n);</span>
+            }
+        }
+<span class="fc" id="L550">    }</span>
+
+    /**
+     * Sets the clock that gives the creation date of the header.
+     *
+     * @param clock clock to be used.
+     */
+    void setClock(final Clock clock) {
+<span class="fc" id="L558">        this.clock = clock;</span>
+<span class="fc" id="L559">    }</span>
+
+    /**
+     * Writes the attributes of a point into its record.
+     *
+     * @param buffer     buffer of records.
+     * @param at         position of the record.
+     * @param point      index of the point in the chunk.
+     * @param values     values of each attribute by ordinal, or null.
+     * @param components components of each attribute by ordinal.
+     * @param extended   true for record formats 6 to 10.
+     * @throws GeometryDataException if a value does not fit in version 1.2.
+     */
+    private void writeAttributes(final ByteBuffer buffer, final int at, final int point, final float[][] values,
+                                 final int[] components, final boolean extended) throws GeometryDataException {
+<span class="fc" id="L574">        final var intensity = clamp(value(values, components, LASAttribute.INTENSITY, point), 0, MAX_16_BITS);</span>
+<span class="fc" id="L575">        buffer.putShort(at + INTENSITY_OFFSET, (short) intensity);</span>
+<span class="fc" id="L576">        final var returnNumber = clamp(value(values, components, LASAttribute.RETURN_NUMBER, point), 0,</span>
+<span class="fc bfc" id="L577" title="All 2 branches covered.">                extended ? MAX_4_BITS : MAX_3_BITS);</span>
+<span class="fc" id="L578">        final var returns = clamp(value(values, components, LASAttribute.NUMBER_OF_RETURNS, point), 0,</span>
+<span class="fc bfc" id="L579" title="All 2 branches covered.">                extended ? MAX_4_BITS : MAX_3_BITS);</span>
+<span class="fc" id="L580">        final var classification = clamp(value(values, components, LASAttribute.CLASSIFICATION, point), 0,</span>
+                MAX_8_BITS);
+<span class="fc" id="L582">        final var userData = clamp(value(values, components, LASAttribute.USER_DATA, point), 0, MAX_8_BITS);</span>
+<span class="fc" id="L583">        final var sourceId = clamp(value(values, components, LASAttribute.POINT_SOURCE_ID, point), 0, MAX_16_BITS);</span>
+<span class="fc" id="L584">        final var scanAngle = value(values, components, LASAttribute.SCAN_ANGLE, point);</span>
+<span class="fc" id="L585">        final var direction = clamp(value(values, components, LASAttribute.SCAN_DIRECTION, point), 0, 1);</span>
+<span class="fc" id="L586">        final var edge = clamp(value(values, components, LASAttribute.EDGE_OF_FLIGHT_LINE, point), 0, 1);</span>
+
+<span class="fc bfc" id="L588" title="All 6 branches covered.">        if (returnNumber &gt;= 1 &amp;&amp; returnNumber &lt;= (extended ? EXTENDED_RETURNS : LEGACY_RETURNS)) {</span>
+<span class="fc" id="L589">            returnCounts[returnNumber - 1]++;</span>
+        }
+<span class="fc" id="L591">        buffer.put(at + USER_DATA_OFFSET, (byte) userData);</span>
+<span class="fc bfc" id="L592" title="All 2 branches covered.">        if (extended) {</span>
+<span class="fc" id="L593">            buffer.put(at + FLAGS_OFFSET, (byte) (returnNumber | returns &lt;&lt; SHIFT_4));</span>
+<span class="fc" id="L594">            final var flags = clamp(value(values, components, LASAttribute.CLASSIFICATION_FLAGS, point), 0,</span>
+                    MAX_4_BITS);
+<span class="fc" id="L596">            final var channel = clamp(value(values, components, LASAttribute.SCANNER_CHANNEL, point), 0, MAX_2_BITS);</span>
+<span class="fc" id="L597">            buffer.put(at + FLAGS_2_OFFSET, (byte) (flags | channel &lt;&lt; SHIFT_4 | direction &lt;&lt; SHIFT_SCAN_DIRECTION</span>
+                    | edge &lt;&lt; SHIFT_EDGE));
+<span class="fc" id="L599">            buffer.put(at + OFFSET_16, (byte) classification);</span>
+<span class="fc" id="L600">            buffer.putShort(at + OFFSET_18, (short) clamp(scanAngle / LASFormat.SCAN_ANGLE_FACTOR, Short.MIN_VALUE,</span>
+                    Short.MAX_VALUE));
+<span class="fc" id="L602">            buffer.putShort(at + POINT_SOURCE_OFFSET_EXTENDED, (short) sourceId);</span>
+<span class="fc" id="L603">            buffer.putDouble(at + LASFormat.gpsTimeOffset(recordFormat),</span>
+<span class="fc" id="L604">                    value(values, components, LASAttribute.GPS_TIME, point));</span>
+<span class="fc bfc" id="L605" title="All 2 branches covered.">            if (LASFormat.hasNir(recordFormat)) {</span>
+<span class="fc" id="L606">                buffer.putShort(at + LASFormat.nirOffset(recordFormat),</span>
+<span class="fc" id="L607">                        (short) clamp(value(values, components, LASAttribute.NIR, point), 0, MAX_16_BITS));</span>
+            }
+<span class="fc" id="L609">        } else {</span>
+<span class="fc bfc" id="L610" title="All 2 branches covered.">            if (classification &gt; MAX_LEGACY_CLASSIFICATION) {</span>
+<span class="fc" id="L611">                throw new GeometryDataException(&quot;Classification &quot; + classification</span>
+                        + &quot; needs LAS 1.4: use LASVersion.V1_4&quot;);
+            }
+<span class="fc" id="L614">            buffer.put(at + FLAGS_OFFSET, (byte) (returnNumber | returns &lt;&lt; SHIFT_3 | direction &lt;&lt; SHIFT_SCAN_DIRECTION</span>
+                    | edge &lt;&lt; SHIFT_EDGE));
+<span class="fc" id="L616">            buffer.put(at + FLAGS_2_OFFSET, (byte) classification);</span>
+<span class="fc" id="L617">            buffer.put(at + OFFSET_16, (byte) clamp(scanAngle, Byte.MIN_VALUE, Byte.MAX_VALUE));</span>
+<span class="fc" id="L618">            buffer.putShort(at + OFFSET_18, (short) sourceId);</span>
+<span class="fc bfc" id="L619" title="All 2 branches covered.">            if (LASFormat.hasGpsTime(recordFormat)) {</span>
+<span class="fc" id="L620">                buffer.putDouble(at + LASFormat.gpsTimeOffset(recordFormat),</span>
+<span class="fc" id="L621">                        value(values, components, LASAttribute.GPS_TIME, point));</span>
+            }
+        }
+<span class="fc" id="L624">    }</span>
+
+    /**
+     * Overwrites the generating software, the creation date and the counts by return of a header.
+     *
+     * @param buffer buffer with the header.
+     */
+    private void completeHeader(final ByteBuffer buffer) {
+<span class="fc" id="L632">        final var info = BuildInfo.getInstance().getVersion();</span>
+<span class="pc bpc" id="L633" title="2 of 4 branches missed.">        final var software = (info == null || info.isBlank() ? SOFTWARE : SOFTWARE + &quot; &quot; + info)</span>
+<span class="fc" id="L634">                .getBytes(StandardCharsets.US_ASCII);</span>
+<span class="fc bfc" id="L635" title="All 2 branches covered.">        for (var i = 0; i &lt; SOFTWARE_LENGTH; i++) {</span>
+<span class="pc bpc" id="L636" title="1 of 2 branches missed.">            buffer.put(SOFTWARE_OFFSET + i, i &lt; software.length ? software[i] : 0);</span>
+        }
+<span class="fc" id="L638">        final var today = LocalDate.now(clock);</span>
+<span class="fc" id="L639">        buffer.putShort(CREATION_DAY_OFFSET, (short) today.getDayOfYear());</span>
+<span class="fc" id="L640">        buffer.putShort(CREATION_YEAR_OFFSET, (short) today.getYear());</span>
+<span class="fc bfc" id="L641" title="All 2 branches covered.">        if (version == LASVersion.V1_2) {</span>
+<span class="fc bfc" id="L642" title="All 2 branches covered.">            for (var i = 0; i &lt; LEGACY_RETURNS; i++) {</span>
+<span class="fc" id="L643">                buffer.putInt(LEGACY_RETURNS_OFFSET + i * Integer.BYTES, (int) returnCounts[i]);</span>
+            }
+        } else {
+<span class="fc bfc" id="L646" title="All 2 branches covered.">            for (var i = 0; i &lt; EXTENDED_RETURNS; i++) {</span>
+<span class="fc" id="L647">                buffer.putLong(EXTENDED_RETURNS_OFFSET + i * Long.BYTES, returnCounts[i]);</span>
+            }
+        }
+<span class="fc" id="L650">    }</span>
+
+    /**
+     * Converts a coordinate relative to the origin to the integer that is stored.
+     *
+     * @param coordinate coordinate relative to the origin.
+     * @return stored integer.
+     * @throws GeometryDataException if it does not fit in 32 bits.
+     */
+    private int toInteger(final float coordinate) throws GeometryDataException {
+<span class="fc" id="L660">        final var rounded = Math.round(coordinate / scale);</span>
+<span class="pc bpc" id="L661" title="1 of 4 branches missed.">        if (rounded &lt; Integer.MIN_VALUE || rounded &gt; Integer.MAX_VALUE) {</span>
+<span class="fc" id="L662">            throw new GeometryDataException(&quot;Coordinate &quot; + coordinate + &quot; does not fit in 32 bits with scale &quot; + scale</span>
+                    + &quot;: use a larger scale&quot;);
+        }
+<span class="fc" id="L665">        return (int) rounded;</span>
+    }
+
+    /**
+     * Closes and deletes the temporary file of the points.
+     *
+     * @throws IOException if the file cannot be deleted.
+     */
+    private void discardPoints() throws IOException {
+        try {
+<span class="fc bfc" id="L675" title="All 2 branches covered.">            if (pointsOut != null) {</span>
+<span class="fc" id="L676">                pointsOut.close();</span>
+            }
+        } finally {
+<span class="fc" id="L679">            pointsOut = null;</span>
+<span class="fc bfc" id="L680" title="All 2 branches covered.">            if (pointsFile != null) {</span>
+<span class="fc" id="L681">                final var file = pointsFile;</span>
+<span class="fc" id="L682">                pointsFile = null;</span>
+<span class="fc" id="L683">                Files.deleteIfExists(file.toPath());</span>
+            }
+        }
+<span class="fc" id="L686">    }</span>
+
+    /**
+     * Gets the value of an attribute of a point.
+     *
+     * @param values     values of each attribute by ordinal, null when the chunk lacks it.
+     * @param components components of each attribute by ordinal.
+     * @param attribute  attribute.
+     * @param point      index of the point.
+     * @return value, or 0 when the chunk lacks the attribute.
+     */
+    private static float value(final float[][] values, final int[] components, final LASAttribute attribute,
+                               final int point) {
+<span class="fc" id="L699">        final var array = values[attribute.ordinal()];</span>
+<span class="fc bfc" id="L700" title="All 2 branches covered.">        return array != null ? array[point * components[attribute.ordinal()]] : 0.0f;</span>
+    }
+
+    /**
+     * Rounds a value and clamps it to a range.
+     *
+     * @param value value to be converted, where NaN is 0.
+     * @param min   minimum.
+     * @param max   maximum.
+     * @return converted value.
+     */
+    private static int clamp(final float value, final int min, final int max) {
+<span class="fc bfc" id="L712" title="All 2 branches covered.">        if (Float.isNaN(value)) {</span>
+<span class="fc" id="L713">            return 0;</span>
+        }
+<span class="fc" id="L715">        return (int) Math.max(min, Math.min(max, Math.round((double) value)));</span>
+    }
+
+    /**
+     * Finds the LAS attribute with a name.
+     *
+     * @param name name of the attribute.
+     * @return attribute, or null if there is none.
+     */
+    private static LASAttribute attributeOf(final String name) {
+<span class="fc bfc" id="L725" title="All 2 branches covered.">        for (final var attribute : LASAttribute.values()) {</span>
+<span class="fc bfc" id="L726" title="All 2 branches covered.">            if (attribute.getAttributeName().equals(name)) {</span>
+<span class="fc" id="L727">                return attribute;</span>
+            }
+        }
+<span class="fc" id="L730">        return null;</span>
+    }
+
+    /**
+     * Indicates whether an attribute only exists in record formats 6 to 10.
+     *
+     * @param attribute attribute.
+     * @return true if it is {@code classification_flags} or {@code scanner_channel}.
+     */
+    private static boolean isExtendedOnly(final LASAttribute attribute) {
+<span class="fc bfc" id="L740" title="All 4 branches covered.">        return attribute == LASAttribute.CLASSIFICATION_FLAGS || attribute == LASAttribute.SCANNER_CHANNEL;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

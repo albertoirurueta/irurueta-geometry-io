@@ -1,0 +1,323 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>E57VectorEncoder.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.e57</a> &gt; <span class="el_source">E57VectorEncoder.java</span></div><h1>E57VectorEncoder.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.e57;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.List;
+
+/**
+ * Writes the compressed vector of the points of an E57 scan: the section header and data packets of at most 64 KiB.
+ * No index packet is written (it is optional, and libE57Format rejects an index packet without entries, so the
+ * physical offset of the index is 0 as libE57Format writes it). Only fields of whole bytes are supported: single and double precision floats and integers
+ * of 8 and 16 bits. The layout is deterministic, so {@link #sectionLength(List, long)} gives the logical length of
+ * the section before anything is written.
+ */
+public final class E57VectorEncoder {
+
+    /**
+     * Maximum length of a packet in bytes.
+     */
+    static final int MAX_PACKET_LENGTH = 65536;
+
+    /**
+     * Length of the header of a data packet without the stream lengths.
+     */
+    private static final int DATA_HEADER_LENGTH = 6;
+
+    /**
+     * Maximum length of a stream.
+     */
+    private static final int MAX_STREAM_LENGTH = 65535;
+
+    /**
+     * Packet lengths are multiples of this value.
+     */
+    private static final int ALIGNMENT = 4;
+
+    /**
+     * Bits in a byte.
+     */
+    private static final int BYTE_BITS = 8;
+
+    /**
+     * Bytes of a 16-bit value.
+     */
+    private static final int SHORT_BYTES = 2;
+
+    /**
+     * Offset of the logical length in the section header.
+     */
+    private static final int LENGTH_OFFSET = 8;
+
+    /**
+     * Offset of the physical offset of the data in the section header.
+     */
+    private static final int DATA_OFFSET = 16;
+
+    /**
+     * Offset of the physical offset of the index in the section header.
+     */
+    private static final int INDEX_OFFSET = 24;
+
+    /**
+     * Output.
+     */
+    private final E57PagedOutput out;
+
+    /**
+     * Fields.
+     */
+    private final List&lt;E57Field&gt; fields;
+
+    /**
+     * Bytes of a value of each field.
+     */
+    private final int[] widths;
+
+    /**
+     * Stream buffer of each field for the packet being built.
+     */
+    private final byte[][] streams;
+
+    /**
+     * Number of records of a full packet.
+     */
+    private final int recordsPerPacket;
+
+    /**
+     * Total number of records that will be written.
+     */
+    private final long recordCount;
+
+    /**
+     * Number of records in the packet being built.
+     */
+    private int inPacket;
+
+    /**
+     * Number of records written.
+     */
+    private long written;
+
+    /**
+     * Constructor. It writes the header of the section.
+     *
+     * @param out         output, positioned where the section starts.
+     * @param pageSize    page size of the output in bytes, CRC included.
+     * @param fields      fields of the prototype.
+     * @param recordCount number of records that will be written.
+     * @throws IOException              if an I/O error occurs.
+     * @throws IllegalArgumentException if a field is not supported or there are no fields.
+     */
+    public E57VectorEncoder(final E57PagedOutput out, final int pageSize, final List&lt;E57Field&gt; fields,
+<span class="fc" id="L128">                     final long recordCount) throws IOException {</span>
+<span class="fc" id="L129">        this.out = out;</span>
+<span class="fc" id="L130">        this.fields = List.copyOf(fields);</span>
+<span class="fc" id="L131">        this.recordCount = recordCount;</span>
+<span class="fc" id="L132">        widths = widths(this.fields);</span>
+<span class="fc" id="L133">        recordsPerPacket = recordsPerPacket(widths);</span>
+<span class="fc" id="L134">        streams = new byte[widths.length][];</span>
+<span class="fc bfc" id="L135" title="All 2 branches covered.">        for (var i = 0; i &lt; streams.length; i++) {</span>
+<span class="fc" id="L136">            streams[i] = new byte[recordsPerPacket * widths[i]];</span>
+        }
+<span class="fc" id="L138">        final var payload = pageSize - E57Format.CRC_LENGTH;</span>
+<span class="fc" id="L139">        final var start = out.getLogicalPosition();</span>
+<span class="fc" id="L140">        final var dataLogical = start + E57Format.SECTION_HEADER_LENGTH;</span>
+<span class="fc" id="L141">        final var header = new byte[E57Format.SECTION_HEADER_LENGTH];</span>
+<span class="fc" id="L142">        final var buffer = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L143">        header[0] = (byte) E57Format.SECTION_COMPRESSED_VECTOR;</span>
+<span class="fc" id="L144">        buffer.putLong(LENGTH_OFFSET, sectionLength(this.fields, recordCount));</span>
+<span class="fc" id="L145">        buffer.putLong(DATA_OFFSET, dataLogical / payload * pageSize + dataLogical % payload);</span>
+<span class="fc" id="L146">        buffer.putLong(INDEX_OFFSET, 0L);</span>
+<span class="fc" id="L147">        out.write(header);</span>
+<span class="fc" id="L148">    }</span>
+
+    /**
+     * Gets the logical length of the section for a number of records: header and data packets.
+     *
+     * @param fields      fields of the prototype.
+     * @param recordCount number of records.
+     * @return logical length in bytes.
+     * @throws IllegalArgumentException if a field is not supported or there are no fields.
+     */
+    public static long sectionLength(final List&lt;E57Field&gt; fields, final long recordCount) {
+<span class="fc" id="L159">        final var widths = widths(fields);</span>
+<span class="fc" id="L160">        final var perPacket = recordsPerPacket(widths);</span>
+<span class="fc" id="L161">        final var fullPackets = recordCount / perPacket;</span>
+<span class="fc" id="L162">        final var rest = (int) (recordCount % perPacket);</span>
+<span class="fc" id="L163">        var length = E57Format.SECTION_HEADER_LENGTH</span>
+<span class="fc" id="L164">                + fullPackets * packetLength(widths, perPacket);</span>
+<span class="fc bfc" id="L165" title="All 2 branches covered.">        if (rest &gt; 0) {</span>
+<span class="fc" id="L166">            length += packetLength(widths, rest);</span>
+        }
+<span class="fc" id="L168">        return length;</span>
+    }
+
+    /**
+     * Writes records. Packets are written as they fill up.
+     *
+     * @param values values of each field, one array per field.
+     * @param count  number of records to write, taken from the start of each array.
+     * @throws IOException              if an I/O error occurs.
+     * @throws IllegalArgumentException if a value is out of the range of its field.
+     * @throws IllegalStateException    if more records than announced are written.
+     */
+    public void write(final double[][] values, final int count) throws IOException {
+<span class="fc bfc" id="L181" title="All 2 branches covered.">        if (written + count &gt; recordCount) {</span>
+<span class="fc" id="L182">            throw new IllegalStateException(&quot;More records than the announced &quot; + recordCount);</span>
+        }
+<span class="fc bfc" id="L184" title="All 2 branches covered.">        for (var r = 0; r &lt; count; r++) {</span>
+<span class="fc bfc" id="L185" title="All 2 branches covered.">            for (var f = 0; f &lt; streams.length; f++) {</span>
+<span class="fc" id="L186">                put(f, inPacket * widths[f], values[f][r]);</span>
+            }
+<span class="fc" id="L188">            inPacket++;</span>
+<span class="fc" id="L189">            written++;</span>
+<span class="fc bfc" id="L190" title="All 2 branches covered.">            if (inPacket == recordsPerPacket) {</span>
+<span class="fc" id="L191">                flushPacket();</span>
+            }
+        }
+<span class="fc" id="L194">    }</span>
+
+    /**
+     * Writes the last data packet.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws IllegalStateException if fewer records than announced were written.
+     */
+    public void finish() throws IOException {
+<span class="fc bfc" id="L203" title="All 2 branches covered.">        if (written != recordCount) {</span>
+<span class="fc" id="L204">            throw new IllegalStateException(&quot;Written &quot; + written + &quot; records but &quot; + recordCount + &quot; were announced&quot;);</span>
+        }
+<span class="fc bfc" id="L206" title="All 2 branches covered.">        if (inPacket &gt; 0) {</span>
+<span class="fc" id="L207">            flushPacket();</span>
+        }
+<span class="fc" id="L209">    }</span>
+
+    /**
+     * Stores a value in the stream of a field.
+     *
+     * @param field  index of the field.
+     * @param offset offset in its stream.
+     * @param value  value.
+     */
+    private void put(final int field, final int offset, final double value) {
+<span class="fc" id="L219">        final var f = fields.get(field);</span>
+<span class="fc" id="L220">        final var stream = streams[field];</span>
+        final long raw;
+<span class="fc bfc" id="L222" title="All 2 branches covered.">        if (f.kind() == E57Field.Kind.FLOAT) {</span>
+<span class="fc bfc" id="L223" title="All 2 branches covered.">            raw = f.doublePrecision() ? Double.doubleToRawLongBits(value) : Float.floatToRawIntBits((float) value);</span>
+        } else {
+<span class="fc bfc" id="L225" title="All 2 branches covered.">            final var integer = f.kind() == E57Field.Kind.SCALED_INTEGER</span>
+<span class="fc" id="L226">                    ? Math.round((value - f.offset()) / f.scale()) : Math.round(value);</span>
+<span class="fc" id="L227">            raw = integer - f.minimum();</span>
+<span class="fc bfc" id="L228" title="All 4 branches covered.">            if (integer &lt; f.minimum() || integer &gt; f.maximum()) {</span>
+<span class="fc" id="L229">                throw new IllegalArgumentException(&quot;Value &quot; + value + &quot; out of the range of the field &quot; + f.name());</span>
+            }
+        }
+<span class="fc bfc" id="L232" title="All 2 branches covered.">        for (var i = 0; i &lt; widths[field]; i++) {</span>
+<span class="fc" id="L233">            stream[offset + i] = (byte) (raw &gt;&gt;&gt; (BYTE_BITS * i));</span>
+        }
+<span class="fc" id="L235">    }</span>
+
+    /**
+     * Writes the packet being built.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    private void flushPacket() throws IOException {
+<span class="fc" id="L243">        final var length = packetLength(widths, inPacket);</span>
+<span class="fc" id="L244">        final var header = new byte[DATA_HEADER_LENGTH + SHORT_BYTES * widths.length];</span>
+<span class="fc" id="L245">        final var buffer = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L246">        header[0] = (byte) E57Format.PACKET_DATA;</span>
+<span class="fc" id="L247">        buffer.putShort(SHORT_BYTES, (short) (length - 1));</span>
+<span class="fc" id="L248">        buffer.putShort(SHORT_BYTES + SHORT_BYTES, (short) widths.length);</span>
+<span class="fc" id="L249">        var streamBytes = 0;</span>
+<span class="fc bfc" id="L250" title="All 2 branches covered.">        for (var i = 0; i &lt; widths.length; i++) {</span>
+<span class="fc" id="L251">            final var size = inPacket * widths[i];</span>
+<span class="fc" id="L252">            buffer.putShort(DATA_HEADER_LENGTH + SHORT_BYTES * i, (short) size);</span>
+<span class="fc" id="L253">            streamBytes += size;</span>
+        }
+<span class="fc" id="L255">        out.write(header);</span>
+<span class="fc bfc" id="L256" title="All 2 branches covered.">        for (var i = 0; i &lt; widths.length; i++) {</span>
+<span class="fc" id="L257">            out.writeRange(streams[i], 0, inPacket * widths[i]);</span>
+        }
+<span class="fc" id="L259">        final var padding = length - header.length - streamBytes;</span>
+<span class="fc bfc" id="L260" title="All 2 branches covered.">        if (padding &gt; 0) {</span>
+<span class="fc" id="L261">            out.write(new byte[padding]);</span>
+        }
+<span class="fc" id="L263">        inPacket = 0;</span>
+<span class="fc" id="L264">    }</span>
+
+    /**
+     * Gets the bytes of a value of each field.
+     *
+     * @param fields fields.
+     * @return bytes per value.
+     * @throws IllegalArgumentException if there are no fields or a field is not supported.
+     */
+    private static int[] widths(final List&lt;E57Field&gt; fields) {
+<span class="fc bfc" id="L274" title="All 2 branches covered.">        if (fields.isEmpty()) {</span>
+<span class="fc" id="L275">            throw new IllegalArgumentException(&quot;The scan has no fields&quot;);</span>
+        }
+<span class="fc" id="L277">        final var result = new int[fields.size()];</span>
+<span class="fc bfc" id="L278" title="All 2 branches covered.">        for (var i = 0; i &lt; result.length; i++) {</span>
+<span class="fc" id="L279">            final var field = fields.get(i);</span>
+<span class="fc" id="L280">            final var bits = field.bits();</span>
+<span class="fc bfc" id="L281" title="All 6 branches covered.">            final var supported = field.kind() == E57Field.Kind.FLOAT</span>
+                    || bits == BYTE_BITS || bits == BYTE_BITS * SHORT_BYTES;
+<span class="fc bfc" id="L283" title="All 2 branches covered.">            if (!supported) {</span>
+<span class="fc" id="L284">                throw new IllegalArgumentException(&quot;Unsupported E57 field &quot; + field.name() + &quot; of &quot; + bits + &quot; bits&quot;);</span>
+            }
+<span class="fc" id="L286">            result[i] = bits / BYTE_BITS;</span>
+        }
+<span class="fc" id="L288">        return result;</span>
+    }
+
+    /**
+     * Gets the number of records of a full packet.
+     *
+     * @param widths bytes per value of each field.
+     * @return number of records.
+     */
+    private static int recordsPerPacket(final int[] widths) {
+<span class="fc" id="L298">        var perRecord = 0;</span>
+<span class="fc" id="L299">        var widest = 0;</span>
+<span class="fc bfc" id="L300" title="All 2 branches covered.">        for (final var width : widths) {</span>
+<span class="fc" id="L301">            perRecord += width;</span>
+<span class="fc" id="L302">            widest = Math.max(widest, width);</span>
+        }
+<span class="fc" id="L304">        final var overhead = DATA_HEADER_LENGTH + SHORT_BYTES * widths.length + ALIGNMENT - 1;</span>
+<span class="fc" id="L305">        return Math.min((MAX_PACKET_LENGTH - overhead) / perRecord, MAX_STREAM_LENGTH / widest);</span>
+    }
+
+    /**
+     * Gets the length of a data packet.
+     *
+     * @param widths  bytes per value of each field.
+     * @param records number of records in the packet.
+     * @return length in bytes, a multiple of 4.
+     */
+    private static int packetLength(final int[] widths, final int records) {
+<span class="fc" id="L316">        var length = DATA_HEADER_LENGTH + SHORT_BYTES * widths.length;</span>
+<span class="fc bfc" id="L317" title="All 2 branches covered.">        for (final var width : widths) {</span>
+<span class="fc" id="L318">            length += records * width;</span>
+        }
+<span class="fc" id="L320">        return (length + ALIGNMENT - 1) / ALIGNMENT * ALIGNMENT;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,422 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SfMReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">SfMReader.java</span></div><h1>SfMReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Base class of the readers of structure-from-motion (SfM) reconstructions: COLMAP, NVM, Bundler, Meshroom and the
+ * images of E57 files.
+ * &lt;p&gt;
+ * A reconstruction holds cameras, images with their poses and 2D observations, and a sparse cloud of 3D points
+ * with the tracks that link each point to its observations. The sparse points are returned through the usual
+ * {@link #read()} as points chunks with colour and, when the format has them, the extra attributes
+ * {@link #ERROR_ATTRIBUTE} and {@link #TRACK_LENGTH_ATTRIBUTE}.
+ * &lt;p&gt;
+ * Memory rule: the cameras are a short list that is read once and kept in memory ({@link #getCameras()}), while
+ * images and tracks can hold millions of observations and are therefore streamed, one at a time, through
+ * {@link #images()} and {@link #tracks()}. Each iterator opens its own file access over the file, so it can be used
+ * while {@link #read()} is not running. This reader is locked while an iterator is open, and closing the iterator
+ * releases it.
+ * &lt;p&gt;
+ * This class is needed because {@code irurueta-geometry} has no reader of SfM reconstructions: it only provides
+ * the types used by the API (cameras, quaternions, points and lens distortion).
+ */
+public abstract class SfMReader extends PointCloudReader {
+
+    /**
+     * Name of the points attribute that holds the reprojection error of each point.
+     */
+    public static final String ERROR_ATTRIBUTE = &quot;error&quot;;
+
+    /**
+     * Name of the points attribute that holds the number of observations of each point.
+     */
+    public static final String TRACK_LENGTH_ATTRIBUTE = &quot;track_length&quot;;
+
+    /**
+     * Cameras read from the file, null until read.
+     */
+    private List&lt;SfMCamera&gt; cameras;
+
+    /**
+     * Cameras by identifier, null until the cameras are read.
+     */
+    private Map&lt;Long, SfMCamera&gt; camerasById;
+
+    /**
+     * Default constructor.
+     */
+    protected SfMReader() {
+<span class="fc" id="L69">        super();</span>
+<span class="fc" id="L70">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f file to be read.
+     * @throws IOException raised if provided file does not exist or an I/O exception occurs.
+     */
+    protected SfMReader(final File f) throws IOException {
+<span class="fc" id="L79">        super(f);</span>
+<span class="fc" id="L80">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener listener to notify start, end and progress events.
+     */
+    protected SfMReader(final GeometryReaderListener listener) {
+<span class="fc" id="L88">        super(listener);</span>
+<span class="fc" id="L89">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f        file to be read.
+     * @param listener listener to notify start, end and progress events.
+     * @throws IOException raised if provided file does not exist or an I/O exception occurs.
+     */
+    protected SfMReader(final File f, final GeometryReaderListener listener) throws IOException {
+<span class="fc" id="L99">        super(f, listener);</span>
+<span class="fc" id="L100">    }</span>
+
+    /**
+     * Sets the file to be read and discards the cameras read from the previous one.
+     *
+     * @param f file to be read.
+     * @throws LockedException raised if this instance is locked.
+     * @throws IOException     raised if the file does not exist or an I/O exception occurs.
+     */
+    @Override
+    public synchronized void setFile(final File f) throws LockedException, IOException {
+<span class="fc" id="L111">        super.setFile(f);</span>
+<span class="fc" id="L112">        cameras = null;</span>
+<span class="fc" id="L113">        camerasById = null;</span>
+<span class="fc" id="L114">    }</span>
+
+    /**
+     * Gets the cameras of the reconstruction. They are read once and kept in memory.
+     *
+     * @return unmodifiable list of cameras.
+     * @throws LockedException       raised if this instance is locked and the cameras were not read yet.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    public synchronized List&lt;SfMCamera&gt; getCameras()
+            throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc bfc" id="L127" title="All 2 branches covered.">        if (cameras != null) {</span>
+<span class="fc" id="L128">            return cameras;</span>
+        }
+<span class="fc" id="L130">        acquire();</span>
+        try {
+<span class="fc" id="L132">            final var read = List.copyOf(readCameras());</span>
+<span class="fc" id="L133">            final var index = HashMap.&lt;Long, SfMCamera&gt;newHashMap(read.size());</span>
+<span class="fc bfc" id="L134" title="All 2 branches covered.">            for (final var camera : read) {</span>
+                // the first camera wins when an identifier is repeated
+<span class="fc" id="L136">                index.putIfAbsent(camera.getId(), camera);</span>
+<span class="fc" id="L137">            }</span>
+<span class="fc" id="L138">            camerasById = index;</span>
+<span class="fc" id="L139">            cameras = read;</span>
+        } finally {
+<span class="fc" id="L141">            setLocked(false);</span>
+        }
+<span class="fc" id="L143">        return cameras;</span>
+    }
+
+    /**
+     * Gets a camera by its identifier. The cameras are indexed by identifier when they are read, so that looking up
+     * the camera of every image takes linear time in models with one camera per image.
+     *
+     * @param id identifier of the camera.
+     * @return the camera, or null if there is none with that identifier.
+     * @throws LockedException       raised if this instance is locked and the cameras were not read yet.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    public synchronized SfMCamera getCamera(final long id)
+            throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc" id="L159">        getCameras();</span>
+<span class="fc" id="L160">        return camerasById.get(id);</span>
+    }
+
+    /**
+     * Gets the number of images of the reconstruction.
+     *
+     * @return number of images.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    public abstract long getImageCount() throws LockedException, NotReadyException, IOException, GeometryDataException;
+
+    /**
+     * Gets the number of sparse 3D points of the reconstruction.
+     *
+     * @return number of points.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    public abstract long getPointCount() throws LockedException, NotReadyException, IOException, GeometryDataException;
+
+    /**
+     * Opens an iterator over the images. This reader remains locked until the iterator is closed.
+     *
+     * @return iterator over the images, which must be closed.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    public SfMImageIterator images() throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc" id="L195">        acquire();</span>
+        final SfMImageIterator iterator;
+        try {
+<span class="fc" id="L198">            iterator = openImages();</span>
+<span class="fc" id="L199">        } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L200">            setLocked(false);</span>
+<span class="fc" id="L201">            throw e;</span>
+<span class="fc" id="L202">        }</span>
+<span class="fc" id="L203">        return new LockedImageIterator(iterator);</span>
+    }
+
+    /**
+     * Opens an iterator over the tracks of the sparse points. This reader remains locked until the iterator is
+     * closed.
+     *
+     * @return iterator over the tracks, which must be closed.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    public SfMTrackIterator tracks() throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc" id="L217">        acquire();</span>
+        final SfMTrackIterator iterator;
+        try {
+<span class="fc" id="L220">            iterator = openTracks();</span>
+<span class="fc" id="L221">        } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L222">            setLocked(false);</span>
+<span class="fc" id="L223">            throw e;</span>
+<span class="fc" id="L224">        }</span>
+<span class="fc" id="L225">        return new LockedTrackIterator(iterator);</span>
+    }
+
+    /**
+     * Indicates whether the file stores the observations of each image, so that {@link #images()} returns them.
+     * COLMAP does; NVM, Bundler and Meshroom store observations per point, and images then have none.
+     *
+     * @return true if images have observations.
+     */
+    public abstract boolean hasImageObservations();
+
+    /**
+     * Indicates whether the file has tracks, that is, the observations of each sparse point.
+     *
+     * @return true if {@link #tracks()} returns tracks.
+     */
+    public abstract boolean hasTracks();
+
+    /**
+     * Reads the cameras from the file. It is called once, while this reader is locked.
+     *
+     * @return cameras of the file.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    protected abstract List&lt;SfMCamera&gt; readCameras() throws IOException, GeometryDataException;
+
+    /**
+     * Opens an iterator over the images, using its own file access over the file. It is called while this reader is
+     * locked, which is released by closing the iterator returned by {@link #images()}.
+     *
+     * @return iterator over the images.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    protected abstract SfMImageIterator openImages() throws IOException, GeometryDataException;
+
+    /**
+     * Opens an iterator over the tracks, using its own file access over the file. It is called while this reader is
+     * locked, which is released by closing the iterator returned by {@link #tracks()}.
+     *
+     * @return iterator over the tracks.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    protected abstract SfMTrackIterator openTracks() throws IOException, GeometryDataException;
+
+    /**
+     * Builds a chunk of points with colours and the attribute {@link #TRACK_LENGTH_ATTRIBUTE}.
+     *
+     * @param coordinates  coordinates of the points, relative to the origin.
+     * @param colors       colour components, three per point.
+     * @param trackLengths number of observations of each point.
+     * @return chunk, with its bounds.
+     */
+    static DataChunk toPointsChunk(final float[] coordinates, final short[] colors, final float[] trackLengths) {
+<span class="fc" id="L281">        final var axes = 3;</span>
+<span class="fc" id="L282">        final var min = new float[axes];</span>
+<span class="fc" id="L283">        final var max = new float[axes];</span>
+<span class="fc" id="L284">        Arrays.fill(min, Float.MAX_VALUE);</span>
+<span class="fc" id="L285">        Arrays.fill(max, -Float.MAX_VALUE);</span>
+<span class="fc bfc" id="L286" title="All 2 branches covered.">        for (var i = 0; i &lt; coordinates.length; i++) {</span>
+<span class="fc" id="L287">            final var axis = i % axes;</span>
+<span class="fc" id="L288">            min[axis] = Math.min(min[axis], coordinates[i]);</span>
+<span class="fc" id="L289">            max[axis] = Math.max(max[axis], coordinates[i]);</span>
+        }
+<span class="fc" id="L291">        final var chunk = new DataChunk();</span>
+<span class="fc" id="L292">        chunk.setPrimitiveType(PrimitiveType.POINTS);</span>
+<span class="fc" id="L293">        chunk.setVerticesCoordinatesData(coordinates);</span>
+<span class="fc" id="L294">        chunk.setMinX(min[0]);</span>
+<span class="fc" id="L295">        chunk.setMinY(min[1]);</span>
+<span class="fc" id="L296">        chunk.setMinZ(min[2]);</span>
+<span class="fc" id="L297">        chunk.setMaxX(max[0]);</span>
+<span class="fc" id="L298">        chunk.setMaxY(max[1]);</span>
+<span class="fc" id="L299">        chunk.setMaxZ(max[2]);</span>
+<span class="fc" id="L300">        chunk.setColorData(colors);</span>
+<span class="fc" id="L301">        chunk.setColorComponents(axes);</span>
+<span class="fc" id="L302">        chunk.addVertexAttribute(new VertexAttribute(TRACK_LENGTH_ATTRIBUTE, 1, trackLengths));</span>
+<span class="fc" id="L303">        return chunk;</span>
+    }
+
+    /**
+     * Checks that this reader is ready and not locked, and locks it.
+     *
+     * @throws LockedException   if this instance is locked.
+     * @throws NotReadyException if no file has been set.
+     */
+    private synchronized void acquire() throws LockedException, NotReadyException {
+<span class="fc bfc" id="L313" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L314">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L316" title="All 2 branches covered.">        if (!isReady()) {</span>
+<span class="fc" id="L317">            throw new NotReadyException();</span>
+        }
+<span class="fc" id="L319">        setLocked(true);</span>
+<span class="fc" id="L320">    }</span>
+
+    // CPD-OFF: the two iterator wrappers differ only in their element type.
+
+    /**
+     * Image iterator that unlocks this reader when closed.
+     */
+    private final class LockedImageIterator implements SfMImageIterator {
+
+        /**
+         * Wrapped iterator.
+         */
+        private final SfMImageIterator iterator;
+
+        /**
+         * Constructor.
+         *
+         * @param iterator wrapped iterator.
+         */
+<span class="fc" id="L339">        private LockedImageIterator(final SfMImageIterator iterator) {</span>
+<span class="fc" id="L340">            this.iterator = iterator;</span>
+<span class="fc" id="L341">        }</span>
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public boolean hasNext() {
+<span class="fc" id="L348">            return iterator.hasNext();</span>
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public SfMImage next() throws GeometryDataException, IOException {
+<span class="fc" id="L356">            return iterator.next();</span>
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void close() throws IOException {
+            try {
+<span class="fc" id="L365">                iterator.close();</span>
+            } finally {
+<span class="fc" id="L367">                setLocked(false);</span>
+            }
+<span class="fc" id="L369">        }</span>
+    }
+
+    /**
+     * Track iterator that unlocks this reader when closed.
+     */
+    private final class LockedTrackIterator implements SfMTrackIterator {
+
+        /**
+         * Wrapped iterator.
+         */
+        private final SfMTrackIterator iterator;
+
+        /**
+         * Constructor.
+         *
+         * @param iterator wrapped iterator.
+         */
+<span class="fc" id="L387">        private LockedTrackIterator(final SfMTrackIterator iterator) {</span>
+<span class="fc" id="L388">            this.iterator = iterator;</span>
+<span class="fc" id="L389">        }</span>
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public boolean hasNext() {
+<span class="fc" id="L396">            return iterator.hasNext();</span>
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public SfMTrack next() throws GeometryDataException, IOException {
+<span class="fc" id="L404">            return iterator.next();</span>
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void close() throws IOException {
+            try {
+<span class="fc" id="L413">                iterator.close();</span>
+            } finally {
+<span class="fc" id="L415">                setLocked(false);</span>
+            }
+<span class="fc" id="L417">        }</span>
+    }
+
+    // CPD-ON
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,1179 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>USDZReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">USDZReader.java</span></div><h1>USDZReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.ProjectiveTransformation3D;
+import com.irurueta.geometry.Transform4x4;
+import com.irurueta.geometry.io.internal.core.AnimationSettings;
+import com.irurueta.geometry.io.internal.core.ChunkSplitter;
+import com.irurueta.geometry.io.internal.core.ImageSize;
+import com.irurueta.geometry.io.internal.core.IndexedChunkBuilder;
+import com.irurueta.geometry.io.internal.core.StagedDeformation;
+import com.irurueta.geometry.io.internal.core.StagedMesh;
+import com.irurueta.geometry.io.internal.core.TextureOutput;
+import com.irurueta.geometry.io.internal.core.VertexFrameStore;
+import com.irurueta.geometry.io.internal.gltf.GLTFScene;
+import com.irurueta.geometry.io.internal.usd.USDAMeshStager;
+import com.irurueta.geometry.io.internal.usd.USDAModel;
+import com.irurueta.geometry.io.internal.usd.USDASceneBuilder;
+import com.irurueta.geometry.io.internal.usd.USDASceneReader;
+import com.irurueta.geometry.io.internal.usd.USDFormat;
+import com.irurueta.geometry.io.internal.usd.USDZPackage;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FilterInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import javax.imageio.stream.MemoryCacheImageInputStream;
+
+/**
+ * Reads a USD layer written as text (USDA), plain or as the root layer of a USDZ package, whether it was written by
+ * {@link USDZWriter} or by another tool. By default the layer is read as static, and with
+ * {@linkplain #setAnimationEnabled(boolean) animated reading} its node hierarchy, animation, cameras, skeletons, blend
+ * shapes and vertex animations are read too (see {@link AnimatableReader}).
+ * &lt;p&gt;
+ * What is read is:
+ * &lt;ul&gt;
+ * &lt;li&gt;{@code Mesh}, {@code Points} and linear {@code BasisCurves} prims inside {@code Xform}, {@code Scope},
+ * {@code SkelRoot} and typeless prims.&lt;/li&gt;
+ * &lt;li&gt;Faces of any number of corners, which are triangulated. Faces with fewer than 3 corners are skipped.&lt;/li&gt;
+ * &lt;li&gt;Normals, {@code primvars:st}, {@code primvars:st1}, {@code primvars:displayColor},
+ * {@code primvars:displayOpacity} and other float primvars (as vertex attributes), with {@code vertex},
+ * {@code varying}, {@code faceVarying}, {@code uniform} or {@code constant} interpolation, with or without indices.
+ * Other primvars whose {@code elementSize} is not 1, or that are constant with several elements, are ignored.&lt;/li&gt;
+ * &lt;li&gt;{@code leftHanded} meshes, which are returned right-handed.&lt;/li&gt;
+ * &lt;li&gt;The translate, scale, rotate, orient and transform operations of {@code xformOpOrder}, inverted ones and
+ * {@code !resetXformStack!} included.&lt;/li&gt;
+ * &lt;li&gt;The materials ({@code UsdPreviewSurface} networks) that prims are bound to, and those of the
+ * {@code GeomSubset} children that bind one to some faces of a mesh. A face in several subsets gets the material of
+ * the first one.&lt;/li&gt;
+ * &lt;/ul&gt;
+ * Subdivision surfaces are not subdivided: they are read as their control mesh, whatever {@code subdivisionScheme}
+ * says.
+ * &lt;p&gt;
+ * A static reading of a layer with time samples gives, for each attribute, points and normals included, its default
+ * value, or that of its earliest sample if it has none, and returns the meshes of a {@code SkelRoot} undeformed,
+ * without reading skeletons, blend shapes or cameras. So a problem that only matters to animation never makes it fail.
+ * &lt;p&gt;
+ * An animated reading keeps the data of each chunk in the space of its mesh: the chunk refers to the node of its prim
+ * and has the global matrix of that node in the rest pose as transform. {@link #getScene()} gives the scene:
+ * &lt;ul&gt;
+ * &lt;li&gt;A node for each {@code Xform}, {@code Scope}, {@code SkelRoot}, {@code Skeleton}, {@code Camera}, geometry and
+ * typeless prim. A prim that resets the transform stack is a root node, with the visibility of its ancestors folded
+ * into its own.&lt;/li&gt;
+ * &lt;li&gt;One animation with the time samples of transform operations, {@code visibility}, cameras, {@code diffuseColor},
+ * {@code opacity} and {@code emissiveColor} of the materials, joints and blend shape weights. Times are in seconds from
+ * {@code startTimeCode} at {@code timeCodesPerSecond}, else {@code framesPerSecond}, else 24, and samples are
+ * interpolated as USD does by default: linearly, spherically for quaternions and held for tokens. A field of view of an
+ * animated focal length or aperture, and an {@code orient} that is not in the order translate, orient, scale, are
+ * resampled with an error of at most 1e-6 radians.&lt;/li&gt;
+ * &lt;li&gt;The cameras and the materials that the chunks share.&lt;/li&gt;
+ * &lt;li&gt;The joints of each {@code Skeleton}, as nodes under its node, and a skin for each skinned mesh. A mesh is skinned
+ * when it is inside a {@code SkelRoot}, has joint influences and is bound to a skeleton. Its
+ * {@code skel:geomBindTransform} is part of the inverse bind matrices of its skin, so the chunk keeps the coordinates
+ * of the mesh, and a vertex without a positive weight follows the node of its mesh.&lt;/li&gt;
+ * &lt;li&gt;The blend shapes of those meshes, as morph targets with position and normal deltas.&lt;/li&gt;
+ * &lt;li&gt;A {@link VertexAnimation} for each geometry prim with time samples of {@code points} or {@code normals}, named as
+ * its node, which the chunks of the prim refer to (see {@link DataChunk#getVertexAnimation()}). Times are in seconds as
+ * those of the animation, which a layer with only vertex animations has too, without channels, to give the duration.
+ * The samples of {@code normals} are not used in a prim with {@code primvars:normals}, and normals are not computed
+ * from animated points.&lt;/li&gt;
+ * &lt;/ul&gt;
+ * In-between blend shapes, samples of attributes that are not used and of other inputs of {@code UsdPreviewSurface} and
+ * of textures are skipped, and a mesh bound to a skeleton outside a {@code SkelRoot} is rigid.
+ * &lt;p&gt;
+ * The chunks of a prim with a vertex animation are in the coordinates of its mesh at the default value of its points and
+ * normals, or at their earliest sample if they have none, and so is their bounding box, which does not bound the other
+ * frames. A {@link ChunkVertexAnimator} gives the positions and normals of a chunk at a time. Each frame has its own
+ * values for every vertex, which are not the result of joint matrices or of weighted targets, so a skinning or morphing
+ * shader cannot play a vertex animation: the application computes the vertices in the CPU and updates its vertex
+ * buffers.
+ * &lt;p&gt;
+ * The frames of all the vertex animations of a scene are held in the heap while they fit in
+ * {@link #getMaxVertexAnimationMemory()} bytes, taking the animations in the order of the layer. The others are played
+ * from a temporary file through a cache of at most {@link #getVertexAnimationCacheSize()} bytes, with the same results.
+ * &lt;p&gt;
+ * The scene owns its vertex animations, so the application has to {@linkplain Scene#close() close} a scene that has
+ * them, which deletes the temporary file of their frames. The reader never closes a scene that it has returned: not when
+ * it is closed, reads again, abandons a reading or disables animated reading, nor when reading a chunk fails. It only
+ * closes the scene that it was building when {@link #read()} fails.
+ * &lt;p&gt;
+ * USDC layers (the binary crate encoding), references, payloads, variants and the other composition arcs, time samples
+ * of topology, primvars, joint influences or {@code xformOpOrder}, curves that are not linear segments,
+ * and arrays or transform operations that are not valid are not supported and fail with a
+ * {@link GeometryDataException} that says what is not. An animated reading also fails on blocked samples of an animated
+ * value, an animated inverted {@code scale} or {@code transform}, {@code dualQuaternion} skinning, a camera with an
+ * aperture offset or whose projection changes, a joint that does not exist and wrong counts. It fails too, naming the
+ * prim, on samples of {@code points} or {@code normals} with different numbers of elements or that are blocked, and on
+ * a mesh with a vertex animation that also has a skin or blend shapes. A material bound to an
+ * ancestor of a prim is not inherited, {@code holeIndices} are ignored, and a texture can only read {@code st} or
+ * {@code st1}.
+ * &lt;p&gt;
+ * The layer is parsed when {@link #read()} is called and the data that grows with the geometry (positions, normals,
+ * texture coordinates, colors, other primvars and indices) is staged in temporary files, because it can be written
+ * in any order and faces can refer to any vertex. Each call to {@link DataChunkIterator#next()} returns a chunk
+ * of a prim, in the order of the layer. In a static reading the transforms of its ancestors are applied to its data, so
+ * chunks have no transform. A prim with material subsets gives one or more chunks for each material. Memory does not
+ * depend on the size of the file, except for the keyframes and joints of the scene and, up to its limit, the frames of
+ * its vertex animations. Colors are linear floating point colors, with 4 components when the prim has
+ * {@code primvars:displayOpacity}.
+ * &lt;p&gt;
+ * A prim whose faces are all triangles, right-handed and without material subsets, and whose arrays are not indexed and
+ * have one element for each vertex or for the whole prim (as {@link USDZWriter} writes them), keeps the vertices of the
+ * file, unless it is deformed. In any other prim the vertices of a chunk are the distinct combinations of indices of the corners of its
+ * faces: corners share a vertex when all their indices are equal, and values are not compared, so the corners of a
+ * {@code faceVarying} array without indices are never shared. The lines of such a prim have indices.
+ * &lt;p&gt;
+ * Coordinates are returned as stored, whatever the unit of the layer, which is available in
+ * {@link #getMetersPerUnit()} (and the up axis in {@link #getUpAxis()}) once the file has been read. Chunks have at
+ * most {@link #getMaxVerticesInChunk()} vertices. The images used by the textures are delivered to the listener (when
+ * it is a {@link USDZReaderListener}): from the package, or from files next to the layer without leaving its folder.
+ * Progress is notified with the bytes read (half of the progress) and the primitives returned over the total (the
+ * other half), and never goes back.
+ */
+public class USDZReader extends GeometryReader implements AnimatableReader {
+
+    /**
+     * Smallest size in bytes of the cache of the frames of vertex animations that are read from disk, which is that of
+     * one of its pages.
+     */
+    public static final long MIN_VERTEX_ANIMATION_CACHE_SIZE = VertexFrameStore.PAGE_SIZE;
+
+    /**
+     * Progress that is reached when the file has been read and staged.
+     */
+    private static final float STAGING_PROGRESS = 0.5f;
+
+    /**
+     * Minimum change of progress that is notified while reading.
+     */
+    private static final float PROGRESS_STEP = 0.005f;
+
+    /**
+     * Size of the blocks in which images are copied.
+     */
+    private static final int COPY_BLOCK_SIZE = 64 * 1024;
+
+    /**
+     * Number of parts of the maximum heap of which one is the default limit of memory of vertex animations.
+     */
+    private static final int MEMORY_HEAP_DIVISOR = 4;
+
+    /**
+     * Number of parts of the maximum heap of which one is the default size of the cache of vertex animations.
+     */
+    private static final int CACHE_HEAP_DIVISOR = 16;
+
+    /**
+     * Settings of animated reading.
+     */
+<span class="fc" id="L189">    private final AnimationSettings animationSettings = new AnimationSettings();</span>
+
+    /**
+     * Largest number of bytes of the frames of the vertex animations of a scene that are held in the heap.
+     */
+<span class="fc" id="L194">    private long maxVertexAnimationMemory = Runtime.getRuntime().maxMemory() / MEMORY_HEAP_DIVISOR;</span>
+
+    /**
+     * Largest size in bytes of the cache of the frames of vertex animations that are read from disk.
+     */
+<span class="fc" id="L199">    private long vertexAnimationCacheSize = Math.max(MIN_VERTEX_ANIMATION_CACHE_SIZE,</span>
+<span class="fc" id="L200">            Runtime.getRuntime().maxMemory() / CACHE_HEAP_DIVISOR);</span>
+
+    /**
+     * Last progress notified while reading. Progress never goes back.
+     */
+    private float lastProgress;
+
+    /**
+     * Scene of the last reading, or null if there is none.
+     */
+    private Scene scene;
+
+    /**
+     * Package that is being read, or null if the file is a plain layer or no reading has started.
+     */
+    private USDZPackage usdzPackage;
+
+    /**
+     * Staged model, or null if no reading has started.
+     */
+    private USDAModel model;
+
+    /**
+     * Staged polygons of the prim that is being returned, or null if it does not need them.
+     */
+    private StagedMesh&lt;String&gt; mesh;
+
+    /**
+     * Unit of the last file that has been read, or null if none has been read.
+     */
+    private Double metersPerUnit;
+
+    /**
+     * Up axis of the last file that has been read, or null if none has been read.
+     */
+    private USDUpAxis upAxis;
+
+    /**
+     * Name of the asset of the image that is being delivered to the listener, or null if it has none.
+     */
+    private String textureFileName;
+
+    /**
+     * Constructor.
+     * The maximum number of vertices in a chunk is {@link #DEFAULT_MAX_VERTICES_IN_CHUNK}.
+     */
+    public USDZReader() {
+<span class="fc" id="L247">        super();</span>
+<span class="fc" id="L248">    }</span>
+
+    /**
+     * Constructor.
+     * The maximum number of vertices in a chunk is {@link #DEFAULT_MAX_VERTICES_IN_CHUNK}.
+     *
+     * @param f file to be read.
+     * @throws IOException if an I/O error occurs.
+     */
+    public USDZReader(final File f) throws IOException {
+<span class="fc" id="L258">        super(f);</span>
+<span class="fc" id="L259">    }</span>
+
+    /**
+     * Constructor.
+     * The maximum number of vertices in a chunk is {@link #DEFAULT_MAX_VERTICES_IN_CHUNK}.
+     *
+     * @param listener listener to be notified of reading progress.
+     */
+    public USDZReader(final GeometryReaderListener listener) {
+<span class="fc" id="L268">        super(listener);</span>
+<span class="fc" id="L269">    }</span>
+
+    /**
+     * Constructor.
+     * The maximum number of vertices in a chunk is {@link #DEFAULT_MAX_VERTICES_IN_CHUNK}.
+     *
+     * @param f        file to be read.
+     * @param listener listener to be notified of reading progress.
+     * @throws IOException if an I/O error occurs.
+     */
+    public USDZReader(final File f, final GeometryReaderListener listener) throws IOException {
+<span class="fc" id="L280">        super(f, listener);</span>
+<span class="fc" id="L281">    }</span>
+
+    /**
+     * If reader is ready to start reading a file.
+     * This is true once a file has been provided.
+     *
+     * @return true if ready to start reading a file, false otherwise.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc" id="L291">        return hasFile();</span>
+    }
+
+    /**
+     * Returns the mesh format of this reader.
+     *
+     * @return {@link GeometryFormat#USDZ}.
+     */
+    @Override
+    public GeometryFormat getGeometryFormat() {
+<span class="fc" id="L301">        return GeometryFormat.USDZ;</span>
+    }
+
+    /**
+     * Determines if the file is a USD layer in text (USDA) that this reader can read: a file that starts with
+     * {@code #usda}, or a USDZ package whose root layer does. A layer in the binary (USDC) encoding is not valid,
+     * even though it is detected as this format. The layer is not parsed until {@link #read()}.
+     *
+     * @return true if file looks like a USDA file, false otherwise.
+     * @throws LockedException raised if this instance is already locked.
+     * @throws IOException     if an I/O error occurs.
+     */
+    @Override
+    public boolean isValidFile() throws LockedException, IOException {
+<span class="fc" id="L315">        checkCanValidateFile();</span>
+<span class="fc" id="L316">        final var magic = USDFormat.USDA_MAGIC.getBytes(StandardCharsets.US_ASCII);</span>
+        try {
+<span class="fc bfc" id="L318" title="All 2 branches covered.">            if (USDZPackage.isZip(file)) {</span>
+<span class="fc" id="L319">                try (var pkg = new USDZPackage(file); var in = pkg.openRoot()) {</span>
+<span class="fc" id="L320">                    return Arrays.equals(in.readNBytes(magic.length), magic);</span>
+                }
+            }
+<span class="fc" id="L323">            try (var in = new FileInputStream(file)) {</span>
+<span class="fc" id="L324">                return Arrays.equals(in.readNBytes(magic.length), magic);</span>
+            }
+<span class="fc" id="L326">        } catch (final GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L327">            return false;</span>
+        }
+    }
+
+    /**
+     * Gets the unit declared by the layer that has been read (centimeters, 0.01, when it declares none).
+     * Coordinates are never scaled by this reader.
+     *
+     * @return meters for each unit, or null if no file has been read yet. It is kept after the reading ends.
+     */
+    public Double getMetersPerUnit() {
+<span class="fc" id="L338">        return metersPerUnit;</span>
+    }
+
+    /**
+     * Gets the up axis declared by the layer that has been read ({@link USDUpAxis#Y} when it declares none).
+     * Coordinates are never rotated by this reader.
+     *
+     * @return up axis, or null if no file has been read yet. It is kept after the reading ends.
+     */
+    public USDUpAxis getUpAxis() {
+<span class="fc" id="L348">        return upAxis;</span>
+    }
+
+    // CPD-OFF: every animatable reader implements the settings of animated reading of AnimatableReader
+
+    /**
+     * Indicates whether animated reading is enabled. It is false by default.
+     *
+     * @return true if animated reading is enabled, false otherwise.
+     * @see AnimatableReader#isAnimationEnabled()
+     */
+    @Override
+    public boolean isAnimationEnabled() {
+<span class="fc" id="L361">        return animationSettings.isEnabled();</span>
+    }
+
+    /**
+     * Enables or disables animated reading. Disabling it also discards the scene of the last reading, without closing
+     * it.
+     *
+     * @param animationEnabled true to keep the hierarchy of the file, false to flatten it.
+     * @throws LockedException if a reading is in progress.
+     * @see AnimatableReader#setAnimationEnabled(boolean)
+     */
+    @Override
+    public void setAnimationEnabled(final boolean animationEnabled) throws LockedException {
+<span class="fc bfc" id="L374" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L375">            throw new LockedException();</span>
+        }
+<span class="fc" id="L377">        animationSettings.setEnabled(animationEnabled);</span>
+<span class="fc bfc" id="L378" title="All 2 branches covered.">        if (!animationEnabled) {</span>
+<span class="fc" id="L379">            scene = null;</span>
+        }
+<span class="fc" id="L381">    }</span>
+
+    /**
+     * Gets the scene of the file, which is available when {@link #read()} returns. The application has to close a scene
+     * with vertex animations, as this reader never does.
+     *
+     * @return scene of the last file that has been read, or null if animated reading is not enabled or no file has been
+     * read successfully.
+     * @see AnimatableReader#getScene()
+     */
+    @Override
+    public Scene getScene() {
+<span class="fc" id="L393">        return scene;</span>
+    }
+
+    /**
+     * Gets the number of joint influences that each vertex of a skinned chunk has. It is 4 by default.
+     *
+     * @return number of influences of each vertex, at least 1.
+     * @see AnimatableReader#getInfluencesPerVertex()
+     */
+    @Override
+    public int getInfluencesPerVertex() {
+<span class="fc" id="L404">        return animationSettings.getInfluencesPerVertex();</span>
+    }
+
+    /**
+     * Sets the number of joint influences that each vertex of a skinned chunk has, which is only used in animated
+     * reading.
+     *
+     * @param influences number of influences of each vertex, at least 1.
+     * @throws LockedException          if a reading is in progress.
+     * @throws IllegalArgumentException if the number is less than 1, or if there is a limit of joints and it is less
+     *                                  than 3 times the number.
+     * @see AnimatableReader#setInfluencesPerVertex(int)
+     */
+    @Override
+    public void setInfluencesPerVertex(final int influences) throws LockedException {
+<span class="fc bfc" id="L419" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L420">            throw new LockedException();</span>
+        }
+<span class="fc" id="L422">        animationSettings.setInfluencesPerVertex(influences);</span>
+<span class="fc" id="L423">    }</span>
+
+    /**
+     * Gets the maximum number of joints that a skinned chunk uses.
+     *
+     * @return maximum number of joints of a chunk, or {@link #UNLIMITED_JOINTS}, which is the default.
+     * @see AnimatableReader#getMaxJointsInChunk()
+     */
+    @Override
+    public int getMaxJointsInChunk() {
+<span class="fc" id="L433">        return animationSettings.getMaxJointsInChunk();</span>
+    }
+
+    /**
+     * Sets the maximum number of joints that a skinned chunk uses, which gives every skinned chunk a joint palette. It
+     * is only used in animated reading.
+     *
+     * @param maxJoints maximum number of joints of a chunk, or {@link #UNLIMITED_JOINTS}.
+     * @throws LockedException          if a reading is in progress.
+     * @throws IllegalArgumentException if the limit is less than 3 times the number of influences of each vertex.
+     * @see AnimatableReader#setMaxJointsInChunk(int)
+     */
+    @Override
+    public void setMaxJointsInChunk(final int maxJoints) throws LockedException {
+<span class="fc bfc" id="L447" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L448">            throw new LockedException();</span>
+        }
+<span class="fc" id="L450">        animationSettings.setMaxJointsInChunk(maxJoints);</span>
+<span class="fc" id="L451">    }</span>
+
+    // CPD-ON
+
+    /**
+     * Gets the largest number of bytes of the frames of all the vertex animations of a scene that are held in the heap.
+     * It is a quarter of {@link Runtime#maxMemory()} by default.
+     *
+     * @return limit of memory in bytes, which is 0 if frames are always read from disk.
+     */
+    public long getMaxVertexAnimationMemory() {
+<span class="fc" id="L462">        return maxVertexAnimationMemory;</span>
+    }
+
+    /**
+     * Sets the largest number of bytes of the frames of all the vertex animations of a scene that are held in the heap,
+     * which is only used in animated reading. Animations are held in the order of the layer while they fit in what is
+     * left of the limit (each point or normal of each frame takes 12 bytes), and the others are read from disk (see
+     * {@link VertexAnimation#isInMemory()}). The cache of those is not part of this limit.
+     *
+     * @param maxVertexAnimationMemory limit of memory in bytes, or 0 to always read frames from disk.
+     * @throws LockedException          if a reading is in progress.
+     * @throws IllegalArgumentException if the limit is negative.
+     */
+    public void setMaxVertexAnimationMemory(final long maxVertexAnimationMemory) throws LockedException {
+<span class="fc bfc" id="L476" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L477">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L479" title="All 2 branches covered.">        if (maxVertexAnimationMemory &lt; 0) {</span>
+<span class="fc" id="L480">            throw new IllegalArgumentException(&quot;the limit of memory must not be negative&quot;);</span>
+        }
+<span class="fc" id="L482">        this.maxVertexAnimationMemory = maxVertexAnimationMemory;</span>
+<span class="fc" id="L483">    }</span>
+
+    /**
+     * Gets the largest size in bytes of the cache of the frames of vertex animations that are read from disk. It is a
+     * sixteenth of {@link Runtime#maxMemory()} by default, and at least {@link #MIN_VERTEX_ANIMATION_CACHE_SIZE}.
+     *
+     * @return size of the cache in bytes.
+     */
+    public long getVertexAnimationCacheSize() {
+<span class="fc" id="L492">        return vertexAnimationCacheSize;</span>
+    }
+
+    /**
+     * Sets the largest size in bytes of the cache of the frames of vertex animations that are read from disk, which all
+     * the vertex animations of a scene share. It is only used in animated reading. The cache has whole pages of the
+     * file, and its memory is taken as it is used, never more than the frames need.
+     * &lt;p&gt;
+     * With any size of the cache, the time of a frame grows about linearly with the size of the mesh, apart from the
+     * effects of the CPU caches. Each point or normal of a frame takes 12 bytes, so a cache that holds the two frames
+     * in use of every animation on disk takes 24 bytes for each point, or 48 with one normal for each point too. With a
+     * smaller cache, the pages of which a chunk uses little are read from a memory map of the file, which is out of the
+     * heap and is not part of this size. If the file cannot be mapped, and always in Windows, those pages are loaded
+     * into the cache, with the same results but with a time that, with faces in random order, grows with the square of
+     * the size of the mesh.
+     *
+     * @param vertexAnimationCacheSize size of the cache in bytes, at least
+     *                                 {@link #MIN_VERTEX_ANIMATION_CACHE_SIZE}.
+     * @throws LockedException          if a reading is in progress.
+     * @throws IllegalArgumentException if the size is smaller than a page.
+     */
+    public void setVertexAnimationCacheSize(final long vertexAnimationCacheSize) throws LockedException {
+<span class="fc bfc" id="L514" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L515">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L517" title="All 2 branches covered.">        if (vertexAnimationCacheSize &lt; MIN_VERTEX_ANIMATION_CACHE_SIZE) {</span>
+<span class="fc" id="L518">            throw new IllegalArgumentException(&quot;the cache must have at least &quot; + MIN_VERTEX_ANIMATION_CACHE_SIZE</span>
+                    + &quot; bytes&quot;);
+        }
+<span class="fc" id="L521">        this.vertexAnimationCacheSize = vertexAnimationCacheSize;</span>
+<span class="fc" id="L522">    }</span>
+
+    /**
+     * Starts the reading process of provided file.
+     * This method returns a DataChunkIterator to start the iterative process to
+     * read a file in small chunks of data. If it fails, the scene that it was building is closed and
+     * {@link #getScene()} is null.
+     *
+     * @return a reader iterator to read the file in a step-by-step process.
+     * @throws LockedException       raised if this instance is already locked.
+     * @throws NotReadyException     raised if this instance is not yet ready.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted, is a USDC layer or cannot be interpreted.
+     */
+    @Override
+    public DataChunkIterator read() throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc" id="L538">        prepareReading();</span>
+<span class="fc" id="L539">        lastProgress = 0.0f;</span>
+
+        // do not leave this reader locked if file cannot be read
+<span class="fc" id="L542">        final var iterator = readReleasingLockOnFailure(this::startReading);</span>
+<span class="fc bfc" id="L543" title="All 2 branches covered.">        if (!iterator.hasNext()) {</span>
+            // a file without geometry ends at once
+<span class="fc" id="L545">            var finished = false;</span>
+            try {
+<span class="fc" id="L547">                iterator.finish();</span>
+<span class="fc" id="L548">                finished = true;</span>
+            } finally {
+<span class="fc bfc" id="L550" title="All 2 branches covered.">                if (!finished) {</span>
+                    // the scene is not returned if the listener makes the end of the reading fail
+<span class="fc" id="L552">                    closeDiscarded(scene);</span>
+<span class="fc" id="L553">                    scene = null;</span>
+                }
+            }
+        }
+<span class="fc" id="L557">        return iterator;</span>
+    }
+
+    /**
+     * Closes the file provided to this reader, and deletes the temporary files, if any. The scene of the last reading is
+     * not closed, so its vertex animations can still be played.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    public void close() throws IOException {
+<span class="fc" id="L568">        releaseResources();</span>
+<span class="fc" id="L569">        super.close();</span>
+<span class="fc" id="L570">    }</span>
+
+    /**
+     * Gets the asset path of the image that is being delivered to the listener, which is the name of the textures that
+     * use it, so that a writer can relate them.
+     *
+     * @return asset path, or null if no image is being delivered.
+     */
+    String getTextureFileName() {
+<span class="fc" id="L579">        return textureFileName;</span>
+    }
+
+    /**
+     * Indicates whether the file being read is a package, whose images are inside it.
+     *
+     * @return true while a package is open.
+     */
+    boolean isPackaged() {
+<span class="fc bfc" id="L588" title="All 2 branches covered.">        return usdzPackage != null;</span>
+    }
+
+    /**
+     * Indicates whether the temporary files of the reading in progress exist. The file of the frames of the vertex
+     * animations of a scene belongs to the scene and not to the reading.
+     *
+     * @return true if there are temporary files, which is false after the reading ends, fails, is abandoned or the
+     * reader is closed.
+     */
+    boolean hasTemporaryFiles() {
+<span class="pc bpc" id="L599" title="1 of 4 branches missed.">        return model != null || mesh != null;</span>
+    }
+
+    /**
+     * Abandons the reading process, if any, deleting the temporary files.
+     */
+    @Override
+    void abandonReading() {
+<span class="fc" id="L607">        releaseResources();</span>
+<span class="fc" id="L608">        super.abandonReading();</span>
+<span class="fc" id="L609">    }</span>
+
+    /**
+     * Reads the layer, stages the data, delivers the images and creates the iterator.
+     *
+     * @return iterator over the chunks.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if file is corrupted or cannot be interpreted.
+     */
+    private USDZReaderIterator startReading() throws IOException, GeometryDataException {
+<span class="fc" id="L619">        releaseResources();</span>
+<span class="fc" id="L620">        metersPerUnit = null;</span>
+<span class="fc" id="L621">        upAxis = null;</span>
+<span class="fc" id="L622">        scene = null;</span>
+<span class="fc" id="L623">        Scene built = null;</span>
+<span class="fc" id="L624">        var completed = false;</span>
+        try {
+            final InputStream raw;
+            final long size;
+<span class="fc bfc" id="L628" title="All 2 branches covered.">            if (USDZPackage.isZip(file)) {</span>
+<span class="fc" id="L629">                usdzPackage = new USDZPackage(file);</span>
+<span class="fc" id="L630">                raw = usdzPackage.openRoot();</span>
+<span class="fc" id="L631">                size = usdzPackage.getRootSize();</span>
+            } else {
+<span class="fc" id="L633">                raw = Files.newInputStream(file.toPath());</span>
+<span class="fc" id="L634">                size = file.length();</span>
+            }
+<span class="fc" id="L636">            try (var input = new CountingInputStream(raw, size)) {</span>
+<span class="fc bfc" id="L637" title="All 2 branches covered.">                final var sceneReader = animationSettings.isEnabled()</span>
+<span class="fc" id="L638">                        ? new USDASceneReader(true, animationSettings.getInfluencesPerVertex())</span>
+<span class="fc" id="L639">                        : new USDASceneReader();</span>
+<span class="fc" id="L640">                model = sceneReader.read(input);</span>
+            }
+<span class="fc bfc" id="L642" title="All 2 branches covered.">            if (animationSettings.isEnabled()) {</span>
+<span class="fc" id="L643">                USDASceneBuilder.build(model, maxVertexAnimationMemory, vertexAnimationCacheSize);</span>
+<span class="fc" id="L644">                built = model.getScene();</span>
+            }
+<span class="fc" id="L646">            notifyProgress(STAGING_PROGRESS);</span>
+<span class="fc" id="L647">            deliverImages();</span>
+<span class="fc" id="L648">            final var iterator = new USDZReaderIterator(createRestartingIteratorListener());</span>
+<span class="fc" id="L649">            metersPerUnit = model.getMetersPerUnit();</span>
+<span class="fc" id="L650">            upAxis = model.getUpAxis();</span>
+<span class="fc" id="L651">            scene = built;</span>
+<span class="fc" id="L652">            completed = true;</span>
+<span class="fc" id="L653">            return iterator;</span>
+        } finally {
+            // also after an error, such as running out of memory
+<span class="fc bfc" id="L656" title="All 2 branches covered.">            if (!completed) {</span>
+<span class="fc" id="L657">                closeDiscarded(built);</span>
+<span class="fc" id="L658">                releaseResources();</span>
+            }
+        }
+    }
+
+    /**
+     * Delivers to the listener the images used by the textures, each one once and in the order of the layer. An image
+     * that is not in the package (or next to the layer) is not delivered. If the listener is not a
+     * {@link USDZReaderListener}, images are not delivered.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the image cannot be read or the listener rejects it.
+     */
+    private void deliverImages() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L672" title="All 2 branches covered.">        if (!(listener instanceof final USDZReaderListener usdzListener)) {</span>
+<span class="fc" id="L673">            return;</span>
+        }
+        try {
+<span class="fc" id="L676">            final var images = model.getImages();</span>
+<span class="fc bfc" id="L677" title="All 2 branches covered.">            for (var id = 0; id &lt; images.size(); id++) {</span>
+<span class="fc" id="L678">                final var path = images.get(id);</span>
+<span class="fc bfc" id="L679" title="All 2 branches covered.">                final var imageFile = usdzPackage == null ? TextureOutput.resolveInside(file, path) : null;</span>
+<span class="pc bpc" id="L680" title="1 of 6 branches missed.">                if (usdzPackage != null ? usdzPackage.has(path) : imageFile != null) {</span>
+<span class="fc" id="L681">                    textureFileName = path;</span>
+<span class="fc" id="L682">                    deliverImage(usdzListener, path, imageFile, id);</span>
+                }
+            }
+        } finally {
+<span class="fc" id="L686">            textureFileName = null;</span>
+        }
+<span class="fc" id="L688">    }</span>
+
+    /**
+     * Delivers an image.
+     *
+     * @param usdzListener listener.
+     * @param path         asset path of the image.
+     * @param imageFile    file of the image next to the layer, or null if it is inside the package.
+     * @param textureId    identifier of the image.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the image cannot be read or the listener rejects it.
+     */
+    private void deliverImage(final USDZReaderListener usdzListener, final String path, final File imageFile,
+                              final int textureId) throws IOException, GeometryDataException {
+        final int[] size;
+<span class="fc" id="L703">        try (var input = new MemoryCacheImageInputStream(openImage(path, imageFile))) {</span>
+<span class="fc" id="L704">            size = ImageSize.read(input);</span>
+        }
+<span class="fc" id="L706">        final var textureFile = usdzListener.onTextureReceived(this, textureId, size[0], size[1]);</span>
+<span class="fc bfc" id="L707" title="All 2 branches covered.">        if (textureFile == null) {</span>
+<span class="fc" id="L708">            return;</span>
+        }
+<span class="fc" id="L710">        try (var in = openImage(path, imageFile); var out = Files.newOutputStream(textureFile.toPath())) {</span>
+<span class="fc" id="L711">            final var block = new byte[COPY_BLOCK_SIZE];</span>
+            int read;
+<span class="fc bfc" id="L713" title="All 2 branches covered.">            while ((read = in.read(block)) &gt; 0) {</span>
+<span class="fc" id="L714">                out.write(block, 0, read);</span>
+            }
+        }
+<span class="fc bfc" id="L717" title="All 2 branches covered.">        if (!usdzListener.onTextureDataAvailable(this, textureFile, textureId, size[0], size[1])) {</span>
+<span class="fc" id="L718">            throw new GeometryDataException();</span>
+        }
+<span class="fc" id="L720">    }</span>
+
+    /**
+     * Opens an image.
+     *
+     * @param path      asset path of the image.
+     * @param imageFile file of the image next to the layer, or null if it is inside the package.
+     * @return stream with the bytes of the image.
+     * @throws IOException if the image cannot be opened.
+     */
+    private InputStream openImage(final String path, final File imageFile) throws IOException {
+<span class="fc bfc" id="L731" title="All 2 branches covered.">        return imageFile != null ? Files.newInputStream(imageFile.toPath()) : usdzPackage.open(path);</span>
+    }
+
+    /**
+     * Releases the temporary files and the package that this reader has created, but not the one of the file.
+     */
+    private void releaseResources() {
+        // the mesh reads arrays of the model, so it is closed first
+<span class="fc" id="L739">        releaseMesh();</span>
+<span class="fc bfc" id="L740" title="All 2 branches covered.">        if (model != null) {</span>
+<span class="fc" id="L741">            model.close();</span>
+<span class="fc" id="L742">            model = null;</span>
+        }
+<span class="fc bfc" id="L744" title="All 2 branches covered.">        if (usdzPackage != null) {</span>
+            try {
+<span class="fc" id="L746">                usdzPackage.close();</span>
+<span class="nc" id="L747">            } catch (final IOException ignored) {</span>
+                // best effort: nothing else can be done with the package
+<span class="fc" id="L749">            }</span>
+<span class="fc" id="L750">            usdzPackage = null;</span>
+        }
+<span class="fc" id="L752">    }</span>
+
+    /**
+     * Deletes the temporary files of the polygons of a prim, if any.
+     */
+    private void releaseMesh() {
+<span class="fc bfc" id="L758" title="All 2 branches covered.">        if (mesh != null) {</span>
+<span class="fc" id="L759">            mesh.close();</span>
+<span class="fc" id="L760">            mesh = null;</span>
+        }
+<span class="fc" id="L762">    }</span>
+
+    /**
+     * Notifies the listener of the progress of the reading, which never goes back.
+     *
+     * @param progress progress, between 0 and 1.
+     */
+    private void notifyProgress(final float progress) {
+<span class="fc" id="L770">        lastProgress = Math.max(lastProgress, progress);</span>
+<span class="fc bfc" id="L771" title="All 2 branches covered.">        if (listener != null) {</span>
+<span class="fc" id="L772">            listener.onReadProgressChange(this, lastProgress);</span>
+        }
+<span class="fc" id="L774">    }</span>
+
+    /**
+     * Closes a scene that is not going to be returned, which deletes the file of the frames of its vertex animations.
+     *
+     * @param discarded scene, or null.
+     */
+    private static void closeDiscarded(final Scene discarded) {
+<span class="fc bfc" id="L782" title="All 2 branches covered.">        if (discarded == null) {</span>
+<span class="fc" id="L783">            return;</span>
+        }
+        try {
+<span class="fc" id="L786">            discarded.close();</span>
+<span class="nc" id="L787">        } catch (final RuntimeException ignored) {</span>
+            // best effort: the failure that discards the scene is the one to be reported
+<span class="fc" id="L789">        }</span>
+<span class="fc" id="L790">    }</span>
+
+    /**
+     * Converts the position of a staged array into the description that {@link ChunkSplitter} reads.
+     *
+     * @param array staged array, or null.
+     * @return the array of the splitter, or null.
+     */
+    private static ChunkSplitter.StoredArray arrayOf(final USDAModel.StagedArray array) {
+<span class="fc bfc" id="L799" title="All 2 branches covered.">        if (array == null) {</span>
+<span class="fc" id="L800">            return null;</span>
+        }
+<span class="fc" id="L802">        return new ChunkSplitter.StoredArray(array.offset(), Float.BYTES, array.components(),</span>
+<span class="fc" id="L803">                (int) Math.min(array.count(), Integer.MAX_VALUE), array.constant());</span>
+    }
+
+    /**
+     * Describes the arrays of a prim, as the splitter reads them from the staging.
+     *
+     * @param primitive prim.
+     * @param material  material of the prim, or null.
+     * @return description of the stored chunk.
+     */
+    private static ChunkSplitter.StoredChunk storedChunkOf(final USDAModel.Primitive primitive,
+                                                           final Material material) {
+<span class="fc" id="L815">        final var indices = primitive.indices();</span>
+<span class="fc" id="L816">        final var extras = new ArrayList&lt;ChunkSplitter.StoredAttribute&gt;();</span>
+<span class="fc bfc" id="L817" title="All 2 branches covered.">        for (final var attribute : primitive.attributes()) {</span>
+<span class="fc" id="L818">            extras.add(new ChunkSplitter.StoredAttribute(attribute.name(), arrayOf(attribute.array())));</span>
+<span class="fc" id="L819">        }</span>
+<span class="fc" id="L820">        return new ChunkSplitter.StoredChunk(material, null, primitive.type(), primitive.vertexCount(),</span>
+<span class="fc bfc" id="L821" title="All 2 branches covered.">                indices != null ? indices.count() : 0, ByteOrder.LITTLE_ENDIAN, arrayOf(primitive.points()),</span>
+<span class="fc bfc" id="L822" title="All 2 branches covered.">                null, indices != null ? new ChunkSplitter.StoredArray(indices.offset(), Integer.BYTES, 1,</span>
+<span class="fc" id="L823">                (int) Math.min(indices.count(), Integer.MAX_VALUE)) : null,</span>
+<span class="fc" id="L824">                arrayOf(primitive.textureCoordinates()), arrayOf(primitive.normals()), primitive.name(), null,</span>
+<span class="fc" id="L825">                arrayOf(primitive.secondTextureCoordinates()), arrayOf(primitive.colors()), extras);</span>
+    }
+
+    /**
+     * Number of elements that a prim returns, which measures its share of the progress.
+     *
+     * @param primitive prim.
+     * @return number of indices, or of vertices if it has none.
+     */
+    private static double unitsOf(final USDAModel.Primitive primitive) {
+<span class="fc bfc" id="L835" title="All 2 branches covered.">        return primitive.indices() != null ? primitive.indices().count() : primitive.vertexCount();</span>
+    }
+
+    /**
+     * Indicates whether a prim has something to return.
+     *
+     * @param primitive prim.
+     * @return false if it has no vertices, or a mesh has no indices or no triangles.
+     */
+    private static boolean hasData(final USDAModel.Primitive primitive) {
+<span class="pc bpc" id="L845" title="1 of 2 branches missed.">        if (primitive.vertexCount() == 0) {</span>
+<span class="nc" id="L846">            return false;</span>
+        }
+<span class="fc" id="L848">        final var topology = primitive.topology();</span>
+<span class="fc bfc" id="L849" title="All 4 branches covered.">        if (topology != null &amp;&amp; primitive.type() == PrimitiveType.TRIANGLES) {</span>
+<span class="fc bfc" id="L850" title="All 2 branches covered.">            return topology.triangles() &gt; 0;</span>
+        }
+<span class="fc bfc" id="L852" title="All 4 branches covered.">        return primitive.indices() == null || primitive.indices().count() &gt; 0;</span>
+    }
+
+    /**
+     * Stream that notifies the progress of reading the layer. The tokenizer of the layer reads blocks, so only the
+     * reading of blocks is counted.
+     */
+    private final class CountingInputStream extends FilterInputStream {
+
+        /**
+         * Number of bytes of the layer, or a value that is not positive if it is not known.
+         */
+        private final long total;
+
+        /**
+         * Number of bytes that have been read.
+         */
+        private long count;
+
+        /**
+         * Constructor.
+         *
+         * @param in    stream to read.
+         * @param total number of bytes of the layer.
+         */
+<span class="fc" id="L877">        CountingInputStream(final InputStream in, final long total) {</span>
+<span class="fc" id="L878">            super(in);</span>
+<span class="fc" id="L879">            this.total = total;</span>
+<span class="fc" id="L880">        }</span>
+
+        /**
+         * Reads bytes.
+         *
+         * @param b   buffer.
+         * @param off first position of the buffer to be written.
+         * @param len maximum number of bytes.
+         * @return number of bytes read, or -1 at the end.
+         * @throws IOException if an I/O error occurs.
+         */
+        @Override
+        public int read(final byte[] b, final int off, final int len) throws IOException {
+<span class="fc" id="L893">            final var result = super.read(b, off, len);</span>
+<span class="fc bfc" id="L894" title="All 2 branches covered.">            if (result &gt; 0) {</span>
+<span class="fc" id="L895">                advance(result);</span>
+            }
+<span class="fc" id="L897">            return result;</span>
+        }
+
+        /**
+         * Counts bytes and notifies the progress when it has changed enough.
+         *
+         * @param bytes number of bytes read.
+         */
+        private void advance(final int bytes) {
+<span class="fc" id="L906">            count += bytes;</span>
+<span class="pc bpc" id="L907" title="1 of 2 branches missed.">            if (total &gt; 0) {</span>
+<span class="fc" id="L908">                final var progress = STAGING_PROGRESS * Math.min(1.0f, count / (float) total);</span>
+<span class="fc bfc" id="L909" title="All 2 branches covered.">                if (progress - lastProgress &gt;= PROGRESS_STEP) {</span>
+<span class="fc" id="L910">                    notifyProgress(progress);</span>
+                }
+            }
+<span class="fc" id="L913">        }</span>
+    }
+
+    /**
+     * Reader iterator in charge of returning the chunks of the model, one by one and in order.
+     */
+    private class USDZReaderIterator implements DataChunkIterator {
+
+        /**
+         * Prims to be returned.
+         */
+        private final List&lt;USDAModel.Primitive&gt; primitives;
+
+        /**
+         * Listener to be notified when all chunks have been read.
+         */
+        private final DataChunkIteratorListener iteratorListener;
+
+        /**
+         * Number of elements of all the prims.
+         */
+        private final double totalUnits;
+
+        /**
+         * Position of the current prim.
+         */
+        private int index;
+
+        /**
+         * Rest pose of the scene, which gives the global matrices of the nodes, or null in a static reading.
+         */
+        private final ScenePose restPose;
+
+        /**
+         * Splitter of the current prim, or null if no chunk of it has been read or its chunks are built.
+         */
+        private ChunkSplitter splitter;
+
+        /**
+         * Builder of the chunks of the current prim, or null if no chunk of it has been read or its arrays are turned
+         * into chunks directly.
+         */
+        private IndexedChunkBuilder&lt;String&gt; builder;
+
+        /**
+         * Elements of the prims that have been returned.
+         */
+        private double returnedUnits;
+
+        /**
+         * Constructor.
+         *
+         * @param iteratorListener listener to be notified when all chunks have been read.
+         */
+<span class="fc" id="L967">        USDZReaderIterator(final DataChunkIteratorListener iteratorListener) {</span>
+<span class="fc" id="L968">            this.iteratorListener = iteratorListener;</span>
+<span class="fc" id="L969">            primitives = model.getPrimitives();</span>
+<span class="fc" id="L970">            var units = 0.0;</span>
+<span class="fc bfc" id="L971" title="All 2 branches covered.">            for (final var primitive : primitives) {</span>
+<span class="fc bfc" id="L972" title="All 2 branches covered.">                if (hasData(primitive)) {</span>
+<span class="fc" id="L973">                    units += unitsOf(primitive);</span>
+                }
+<span class="fc" id="L975">            }</span>
+<span class="fc" id="L976">            totalUnits = units;</span>
+<span class="fc bfc" id="L977" title="All 2 branches covered.">            restPose = model.getScene() != null ? new ScenePose(model.getScene()) : null;</span>
+<span class="fc" id="L978">            skipEmpty();</span>
+<span class="fc" id="L979">        }</span>
+
+        /**
+         * Indicates if there is another chunk of data to be read.
+         *
+         * @return true if there is another chunk of data, false otherwise.
+         */
+        @Override
+        public boolean hasNext() {
+<span class="fc bfc" id="L988" title="All 2 branches covered.">            return index &lt; primitives.size();</span>
+        }
+
+        /**
+         * Reads and returns next chunk of data, if available.
+         *
+         * @return next chunk of data.
+         * @throws NotAvailableException thrown if no more data is available.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        @Override
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
+<span class="fc bfc" id="L1001" title="All 2 branches covered.">            if (!hasNext()) {</span>
+<span class="fc" id="L1002">                throw new NotAvailableException();</span>
+            }
+
+            // do not leave reader locked if file cannot be read
+<span class="fc" id="L1006">            final var chunk = readChunkReleasingLockOnFailure(this::readNextChunk);</span>
+<span class="fc bfc" id="L1007" title="All 2 branches covered.">            if (!hasNext()) {</span>
+<span class="fc" id="L1008">                finish();</span>
+            }
+<span class="fc" id="L1010">            return chunk;</span>
+        }
+
+        /**
+         * Notifies that the iterator has finished, releasing the temporary files.
+         */
+        void finish() {
+<span class="fc" id="L1017">            releaseResources();</span>
+<span class="fc" id="L1018">            notifyProgress(1.0f);</span>
+<span class="fc" id="L1019">            iteratorListener.onIteratorFinished(this);</span>
+<span class="fc" id="L1020">        }</span>
+
+        /**
+         * Reads next chunk. The temporary files are deleted if reading fails.
+         *
+         * @return next chunk.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private DataChunk readNextChunk() throws GeometryDataException, IOException {
+            try {
+<span class="fc" id="L1031">                final var primitive = primitives.get(index);</span>
+<span class="fc" id="L1032">                final var binding = model.getBinding(index);</span>
+<span class="fc bfc" id="L1033" title="All 2 branches covered.">                final var deformation = binding != null ? binding.deformation() : null;</span>
+                // only the builder keeps what deforms a prim
+<span class="fc bfc" id="L1035" title="All 4 branches covered.">                final var built = primitive.topology() != null || deformation != null;</span>
+<span class="fc bfc" id="L1036" title="All 2 branches covered.">                final var chunk = built ? nextBuiltChunk(primitive, deformation) : nextSplitChunk(primitive);</span>
+<span class="fc bfc" id="L1037" title="All 2 branches covered.">                if (binding != null) {</span>
+<span class="fc" id="L1038">                    attach(chunk, binding);</span>
+<span class="fc bfc" id="L1039" title="All 2 branches covered.">                } else if (primitive.transform() != null) {</span>
+<span class="fc" id="L1040">                    chunk.setTransform(GLTFScene.transformOf(primitive.transform()));</span>
+<span class="fc" id="L1041">                    chunk.applyTransform();</span>
+                }
+<span class="fc" id="L1043">                final var units = unitsOf(primitive);</span>
+<span class="fc bfc" id="L1044" title="All 6 branches covered.">                if (built ? builder.hasNext() : splitter.hasNext()) {</span>
+<span class="fc bfc" id="L1045" title="All 2 branches covered.">                    final var fraction = built</span>
+<span class="fc" id="L1046">                            ? builder.getReturnedPrimitives() / (double) builder.getTotalPrimitives()</span>
+<span class="fc" id="L1047">                            : splitter.getProgress();</span>
+<span class="fc" id="L1048">                    notifyReturned(returnedUnits + units * fraction);</span>
+<span class="fc" id="L1049">                } else {</span>
+<span class="fc" id="L1050">                    returnedUnits += units;</span>
+<span class="fc" id="L1051">                    splitter = null;</span>
+<span class="fc" id="L1052">                    builder = null;</span>
+<span class="fc" id="L1053">                    releaseMesh();</span>
+<span class="fc" id="L1054">                    release(deformation);</span>
+<span class="fc" id="L1055">                    index++;</span>
+<span class="fc" id="L1056">                    skipEmpty();</span>
+<span class="fc" id="L1057">                    notifyReturned(returnedUnits);</span>
+                }
+<span class="fc" id="L1059">                return chunk;</span>
+<span class="fc" id="L1060">            } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L1061">                index = primitives.size();</span>
+<span class="fc" id="L1062">                releaseResources();</span>
+<span class="fc" id="L1063">                throw e;</span>
+            }
+        }
+
+        /**
+         * Makes a chunk of an animated reading refer to the node of its prim, with the global rest matrix of that node
+         * as transform. The data stays in the space of the mesh, also for a skinned prim: its geometry bind transform
+         * is in the skin. So a writer that cannot keep the skin places the chunk as a static reading does.
+         *
+         * @param chunk   chunk without transform.
+         * @param binding binding of its prim to the scene.
+         * @throws GeometryDataException if a matrix is not a transformation.
+         */
+        private void attach(final DataChunk chunk, final USDAModel.Binding binding) throws GeometryDataException {
+<span class="fc" id="L1077">            chunk.setNode(model.getScene().getNode(binding.node()));</span>
+<span class="fc" id="L1078">            chunk.setTransform(globalTransformOf(binding.node()));</span>
+<span class="fc" id="L1079">        }</span>
+
+        /**
+         * Gets the global rest transform of a node.
+         *
+         * @param node index of the node.
+         * @return transform, or null if it is the identity.
+         * @throws GeometryDataException if the matrix is not a transformation.
+         */
+        private ProjectiveTransformation3D globalTransformOf(final int node) throws GeometryDataException {
+<span class="fc" id="L1089">            final var matrix = new double[Transform4x4.MATRIX_LENGTH];</span>
+<span class="fc" id="L1090">            restPose.copyGlobalMatrix(node, matrix);</span>
+<span class="fc" id="L1091">            return GLTFScene.transformOf(matrix);</span>
+        }
+
+        /**
+         * Deletes the temporary files of what deforms a prim whose chunks have all been read.
+         *
+         * @param deformation what deforms the prim, or null.
+         */
+        private void release(final StagedDeformation deformation) {
+<span class="fc bfc" id="L1100" title="All 2 branches covered.">            if (deformation == null) {</span>
+<span class="fc" id="L1101">                return;</span>
+            }
+<span class="fc" id="L1103">            final var influences = deformation.influences();</span>
+<span class="fc bfc" id="L1104" title="All 2 branches covered.">            if (influences != null) {</span>
+<span class="fc" id="L1105">                influences.joints().close();</span>
+<span class="fc" id="L1106">                influences.weights().close();</span>
+            }
+<span class="fc bfc" id="L1108" title="All 2 branches covered.">            for (final var target : deformation.targets()) {</span>
+<span class="fc" id="L1109">                target.positions().staging().close();</span>
+<span class="fc bfc" id="L1110" title="All 2 branches covered.">                if (target.normals() != null) {</span>
+<span class="fc" id="L1111">                    target.normals().staging().close();</span>
+                }
+<span class="fc" id="L1113">            }</span>
+<span class="fc" id="L1114">        }</span>
+
+        /**
+         * Reads the next chunk of a prim whose arrays can be turned into chunks directly.
+         *
+         * @param primitive current prim.
+         * @return next chunk, without its transform.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private DataChunk nextSplitChunk(final USDAModel.Primitive primitive)
+                throws GeometryDataException, IOException {
+<span class="fc bfc" id="L1126" title="All 2 branches covered.">            if (splitter == null) {</span>
+<span class="fc bfc" id="L1127" title="All 2 branches covered.">                final var material = primitive.materialPath() != null</span>
+<span class="fc" id="L1128">                        ? model.getMaterials().get(primitive.materialPath()) : null;</span>
+<span class="fc" id="L1129">                splitter = new ChunkSplitter(model.getStaging().openFileAccess(),</span>
+<span class="fc" id="L1130">                        storedChunkOf(primitive, material), getEffectiveMaxVerticesInChunk());</span>
+<span class="fc" id="L1131">                splitter.setOpacities(arrayOf(primitive.opacities()));</span>
+            }
+<span class="fc" id="L1133">            return splitter.next();</span>
+        }
+
+        /**
+         * Reads the next chunk of a prim with a general topology or a deformation, which is staged as polygons when its
+         * first chunk is read.
+         *
+         * @param primitive   current prim.
+         * @param deformation what deforms the prim, or null.
+         * @return next chunk, without its transform.
+         * @throws GeometryDataException if file data is corrupt or cannot be understood.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private DataChunk nextBuiltChunk(final USDAModel.Primitive primitive, final StagedDeformation deformation)
+                throws GeometryDataException, IOException {
+<span class="fc bfc" id="L1148" title="All 2 branches covered.">            if (builder == null) {</span>
+<span class="fc" id="L1149">                mesh = USDAMeshStager.stageAny(model, primitive);</span>
+<span class="fc" id="L1150">                final var materials = model.getMaterials();</span>
+<span class="fc bfc" id="L1151" title="All 2 branches covered.">                builder = new IndexedChunkBuilder&lt;&gt;(mesh, key -&gt; key != null ? materials.get(key) : null,</span>
+<span class="fc" id="L1152">                        getEffectiveMaxVerticesInChunk(), deformation, getMaxJointsInChunk());</span>
+            }
+<span class="fc" id="L1154">            return builder.next();</span>
+        }
+
+        /**
+         * Notifies the progress of the second half.
+         *
+         * @param units elements that have been returned.
+         */
+        private void notifyReturned(final double units) {
+<span class="pc bpc" id="L1163" title="1 of 2 branches missed.">            if (totalUnits &gt; 0.0) {</span>
+<span class="fc" id="L1164">                notifyProgress((float) (STAGING_PROGRESS</span>
+<span class="fc" id="L1165">                        + (1.0f - STAGING_PROGRESS) * Math.min(1.0, units / totalUnits)));</span>
+            }
+<span class="fc" id="L1167">        }</span>
+
+        /**
+         * Moves over the prims that have nothing to return.
+         */
+        private void skipEmpty() {
+<span class="fc bfc" id="L1173" title="All 4 branches covered.">            while (index &lt; primitives.size() &amp;&amp; !hasData(primitives.get(index))) {</span>
+<span class="fc" id="L1174">                index++;</span>
+            }
+<span class="fc" id="L1176">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

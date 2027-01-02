@@ -1,0 +1,490 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GLTFTransforms.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.gltf</a> &gt; <span class="el_source">GLTFTransforms.java</span></div><h1>GLTFTransforms.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.gltf;
+
+import com.irurueta.geometry.Transform4x4;
+import com.irurueta.geometry.io.GeometryFeature;
+import com.irurueta.geometry.io.NodeTransform;
+import java.util.Set;
+
+/**
+ * A transform as glTF writes it for a node: a translation, a rotation given as a quaternion (a, b, c, d), scalar first,
+ * and a scale, applied in the order {@code T * R * S}.
+ * &lt;p&gt;
+ * A matrix is decomposed with {@link Transform4x4#decompose}. That method of {@code irurueta-geometry} rejects
+ * matrices with shear or with a scale of 0, which are decomposed here instead, orthogonalising the columns of the matrix
+ * one after the other (Gram-Schmidt): a column of zeros gives a scale of 0, which is exact, and shear is removed, which
+ * gives the closest transform and is indicated by {@link #isExact()}. The axes of a scale of 0 do not say how they are
+ * rotated, so they are taken from the other axes and from a reference transform.
+ * &lt;p&gt;
+ * Several rotations and scales give the same matrix, since changing the signs of two scales is the same as rotating half
+ * a turn around the third axis. With a reference transform, the rotation and scale that are closest to it are chosen, so
+ * that consecutive transforms of an animation can be interpolated: a large turn stays a rotation, while scales that go
+ * through 0 change their sign. Without a reference, only the X scale of a mirrored matrix is negative.
+ * &lt;p&gt;
+ * Instances are immutable.
+ */
+final class GLTFTransforms {
+
+    /**
+     * Number of values of a translation or a scale.
+     */
+    private static final int VECTOR_LENGTH = 3;
+
+    /**
+     * Number of values of a quaternion.
+     */
+    private static final int QUATERNION_LENGTH = 4;
+
+    /**
+     * Rows and columns of a matrix.
+     */
+    private static final int MATRIX_SIZE = 4;
+
+    /**
+     * Length of a column, as a fraction of the longest one, below which its scale is 0.
+     */
+    private static final double ZERO_TOLERANCE = 1e-12;
+
+    /**
+     * Largest error of an exact decomposition, as a fraction of the norm of the matrix. It is the precision of the
+     * values that glTF stores, so matrices rounded to {@code float} are not reported as having shear.
+     */
+    private static final double EXACT_TOLERANCE = 1e-5;
+
+    /**
+     * Smallest length of the part of a reference axis that is perpendicular to a known axis for it to be used.
+     */
+    private static final double MIN_REFERENCE_LENGTH = 0.1;
+
+    /**
+     * Signs of the axes that keep a rotation right handed.
+     */
+<span class="fc" id="L76">    private static final int[][] PROPER_SIGNS = {{1, 1, 1}, {1, -1, -1}, {-1, 1, -1}, {-1, -1, 1}};</span>
+
+    /**
+     * Translation (x, y, z).
+     */
+    private final double[] translation;
+
+    /**
+     * Rotation (a, b, c, d), scalar first.
+     */
+    private final double[] rotation;
+
+    /**
+     * Scale (x, y, z).
+     */
+    private final double[] scale;
+
+    /**
+     * Whether the composition of the three gives the matrix that was decomposed.
+     */
+    private final boolean exact;
+
+    /**
+     * Constructor. Arrays are kept by reference.
+     *
+     * @param translation translation.
+     * @param rotation    rotation.
+     * @param scale       scale.
+     * @param exact       whether nothing was lost.
+     */
+    private GLTFTransforms(final double[] translation, final double[] rotation, final double[] scale,
+<span class="fc" id="L107">                           final boolean exact) {</span>
+<span class="fc" id="L108">        this.translation = translation;</span>
+<span class="fc" id="L109">        this.rotation = rotation;</span>
+<span class="fc" id="L110">        this.scale = scale;</span>
+<span class="fc" id="L111">        this.exact = exact;</span>
+<span class="fc" id="L112">    }</span>
+
+    /**
+     * Gets the translation.
+     *
+     * @return a copy of (x, y, z).
+     */
+    double[] getTranslation() {
+<span class="fc" id="L120">        return translation.clone();</span>
+    }
+
+    /**
+     * Gets the rotation.
+     *
+     * @return a copy of the unit quaternion (a, b, c, d), scalar first.
+     */
+    double[] getRotation() {
+<span class="fc" id="L129">        return rotation.clone();</span>
+    }
+
+    /**
+     * Gets the scale.
+     *
+     * @return a copy of (x, y, z).
+     */
+    double[] getScale() {
+<span class="fc" id="L138">        return scale.clone();</span>
+    }
+
+    /**
+     * Indicates whether the composition of translation, rotation and scale gives the original transform. It does not if
+     * the matrix has shear, a last row that is not (0, 0, 0, 1) or values that are not finite.
+     *
+     * @return true if nothing was lost.
+     */
+    boolean isExact() {
+<span class="fc" id="L148">        return exact;</span>
+    }
+
+    /**
+     * Indicates whether a scale is 0, so that the rotation is not fully given by the matrix.
+     *
+     * @return true if one is.
+     */
+    boolean isDegenerate() {
+<span class="fc bfc" id="L157" title="All 6 branches covered.">        return scale[0] == 0.0 || scale[1] == 0.0 || scale[2] == 0.0;</span>
+    }
+
+    /**
+     * Writes the matrix {@code T * R * S}.
+     *
+     * @param result array of at least 16 values where the matrix is stored in column-major order.
+     */
+    void getMatrix(final double[] result) {
+<span class="fc" id="L166">        Transform4x4.compose(translation, 0, rotation, 0, scale, 0, result, 0);</span>
+<span class="fc" id="L167">    }</span>
+
+    /**
+     * Gets the rest transform of a node. Translation, rotation and scale that were given as such are not changed.
+     *
+     * @param transform local transform of the node.
+     * @return the transform.
+     * @throws IllegalArgumentException if the argument is null.
+     */
+    static GLTFTransforms rest(final NodeTransform transform) {
+<span class="fc bfc" id="L177" title="All 2 branches covered.">        if (transform == null) {</span>
+<span class="fc" id="L178">            throw new IllegalArgumentException(&quot;transform must not be null&quot;);</span>
+        }
+<span class="fc bfc" id="L180" title="All 2 branches covered.">        if (transform.getType() == NodeTransform.Type.TRANSLATION_ROTATION_SCALE) {</span>
+<span class="fc" id="L181">            return new GLTFTransforms(transform.getTranslation(), transform.getRotation(), transform.getScale(), true);</span>
+        }
+<span class="fc" id="L183">        final var matrix = new double[Transform4x4.MATRIX_LENGTH];</span>
+<span class="fc" id="L184">        transform.getMatrix(matrix, 0);</span>
+<span class="fc" id="L185">        return decompose(matrix, null);</span>
+    }
+
+    /**
+     * Gets the rest transform of a node that is written without animation, reporting what is lost.
+     *
+     * @param transform local transform of the node.
+     * @param lost      set where {@link GeometryFeature#SCENE_HIERARCHY} is added if the result is not exact.
+     * @return the transform.
+     * @throws IllegalArgumentException if an argument is null.
+     */
+    static GLTFTransforms rest(final NodeTransform transform, final Set&lt;GeometryFeature&gt; lost) {
+<span class="fc bfc" id="L197" title="All 2 branches covered.">        if (lost == null) {</span>
+<span class="fc" id="L198">            throw new IllegalArgumentException(&quot;lost must not be null&quot;);</span>
+        }
+<span class="fc" id="L200">        final var result = rest(transform);</span>
+<span class="fc bfc" id="L201" title="All 2 branches covered.">        if (!result.exact) {</span>
+<span class="fc" id="L202">            lost.add(GeometryFeature.SCENE_HIERARCHY);</span>
+        }
+<span class="fc" id="L204">        return result;</span>
+    }
+
+    /**
+     * Decomposes a matrix.
+     *
+     * @param matrix    16 values in column-major order.
+     * @param reference transform that the result must be close to, or null.
+     * @return the transform.
+     * @throws IllegalArgumentException if the matrix is null or has less than 16 values.
+     */
+    static GLTFTransforms decompose(final double[] matrix, final GLTFTransforms reference) {
+<span class="fc bfc" id="L216" title="All 4 branches covered.">        if (matrix == null || matrix.length &lt; Transform4x4.MATRIX_LENGTH) {</span>
+<span class="fc" id="L217">            throw new IllegalArgumentException(&quot;matrix must have 16 values&quot;);</span>
+        }
+<span class="fc" id="L219">        final var translation = new double[VECTOR_LENGTH];</span>
+<span class="fc" id="L220">        final var rotation = new double[QUATERNION_LENGTH];</span>
+<span class="fc" id="L221">        final var scale = new double[VECTOR_LENGTH];</span>
+<span class="fc" id="L222">        final var decomposed = Transform4x4.decompose(matrix, 0, translation, 0, rotation, 0, scale, 0);</span>
+<span class="fc bfc" id="L223" title="All 4 branches covered.">        if (decomposed &amp;&amp; reference == null) {</span>
+<span class="fc" id="L224">            return new GLTFTransforms(translation, rotation, scale, true);</span>
+        }
+
+<span class="fc" id="L227">        final var axes = new double[VECTOR_LENGTH][];</span>
+<span class="fc" id="L228">        final var lengths = new double[VECTOR_LENGTH];</span>
+<span class="fc bfc" id="L229" title="All 2 branches covered.">        if (decomposed) {</span>
+<span class="fc" id="L230">            final var columns = axesOf(rotation);</span>
+<span class="fc bfc" id="L231" title="All 2 branches covered.">            for (var i = 0; i &lt; VECTOR_LENGTH; i++) {</span>
+<span class="fc" id="L232">                lengths[i] = Math.abs(scale[i]);</span>
+<span class="fc" id="L233">                axes[i] = times(columns[i], Math.signum(scale[i]));</span>
+            }
+<span class="fc" id="L235">        } else {</span>
+<span class="fc" id="L236">            orthogonalise(matrix, axes, lengths);</span>
+<span class="fc bfc" id="L237" title="All 2 branches covered.">            complete(axes, axesOf(reference == null ? null : reference.rotation));</span>
+<span class="fc bfc" id="L238" title="All 2 branches covered.">            for (var i = 0; i &lt; VECTOR_LENGTH; i++) {</span>
+<span class="fc" id="L239">                translation[i] = finite(matrix[MATRIX_SIZE * VECTOR_LENGTH + i]);</span>
+            }
+        }
+
+<span class="fc" id="L243">        final var signs = signs(axes, lengths, reference);</span>
+<span class="fc bfc" id="L244" title="All 2 branches covered.">        for (var i = 0; i &lt; VECTOR_LENGTH; i++) {</span>
+<span class="fc" id="L245">            axes[i] = times(axes[i], signs[i]);</span>
+            // adding 0 avoids negative zeros
+<span class="fc" id="L247">            scale[i] = signs[i] * lengths[i] + 0.0;</span>
+        }
+<span class="fc" id="L249">        quaternionOf(axes, rotation);</span>
+<span class="fc bfc" id="L250" title="All 2 branches covered.">        return new GLTFTransforms(translation, rotation, scale,</span>
+<span class="fc bfc" id="L251" title="All 2 branches covered.">                decomposed || isComposedBy(matrix, translation, rotation, scale));</span>
+    }
+
+    /**
+     * Orthogonalises the columns of the 3x3 block of a matrix, one after the other.
+     *
+     * @param matrix  the matrix.
+     * @param axes    array where the unit axes are stored, null for the columns that are 0 once orthogonalised.
+     * @param lengths array where the lengths of the orthogonalised columns are stored.
+     */
+    private static void orthogonalise(final double[] matrix, final double[][] axes, final double[] lengths) {
+<span class="fc" id="L262">        final var columns = new double[VECTOR_LENGTH][VECTOR_LENGTH];</span>
+<span class="fc" id="L263">        var longest = 0.0;</span>
+<span class="fc bfc" id="L264" title="All 2 branches covered.">        for (var i = 0; i &lt; VECTOR_LENGTH; i++) {</span>
+<span class="fc bfc" id="L265" title="All 2 branches covered.">            for (var j = 0; j &lt; VECTOR_LENGTH; j++) {</span>
+<span class="fc" id="L266">                columns[i][j] = finite(matrix[i * MATRIX_SIZE + j]);</span>
+            }
+<span class="fc" id="L268">            longest = Math.max(longest, norm(columns[i]));</span>
+        }
+<span class="fc bfc" id="L270" title="All 2 branches covered.">        for (var i = 0; i &lt; VECTOR_LENGTH; i++) {</span>
+<span class="fc" id="L271">            final var column = columns[i];</span>
+<span class="fc bfc" id="L272" title="All 2 branches covered.">            for (var j = 0; j &lt; i; j++) {</span>
+<span class="fc bfc" id="L273" title="All 2 branches covered.">                if (axes[j] != null) {</span>
+<span class="fc" id="L274">                    remove(column, axes[j]);</span>
+                }
+            }
+<span class="fc" id="L277">            final var length = norm(column);</span>
+<span class="fc bfc" id="L278" title="All 2 branches covered.">            if (length &gt; ZERO_TOLERANCE * longest) {</span>
+<span class="fc" id="L279">                axes[i] = times(column, 1.0 / length);</span>
+<span class="fc" id="L280">                lengths[i] = length;</span>
+            }
+        }
+<span class="fc" id="L283">    }</span>
+
+    /**
+     * Gives a direction to the axes that do not have one, so that the three of them are a rotation.
+     *
+     * @param axes      unit axes, orthogonal to each other, or null.
+     * @param reference axes of the reference rotation.
+     */
+    private static void complete(final double[][] axes, final double[][] reference) {
+<span class="fc" id="L292">        var known = -1;</span>
+<span class="fc" id="L293">        var count = 0;</span>
+<span class="fc bfc" id="L294" title="All 2 branches covered.">        for (var i = 0; i &lt; VECTOR_LENGTH; i++) {</span>
+<span class="fc bfc" id="L295" title="All 2 branches covered.">            if (axes[i] != null) {</span>
+<span class="fc" id="L296">                known = i;</span>
+<span class="fc" id="L297">                count++;</span>
+            }
+        }
+<span class="fc bfc" id="L300" title="All 2 branches covered.">        if (count == 0) {</span>
+<span class="fc" id="L301">            System.arraycopy(reference, 0, axes, 0, VECTOR_LENGTH);</span>
+<span class="fc" id="L302">            return;</span>
+        }
+<span class="fc bfc" id="L304" title="All 2 branches covered.">        if (count == 1) {</span>
+            // the next axis is taken from the reference, or from another of its axes if it is along the known one
+<span class="fc" id="L306">            final var next = (known + 1) % VECTOR_LENGTH;</span>
+<span class="pc bpc" id="L307" title="1 of 4 branches missed.">            for (var i = 0; i &lt; VECTOR_LENGTH &amp;&amp; axes[next] == null; i++) {</span>
+<span class="fc" id="L308">                final var candidate = reference[(next + i) % VECTOR_LENGTH].clone();</span>
+<span class="fc" id="L309">                remove(candidate, axes[known]);</span>
+<span class="fc" id="L310">                final var length = norm(candidate);</span>
+<span class="fc bfc" id="L311" title="All 2 branches covered.">                if (length &gt; MIN_REFERENCE_LENGTH) {</span>
+<span class="fc" id="L312">                    axes[next] = times(candidate, 1.0 / length);</span>
+                }
+            }
+        }
+<span class="fc bfc" id="L316" title="All 2 branches covered.">        for (var i = 0; i &lt; VECTOR_LENGTH; i++) {</span>
+<span class="fc bfc" id="L317" title="All 2 branches covered.">            if (axes[i] == null) {</span>
+<span class="fc" id="L318">                axes[i] = cross(axes[(i + 1) % VECTOR_LENGTH], axes[(i + 2) % VECTOR_LENGTH]);</span>
+            }
+        }
+<span class="fc" id="L321">    }</span>
+
+    /**
+     * Chooses the signs of the axes that make them a rotation. With a reference, the cost of each choice is the sum of
+     * the squared differences of the axes and of the scales, the latter relative to the largest scale.
+     *
+     * @param axes      unit axes, orthogonal to each other.
+     * @param lengths   absolute values of the scales.
+     * @param reference transform that the result must be close to, or null to change only the X axis.
+     * @return the sign of each axis.
+     */
+    private static int[] signs(final double[][] axes, final double[] lengths, final GLTFTransforms reference) {
+<span class="fc bfc" id="L333" title="All 2 branches covered.">        final var handedness = dot(cross(axes[0], axes[1]), axes[2]) &lt; 0.0 ? -1 : 1;</span>
+<span class="fc bfc" id="L334" title="All 2 branches covered.">        if (reference == null) {</span>
+<span class="fc" id="L335">            return new int[]{handedness, 1, 1};</span>
+        }
+<span class="fc" id="L337">        final var referenceAxes = axesOf(reference.rotation);</span>
+<span class="fc" id="L338">        var largest = 0.0;</span>
+<span class="fc bfc" id="L339" title="All 2 branches covered.">        for (var i = 0; i &lt; VECTOR_LENGTH; i++) {</span>
+<span class="fc" id="L340">            largest = Math.max(largest, Math.max(lengths[i], Math.abs(reference.scale[i])));</span>
+        }
+<span class="pc bpc" id="L342" title="1 of 2 branches missed.">        final var unit = largest &gt; 0.0 ? largest : 1.0;</span>
+
+<span class="fc" id="L344">        var result = new int[VECTOR_LENGTH];</span>
+<span class="fc" id="L345">        var best = Double.POSITIVE_INFINITY;</span>
+<span class="fc bfc" id="L346" title="All 2 branches covered.">        for (final var proper : PROPER_SIGNS) {</span>
+<span class="fc" id="L347">            final var signs = new int[]{handedness * proper[0], proper[1], proper[2]};</span>
+<span class="fc" id="L348">            var cost = 0.0;</span>
+<span class="fc bfc" id="L349" title="All 2 branches covered.">            for (var i = 0; i &lt; VECTOR_LENGTH; i++) {</span>
+<span class="fc" id="L350">                final var difference = (signs[i] * lengths[i] - reference.scale[i]) / unit;</span>
+                // the squared distance between unit vectors is twice 1 minus their dot product
+<span class="fc" id="L352">                cost += 2.0 * (1.0 - signs[i] * dot(axes[i], referenceAxes[i])) + difference * difference;</span>
+            }
+<span class="fc bfc" id="L354" title="All 2 branches covered.">            if (cost &lt; best) {</span>
+<span class="fc" id="L355">                best = cost;</span>
+<span class="fc" id="L356">                result = signs;</span>
+            }
+        }
+<span class="fc" id="L359">        return result;</span>
+    }
+
+    /**
+     * Gets the axes of a rotation, which are the columns of its matrix.
+     *
+     * @param rotation quaternion, or null for the identity.
+     * @return the three axes.
+     */
+    private static double[][] axesOf(final double[] rotation) {
+<span class="fc" id="L369">        final var result = new double[][]{{1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}, {0.0, 0.0, 1.0}};</span>
+<span class="fc bfc" id="L370" title="All 2 branches covered.">        if (rotation != null) {</span>
+<span class="fc" id="L371">            final var matrix = new double[Transform4x4.MATRIX_LENGTH];</span>
+<span class="fc" id="L372">            Transform4x4.compose(new double[VECTOR_LENGTH], 0, rotation, 0, new double[]{1.0, 1.0, 1.0}, 0,</span>
+                    matrix, 0);
+<span class="fc bfc" id="L374" title="All 2 branches covered.">            for (var i = 0; i &lt; VECTOR_LENGTH; i++) {</span>
+<span class="fc" id="L375">                System.arraycopy(matrix, i * MATRIX_SIZE, result[i], 0, VECTOR_LENGTH);</span>
+            }
+        }
+<span class="fc" id="L378">        return result;</span>
+    }
+
+    /**
+     * Gets the quaternion of a rotation given by its axes.
+     *
+     * @param axes   unit axes, orthogonal and right handed.
+     * @param result array where the quaternion is stored.
+     */
+    private static void quaternionOf(final double[][] axes, final double[] result) {
+<span class="fc" id="L388">        final var matrix = new double[Transform4x4.MATRIX_LENGTH];</span>
+<span class="fc bfc" id="L389" title="All 2 branches covered.">        for (var i = 0; i &lt; VECTOR_LENGTH; i++) {</span>
+<span class="fc" id="L390">            System.arraycopy(axes[i], 0, matrix, i * MATRIX_SIZE, VECTOR_LENGTH);</span>
+        }
+<span class="fc" id="L392">        matrix[Transform4x4.MATRIX_LENGTH - 1] = 1.0;</span>
+        // the matrix is a rotation, which can always be decomposed
+<span class="fc" id="L394">        Transform4x4.decompose(matrix, 0, new double[VECTOR_LENGTH], 0, result, 0, new double[VECTOR_LENGTH], 0);</span>
+<span class="fc" id="L395">    }</span>
+
+    /**
+     * Indicates whether a translation, a rotation and a scale give a matrix.
+     *
+     * @param matrix      the matrix.
+     * @param translation translation.
+     * @param rotation    rotation.
+     * @param scale       scale.
+     * @return true if all the values are within the tolerance.
+     */
+    private static boolean isComposedBy(final double[] matrix, final double[] translation, final double[] rotation,
+                                        final double[] scale) {
+<span class="fc" id="L408">        final var composed = new double[Transform4x4.MATRIX_LENGTH];</span>
+<span class="fc" id="L409">        Transform4x4.compose(translation, 0, rotation, 0, scale, 0, composed, 0);</span>
+<span class="fc" id="L410">        final var tolerance = EXACT_TOLERANCE * norm(scale);</span>
+<span class="fc bfc" id="L411" title="All 2 branches covered.">        for (var i = 0; i &lt; Transform4x4.MATRIX_LENGTH; i++) {</span>
+            // the translation and the last row are copied or constant, so they must be the same
+<span class="fc bfc" id="L413" title="All 4 branches covered.">            final var linear = i / MATRIX_SIZE &lt; VECTOR_LENGTH &amp;&amp; i % MATRIX_SIZE &lt; VECTOR_LENGTH;</span>
+            // written so that values that are not finite are not accepted
+<span class="fc bfc" id="L415" title="All 4 branches covered.">            if (!(Math.abs(matrix[i] - composed[i]) &lt;= (linear ? tolerance : 0.0))) {</span>
+<span class="fc" id="L416">                return false;</span>
+            }
+        }
+<span class="fc" id="L419">        return true;</span>
+    }
+
+    /**
+     * Replaces a value that is not finite by 0.
+     *
+     * @param value the value.
+     * @return a finite value.
+     */
+    private static double finite(final double value) {
+<span class="fc bfc" id="L429" title="All 2 branches covered.">        return Double.isFinite(value) ? value : 0.0;</span>
+    }
+
+    /**
+     * Removes from a vector its component along a unit axis.
+     *
+     * @param vector vector that is modified.
+     * @param axis   unit axis.
+     */
+    private static void remove(final double[] vector, final double[] axis) {
+<span class="fc" id="L439">        final var projection = dot(vector, axis);</span>
+<span class="fc bfc" id="L440" title="All 2 branches covered.">        for (var i = 0; i &lt; VECTOR_LENGTH; i++) {</span>
+<span class="fc" id="L441">            vector[i] -= projection * axis[i];</span>
+        }
+<span class="fc" id="L443">    }</span>
+
+    /**
+     * Multiplies a vector by a factor.
+     *
+     * @param vector the vector.
+     * @param factor the factor.
+     * @return a new vector.
+     */
+    private static double[] times(final double[] vector, final double factor) {
+<span class="fc" id="L453">        return new double[]{vector[0] * factor, vector[1] * factor, vector[2] * factor};</span>
+    }
+
+    /**
+     * Computes a dot product.
+     *
+     * @param first  a vector.
+     * @param second another vector.
+     * @return the product.
+     */
+    private static double dot(final double[] first, final double[] second) {
+<span class="fc" id="L464">        return first[0] * second[0] + first[1] * second[1] + first[2] * second[2];</span>
+    }
+
+    /**
+     * Computes the norm of a vector.
+     *
+     * @param vector the vector.
+     * @return the norm.
+     */
+    private static double norm(final double[] vector) {
+<span class="fc" id="L474">        return Math.sqrt(dot(vector, vector));</span>
+    }
+
+    /**
+     * Computes a cross product.
+     *
+     * @param first  a vector.
+     * @param second another vector.
+     * @return the product.
+     */
+    private static double[] cross(final double[] first, final double[] second) {
+<span class="fc" id="L485">        return new double[]{first[1] * second[2] - first[2] * second[1],</span>
+            first[2] * second[0] - first[0] * second[2],
+            first[0] * second[1] - first[1] * second[0]};
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

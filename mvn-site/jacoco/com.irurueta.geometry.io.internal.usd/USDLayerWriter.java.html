@@ -1,0 +1,311 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>USDLayerWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.usd</a> &gt; <span class="el_source">USDLayerWriter.java</span></div><h1>USDLayerWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.usd;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.USDUpAxis;
+import java.io.Closeable;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The only way in which a USD scene is described: the chunk and material writers call the methods of this class, and
+ * each subclass encodes the same calls (text in {@link USDALayerWriter}, crate in a binary layer), so both encodings
+ * always hold the same prims.
+ * &lt;p&gt;
+ * The life cycle is {@link #begin(String, double, USDUpAxis)}, any number of nested {@link #beginPrim} /
+ * {@link #endPrim()} pairs with their properties, and {@link #end()}. The paths of the open prims are kept here, as a
+ * stack, so every encoder agrees on them.
+ * &lt;p&gt;
+ * Values of {@link #attribute(String, String, boolean, Object)} have a small closed set of Java types, chosen by the
+ * USD type name:
+ * &lt;ul&gt;
+ *     &lt;li&gt;{@code bool}: {@link Boolean};&lt;/li&gt;
+ *     &lt;li&gt;{@code int} and {@code uchar}: {@link Integer}; {@code int64} and {@code uint64}: {@link Long};&lt;/li&gt;
+ *     &lt;li&gt;{@code float}: {@link Float}; {@code double}: {@link Double};&lt;/li&gt;
+ *     &lt;li&gt;{@code string} and {@code token}: {@link String}; {@code asset}: {@link String} with the path of the
+ *     asset;&lt;/li&gt;
+ *     &lt;li&gt;tuples ({@code float2}, {@code float3}, {@code color3f}, {@code texCoord2f}, {@code double3},
+ *     {@code matrix4d}...): {@code float[]} or {@code double[]} with the components (16 values, row by row, for
+ *     matrices);&lt;/li&gt;
+ *     &lt;li&gt;small arrays (type ending in {@code []}): {@code String[]}, {@code int[]}, {@code float[]} or
+ *     {@code double[]}; the components of the tuples of an array are consecutive.&lt;/li&gt;
+ * &lt;/ul&gt;
+ * Large arrays use {@link #floatArray}, {@link #intArray} and {@link #constantIntArray}, which never need a copy of
+ * the data.
+ */
+<span class="fc" id="L51">public abstract class USDLayerWriter implements Closeable {</span>
+
+    /**
+     * Separator of the names of the prims in a path.
+     */
+    private static final char SEPARATOR = '/';
+
+    /**
+     * Start of the message of an invalid name.
+     */
+    private static final String INVALID_NAME = &quot;Invalid name: &quot;;
+
+    /**
+     * Names of the prims that are open, from the outermost to the innermost.
+     */
+<span class="fc" id="L66">    private final List&lt;String&gt; names = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Path of the innermost open prim, or {@code null} when it has not been built.
+     */
+    private String currentPath;
+
+    /**
+     * Starts the layer, writing its metadata.
+     *
+     * @param defaultPrim   name of the default prim.
+     * @param metersPerUnit number of meters of a unit of the scene; positive and finite.
+     * @param upAxis        up axis of the scene.
+     * @throws IOException if the data cannot be written.
+     * @throws GeometryDataException if a number is not finite.
+     */
+    public abstract void begin(String defaultPrim, double metersPerUnit, USDUpAxis upAxis)
+            throws IOException, GeometryDataException;
+
+    /**
+     * Starts a prim, nested in the one that is open (if any). Implementations call {@link #pushPrim(String)}.
+     *
+     * @param typeName name of the type of the prim (e.g. {@code Mesh}).
+     * @param name     name of the prim, which must be a valid identifier and unique among its siblings.
+     * @param options  metadata of the prim; {@link PrimOptions#NONE} when it has none.
+     * @throws IOException if the data cannot be written.
+     */
+    public abstract void beginPrim(String typeName, String name, PrimOptions options) throws IOException;
+
+    /**
+     * Ends the innermost prim. Implementations call {@link #popPrim()}.
+     *
+     * @throws IOException if the data cannot be written.
+     */
+    public abstract void endPrim() throws IOException;
+
+    /**
+     * Writes an attribute with a value that is kept in memory (scalars, tokens, assets, tuples and small arrays).
+     *
+     * @param type    USD type name (e.g. {@code float3}, {@code token[]}).
+     * @param name    name of the attribute, which may have a namespace (e.g. {@code inputs:file}).
+     * @param uniform true for a uniform attribute.
+     * @param value   value, of the Java type that the class description gives for {@code type}.
+     * @throws IOException if the data cannot be written or the value does not fit the type.
+     * @throws GeometryDataException if a number is not finite.
+     */
+    public abstract void attribute(String type, String name, boolean uniform, Object value)
+            throws IOException, GeometryDataException;
+
+    /**
+     * Writes an array of floats.
+     *
+     * @param type          USD type name of an array (e.g. {@code point3f[]}).
+     * @param name          name of the attribute, which may have a namespace.
+     * @param tupleSize     number of floats of each element of the array (1 for {@code float[]}).
+     * @param values        values; only the first {@code count} are used and the array is not kept.
+     * @param count         number of floats to write, a multiple of {@code tupleSize}.
+     * @param interpolation interpolation of a primvar, or {@code null} for none.
+     * @throws IOException if the data cannot be written or a value is not finite.
+     * @throws GeometryDataException if a number is not finite.
+     */
+    public abstract void floatArray(String type, String name, int tupleSize, float[] values, int count,
+                             String interpolation) throws IOException, GeometryDataException;
+
+    /**
+     * Writes an array of {@code int}.
+     *
+     * @param name   name of the attribute.
+     * @param values values; only the first {@code count} are used and the array is not kept.
+     * @param count  number of values to write.
+     * @throws IOException           if the data cannot be written.
+     * @throws GeometryDataException never in practice for integers; part of the common contract.
+     */
+    public abstract void intArray(String name, int[] values, int count) throws IOException, GeometryDataException;
+
+    /**
+     * Writes an array of {@code int} whose values are all equal, without building it ({@code faceVertexCounts} and
+     * {@code curveVertexCounts}).
+     *
+     * @param name  name of the attribute.
+     * @param value value of every element.
+     * @param count number of elements.
+     * @throws IOException if the data cannot be written.
+     */
+    public abstract void constantIntArray(String name, int value, long count) throws IOException;
+
+    /**
+     * Writes a relationship with one target.
+     *
+     * @param name       name of the relationship (e.g. {@code material:binding}).
+     * @param targetPath path of the target prim.
+     * @throws IOException if the data cannot be written.
+     */
+    public abstract void relationship(String name, String targetPath) throws IOException;
+
+    /**
+     * Ends the layer and writes everything that is pending, without closing the output.
+     *
+     * @throws IOException if the data cannot be written.
+     */
+    public abstract void end() throws IOException;
+
+    /**
+     * Writes an attribute connected to another one.
+     *
+     * @param type       USD type name of the attribute.
+     * @param name       name of the attribute.
+     * @param targetPath path of the attribute that it reads, e.g. {@code /Root/Mat/Shader.outputs:surface}.
+     * @throws IOException if the data cannot be written.
+     */
+    abstract void connection(String type, String name, String targetPath) throws IOException;
+
+    /**
+     * Declares an attribute that has no value, like the outputs of the shaders ({@code token outputs:surface}). A
+     * consumer that follows a connection (Blender, the {@code UsdShade} API) needs the output to be declared.
+     *
+     * @param type USD type name of the attribute.
+     * @param name name of the attribute.
+     * @throws IOException if the data cannot be written.
+     */
+    abstract void declaration(String type, String name) throws IOException;
+
+    /**
+     * Gets the number of bytes written so far, including those still buffered.
+     *
+     * @return number of bytes of the layer.
+     */
+    abstract long getLength();
+
+    /**
+     * Gets the path of the innermost open prim.
+     *
+     * @return path (e.g. {@code /Root/Mesh}), or {@code /} when no prim is open.
+     */
+    String getCurrentPath() {
+<span class="fc bfc" id="L201" title="All 2 branches covered.">        if (names.isEmpty()) {</span>
+<span class="fc" id="L202">            return String.valueOf(SEPARATOR);</span>
+        }
+<span class="pc bpc" id="L204" title="1 of 2 branches missed.">        if (currentPath == null) {</span>
+<span class="fc" id="L205">            final var builder = new StringBuilder();</span>
+<span class="fc bfc" id="L206" title="All 2 branches covered.">            for (final var name : names) {</span>
+<span class="fc" id="L207">                builder.append(SEPARATOR).append(name);</span>
+<span class="fc" id="L208">            }</span>
+<span class="fc" id="L209">            currentPath = builder.toString();</span>
+        }
+<span class="fc" id="L211">        return currentPath;</span>
+    }
+
+    /**
+     * Gets the number of prims that are open.
+     *
+     * @return depth, 0 when none is open.
+     */
+    int getDepth() {
+<span class="fc" id="L220">        return names.size();</span>
+    }
+
+    /**
+     * Opens a prim in the stack of paths.
+     *
+     * @param name name of the prim.
+     * @throws IllegalArgumentException if the name is not a valid identifier.
+     */
+    void pushPrim(final String name) {
+<span class="fc" id="L230">        requireIdentifier(name, false);</span>
+<span class="fc" id="L231">        names.add(name);</span>
+<span class="fc" id="L232">        currentPath = null;</span>
+<span class="fc" id="L233">    }</span>
+
+    /**
+     * Closes the innermost prim of the stack of paths.
+     *
+     * @throws IllegalStateException if no prim is open.
+     */
+    void popPrim() {
+<span class="fc bfc" id="L241" title="All 2 branches covered.">        if (names.isEmpty()) {</span>
+<span class="fc" id="L242">            throw new IllegalStateException(&quot;No prim is open&quot;);</span>
+        }
+<span class="fc" id="L244">        names.remove(names.size() - 1);</span>
+<span class="fc" id="L245">        currentPath = null;</span>
+<span class="fc" id="L246">    }</span>
+
+    /**
+     * Checks that a name can be written without escaping: ASCII letters, digits and underscores, not starting with a
+     * digit, optionally joined by colons (namespaces) and followed by {@code []}.
+     *
+     * @param name      name to check.
+     * @param qualified true if a namespace (colons) and the {@code []} suffix are allowed.
+     * @throws IllegalArgumentException if the name is not valid.
+     */
+    static void requireIdentifier(final String name, final boolean qualified) {
+<span class="fc bfc" id="L257" title="All 4 branches covered.">        if (name == null || name.isEmpty()) {</span>
+<span class="fc" id="L258">            throw new IllegalArgumentException(&quot;The name is empty&quot;);</span>
+        }
+<span class="fc" id="L260">        var start = true;</span>
+<span class="fc bfc" id="L261" title="All 2 branches covered.">        for (var i = 0; i &lt; name.length(); i++) {</span>
+<span class="fc" id="L262">            final var c = name.charAt(i);</span>
+<span class="pc bpc" id="L263" title="1 of 10 branches missed.">            final var letter = c &gt;= 'a' &amp;&amp; c &lt;= 'z' || c &gt;= 'A' &amp;&amp; c &lt;= 'Z' || c == '_';</span>
+<span class="fc bfc" id="L264" title="All 4 branches covered.">            final var digit = c &gt;= '0' &amp;&amp; c &lt;= '9';</span>
+<span class="fc bfc" id="L265" title="All 6 branches covered.">            if (qualified &amp;&amp; c == ':' &amp;&amp; !start) {</span>
+<span class="fc" id="L266">                start = true;</span>
+<span class="pc bpc" id="L267" title="2 of 10 branches missed.">            } else if (qualified &amp;&amp; c == '[' &amp;&amp; !start &amp;&amp; name.startsWith(&quot;[]&quot;, i) &amp;&amp; i + 2 == name.length()) {</span>
+<span class="fc" id="L268">                return;</span>
+<span class="fc bfc" id="L269" title="All 6 branches covered.">            } else if (letter || digit &amp;&amp; !start) {</span>
+<span class="fc" id="L270">                start = false;</span>
+            } else {
+<span class="fc" id="L272">                throw new IllegalArgumentException(INVALID_NAME + name);</span>
+            }
+        }
+<span class="fc bfc" id="L275" title="All 2 branches covered.">        if (start) {</span>
+<span class="fc" id="L276">            throw new IllegalArgumentException(INVALID_NAME + name);</span>
+        }
+<span class="fc" id="L278">    }</span>
+
+    /**
+     * Metadata of a prim.
+     *
+     * @param kind        value of {@code kind}, or {@code null} for none.
+     * @param displayName value of {@code displayName}, or {@code null} for none.
+     * @param apiSchemas  applied API schemas (e.g. {@code MaterialBindingAPI}); never {@code null}.
+     */
+    public record PrimOptions(String kind, String displayName, List&lt;String&gt; apiSchemas) {
+
+        /**
+         * Options of a prim without metadata.
+         */
+<span class="fc" id="L292">        static final PrimOptions NONE = new PrimOptions(null, null, List.of());</span>
+
+        /**
+         * Makes a defensive copy of the schemas; {@code null} means none.
+         */
+<span class="fc" id="L297">        public PrimOptions {</span>
+<span class="fc bfc" id="L298" title="All 2 branches covered.">            apiSchemas = apiSchemas == null ? List.of() : List.copyOf(apiSchemas);</span>
+<span class="fc" id="L299">        }</span>
+
+        /**
+         * Indicates if there is any metadata.
+         *
+         * @return true if there is none.
+         */
+        boolean isEmpty() {
+<span class="fc bfc" id="L307" title="All 6 branches covered.">            return kind == null &amp;&amp; displayName == null &amp;&amp; apiSchemas.isEmpty();</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

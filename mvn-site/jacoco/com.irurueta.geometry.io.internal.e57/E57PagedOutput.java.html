@@ -1,0 +1,183 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>E57PagedOutput.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.e57</a> &gt; <span class="el_source">E57PagedOutput.java</span></div><h1>E57PagedOutput.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.e57;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.util.Arrays;
+import java.util.zip.CRC32C;
+
+/**
+ * Writes logical bytes as E57 pages: after each {@code pageSize - 4} bytes the CRC-32C of the page is added (big
+ * endian), and {@link #finish()} pads the last page with zeros. The stream is not closed by this class.
+ */
+public final class E57PagedOutput {
+
+    /**
+     * Mask of an unsigned byte.
+     */
+    private static final int BYTE_MASK = 0xFF;
+
+    /**
+     * Bits in a byte.
+     */
+    private static final int BYTE_BITS = 8;
+
+    /**
+     * Destination.
+     */
+    private final OutputStream out;
+
+    /**
+     * Page size in bytes, CRC included.
+     */
+    private final int pageSize;
+
+    /**
+     * Buffer of the page being written.
+     */
+    private final byte[] page;
+
+    /**
+     * Number of bytes of the page buffer already used.
+     */
+    private int used;
+
+    /**
+     * Number of logical bytes written.
+     */
+    private long logicalPosition;
+
+    /**
+     * Number of pages completed.
+     */
+    private long pages;
+
+    /**
+     * Constructor.
+     *
+     * @param out      destination.
+     * @param pageSize page size in bytes, CRC included.
+     * @throws IllegalArgumentException if the page size is not a power of two of at least 8.
+     */
+<span class="fc" id="L76">    public E57PagedOutput(final OutputStream out, final int pageSize) {</span>
+<span class="fc bfc" id="L77" title="All 4 branches covered.">        if (pageSize &lt; E57Format.MIN_PAGE_SIZE || Integer.bitCount(pageSize) != 1) {</span>
+<span class="fc" id="L78">            throw new IllegalArgumentException(&quot;Invalid E57 page size &quot; + pageSize);</span>
+        }
+<span class="fc" id="L80">        this.out = out;</span>
+<span class="fc" id="L81">        this.pageSize = pageSize;</span>
+<span class="fc" id="L82">        page = new byte[pageSize];</span>
+<span class="fc" id="L83">    }</span>
+
+    /**
+     * Gets the physical length of the file needed to hold some logical bytes.
+     *
+     * @param logicalLength number of logical bytes.
+     * @param pageSize      page size in bytes, CRC included.
+     * @return physical length, a multiple of the page size.
+     */
+    public static long physicalLength(final long logicalLength, final int pageSize) {
+<span class="fc" id="L93">        final long payload = pageSize - E57Format.CRC_LENGTH;</span>
+<span class="fc" id="L94">        return (logicalLength + payload - 1) / payload * pageSize;</span>
+    }
+
+    /**
+     * Writes logical bytes.
+     *
+     * @param b source.
+     * @throws IOException if an I/O error occurs.
+     */
+    public void write(final byte[] b) throws IOException {
+<span class="fc" id="L104">        writeRange(b, 0, b.length);</span>
+<span class="fc" id="L105">    }</span>
+
+    /**
+     * Pads the current page with zeros and writes it, if it has data.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    public void finish() throws IOException {
+<span class="fc bfc" id="L113" title="All 2 branches covered.">        if (used == 0) {</span>
+<span class="fc" id="L114">            return;</span>
+        }
+<span class="fc" id="L116">        final var payload = pageSize - E57Format.CRC_LENGTH;</span>
+<span class="fc" id="L117">        Arrays.fill(page, used, payload, (byte) 0);</span>
+<span class="fc" id="L118">        used = payload;</span>
+<span class="fc" id="L119">        flushPage();</span>
+<span class="fc" id="L120">    }</span>
+
+    /**
+     * Gets the number of logical bytes written.
+     *
+     * @return logical position.
+     */
+    long getLogicalPosition() {
+<span class="fc" id="L128">        return logicalPosition;</span>
+    }
+
+    /**
+     * Gets the physical position of the next byte, which is where it will be in the file.
+     *
+     * @return physical position.
+     */
+    long getPhysicalPosition() {
+<span class="fc" id="L137">        return pages * pageSize + used;</span>
+    }
+
+    /**
+     * Writes logical bytes.
+     *
+     * @param b   source.
+     * @param off offset in the source.
+     * @param len number of bytes.
+     * @throws IOException if an I/O error occurs.
+     */
+    void writeRange(final byte[] b, final int off, final int len) throws IOException {
+<span class="fc" id="L149">        final var payload = pageSize - E57Format.CRC_LENGTH;</span>
+<span class="fc" id="L150">        var offset = off;</span>
+<span class="fc" id="L151">        var remaining = len;</span>
+<span class="fc bfc" id="L152" title="All 2 branches covered.">        while (remaining &gt; 0) {</span>
+<span class="fc" id="L153">            final var count = Math.min(remaining, payload - used);</span>
+<span class="fc" id="L154">            System.arraycopy(b, offset, page, used, count);</span>
+<span class="fc" id="L155">            used += count;</span>
+<span class="fc" id="L156">            offset += count;</span>
+<span class="fc" id="L157">            remaining -= count;</span>
+<span class="fc" id="L158">            logicalPosition += count;</span>
+<span class="fc bfc" id="L159" title="All 2 branches covered.">            if (used == payload) {</span>
+<span class="fc" id="L160">                flushPage();</span>
+            }
+<span class="fc" id="L162">        }</span>
+<span class="fc" id="L163">    }</span>
+
+    /**
+     * Adds the CRC to the page buffer and writes it.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    private void flushPage() throws IOException {
+<span class="fc" id="L171">        final var payload = pageSize - E57Format.CRC_LENGTH;</span>
+<span class="fc" id="L172">        final var crc = new CRC32C();</span>
+<span class="fc" id="L173">        crc.update(page, 0, payload);</span>
+<span class="fc" id="L174">        final var value = crc.getValue();</span>
+<span class="fc bfc" id="L175" title="All 2 branches covered.">        for (var i = 0; i &lt; E57Format.CRC_LENGTH; i++) {</span>
+<span class="fc" id="L176">            page[payload + i] = (byte) ((value &gt;&gt;&gt; (BYTE_BITS * (E57Format.CRC_LENGTH - 1 - i))) &amp; BYTE_MASK);</span>
+        }
+<span class="fc" id="L178">        out.write(page, 0, pageSize);</span>
+<span class="fc" id="L179">        pages++;</span>
+<span class="fc" id="L180">        used = 0;</span>
+<span class="fc" id="L181">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

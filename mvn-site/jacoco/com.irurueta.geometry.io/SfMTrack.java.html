@@ -1,0 +1,436 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SfMTrack.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">SfMTrack.java</span></div><h1>SfMTrack.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import java.util.Arrays;
+
+/**
+ * Track of a structure-from-motion reconstruction: a 3D point with its colour, its reprojection error and the
+ * observations that triangulate it.
+ * &lt;p&gt;
+ * Observations are parallel arrays with one element per image: the id of the image, the index of the keypoint in
+ * that image (-1 when the format has none) and the pixel coordinates of the observation (NaN when the format does
+ * not store them). Pixel coordinates follow the convention of {@link SfMImage}. Arrays are kept by reference.
+ * &lt;p&gt;
+ * {@link #hasCoordinates()} is false when the reader that produced the track does not read the coordinates of the
+ * point.
+ */
+public final class SfMTrack {
+
+    /**
+     * Identifier of the point.
+     */
+    private final long pointId;
+
+    /**
+     * Coordinates of the point.
+     */
+    private final double x;
+
+    /**
+     * Coordinates of the point.
+     */
+    private final double y;
+
+    /**
+     * Coordinates of the point.
+     */
+    private final double z;
+
+    /**
+     * Whether the coordinates are known.
+     */
+    private final boolean coordinates;
+
+    /**
+     * Red component, 0 to 255.
+     */
+    private final int red;
+
+    /**
+     * Green component, 0 to 255.
+     */
+    private final int green;
+
+    /**
+     * Blue component, 0 to 255.
+     */
+    private final int blue;
+
+    /**
+     * Reprojection error, NaN when unknown.
+     */
+    private final double error;
+
+    /**
+     * Identifiers of the images.
+     */
+    private final long[] imageIds;
+
+    /**
+     * Indices of the keypoints.
+     */
+    private final int[] point2DIndices;
+
+    /**
+     * Horizontal pixel coordinates.
+     */
+    private final double[] observationX;
+
+    /**
+     * Vertical pixel coordinates.
+     */
+    private final double[] observationY;
+
+    /**
+     * Constructor.
+     *
+     * @param builder builder with the values.
+     */
+<span class="fc" id="L103">    private SfMTrack(final Builder builder) {</span>
+<span class="fc" id="L104">        final var length = builder.imageIds.length;</span>
+<span class="fc" id="L105">        this.pointId = builder.pointId;</span>
+<span class="fc" id="L106">        this.coordinates = builder.coordinates;</span>
+<span class="fc" id="L107">        this.x = builder.x;</span>
+<span class="fc" id="L108">        this.y = builder.y;</span>
+<span class="fc" id="L109">        this.z = builder.z;</span>
+<span class="fc" id="L110">        this.red = builder.red;</span>
+<span class="fc" id="L111">        this.green = builder.green;</span>
+<span class="fc" id="L112">        this.blue = builder.blue;</span>
+<span class="fc" id="L113">        this.error = builder.error;</span>
+<span class="fc" id="L114">        this.imageIds = builder.imageIds;</span>
+<span class="fc bfc" id="L115" title="All 2 branches covered.">        this.point2DIndices = builder.point2DIndices != null ? builder.point2DIndices : filled(length, -1);</span>
+<span class="fc bfc" id="L116" title="All 2 branches covered.">        this.observationX = builder.observationX != null ? builder.observationX : filled(length, Double.NaN);</span>
+<span class="fc bfc" id="L117" title="All 2 branches covered.">        this.observationY = builder.observationY != null ? builder.observationY : filled(length, Double.NaN);</span>
+<span class="fc" id="L118">    }</span>
+
+    /**
+     * Gets the identifier of the point.
+     *
+     * @return identifier.
+     */
+    public long getPointId() {
+<span class="fc" id="L126">        return pointId;</span>
+    }
+
+    /**
+     * Gets the X coordinate.
+     *
+     * @return X coordinate.
+     */
+    public double getX() {
+<span class="fc" id="L135">        return x;</span>
+    }
+
+    /**
+     * Gets the Y coordinate.
+     *
+     * @return Y coordinate.
+     */
+    public double getY() {
+<span class="fc" id="L144">        return y;</span>
+    }
+
+    /**
+     * Gets the Z coordinate.
+     *
+     * @return Z coordinate.
+     */
+    public double getZ() {
+<span class="fc" id="L153">        return z;</span>
+    }
+
+    /**
+     * Indicates whether the coordinates are known.
+     *
+     * @return true if {@link #getX()}, {@link #getY()} and {@link #getZ()} are valid.
+     */
+    public boolean hasCoordinates() {
+<span class="fc" id="L162">        return coordinates;</span>
+    }
+
+    /**
+     * Gets the red component.
+     *
+     * @return red, 0 to 255.
+     */
+    public int getRed() {
+<span class="fc" id="L171">        return red;</span>
+    }
+
+    /**
+     * Gets the green component.
+     *
+     * @return green, 0 to 255.
+     */
+    public int getGreen() {
+<span class="fc" id="L180">        return green;</span>
+    }
+
+    /**
+     * Gets the blue component.
+     *
+     * @return blue, 0 to 255.
+     */
+    public int getBlue() {
+<span class="fc" id="L189">        return blue;</span>
+    }
+
+    /**
+     * Gets the reprojection error.
+     *
+     * @return error, NaN when unknown.
+     */
+    public double getError() {
+<span class="fc" id="L198">        return error;</span>
+    }
+
+    /**
+     * Gets the number of observations.
+     *
+     * @return length of the track.
+     */
+    public int getLength() {
+<span class="fc" id="L207">        return imageIds.length;</span>
+    }
+
+    /**
+     * Gets the identifiers of the images that observe the point.
+     *
+     * @return identifiers, kept by reference.
+     */
+    public long[] getImageIds() {
+<span class="fc" id="L216">        return imageIds;</span>
+    }
+
+    /**
+     * Gets the indices of the keypoints of each observation.
+     *
+     * @return indices, -1 when the format has none. Kept by reference.
+     */
+    public int[] getPoint2DIndices() {
+<span class="fc" id="L225">        return point2DIndices;</span>
+    }
+
+    /**
+     * Gets the horizontal pixel coordinates of each observation.
+     *
+     * @return coordinates, NaN when the format does not store them. Kept by reference.
+     */
+    public double[] getObservationX() {
+<span class="fc" id="L234">        return observationX;</span>
+    }
+
+    /**
+     * Gets the vertical pixel coordinates of each observation.
+     *
+     * @return coordinates, NaN when the format does not store them. Kept by reference.
+     */
+    public double[] getObservationY() {
+<span class="fc" id="L243">        return observationY;</span>
+    }
+
+    /**
+     * Creates an array of doubles with a value.
+     *
+     * @param length length.
+     * @param value  value.
+     * @return array.
+     */
+    private static double[] filled(final int length, final double value) {
+<span class="fc" id="L254">        final var result = new double[length];</span>
+<span class="fc" id="L255">        Arrays.fill(result, value);</span>
+<span class="fc" id="L256">        return result;</span>
+    }
+
+    /**
+     * Creates an array of ints with a value.
+     *
+     * @param length length.
+     * @param value  value.
+     * @return array.
+     */
+    private static int[] filled(final int length, final int value) {
+<span class="fc" id="L267">        final var result = new int[length];</span>
+<span class="fc" id="L268">        Arrays.fill(result, value);</span>
+<span class="fc" id="L269">        return result;</span>
+    }
+
+    /**
+     * Builder of tracks.
+     */
+<span class="fc" id="L275">    public static final class Builder {</span>
+
+        /**
+         * Identifier of the point.
+         */
+        private long pointId;
+
+        /**
+         * Whether the coordinates are known.
+         */
+        private boolean coordinates;
+
+        /**
+         * X coordinate.
+         */
+        private double x;
+
+        /**
+         * Y coordinate.
+         */
+        private double y;
+
+        /**
+         * Z coordinate.
+         */
+        private double z;
+
+        /**
+         * Red component.
+         */
+        private int red;
+
+        /**
+         * Green component.
+         */
+        private int green;
+
+        /**
+         * Blue component.
+         */
+        private int blue;
+
+        /**
+         * Reprojection error.
+         */
+<span class="fc" id="L320">        private double error = Double.NaN;</span>
+
+        /**
+         * Identifiers of the images.
+         */
+<span class="fc" id="L325">        private long[] imageIds = new long[0];</span>
+
+        /**
+         * Indices of the keypoints.
+         */
+        private int[] point2DIndices;
+
+        /**
+         * Horizontal pixel coordinates.
+         */
+        private double[] observationX;
+
+        /**
+         * Vertical pixel coordinates.
+         */
+        private double[] observationY;
+
+        /**
+         * Sets the identifier of the point.
+         *
+         * @param newPointId identifier.
+         * @return this builder.
+         */
+        public Builder pointId(final long newPointId) {
+<span class="fc" id="L349">            this.pointId = newPointId;</span>
+<span class="fc" id="L350">            return this;</span>
+        }
+
+        /**
+         * Sets the coordinates of the point, which then are known.
+         *
+         * @param newX X coordinate.
+         * @param newY Y coordinate.
+         * @param newZ Z coordinate.
+         * @return this builder.
+         */
+        public Builder coordinates(final double newX, final double newY, final double newZ) {
+<span class="fc" id="L362">            this.coordinates = true;</span>
+<span class="fc" id="L363">            this.x = newX;</span>
+<span class="fc" id="L364">            this.y = newY;</span>
+<span class="fc" id="L365">            this.z = newZ;</span>
+<span class="fc" id="L366">            return this;</span>
+        }
+
+        /**
+         * Sets the colour of the point.
+         *
+         * @param newRed   red component, 0 to 255.
+         * @param newGreen green component, 0 to 255.
+         * @param newBlue  blue component, 0 to 255.
+         * @return this builder.
+         */
+        public Builder color(final int newRed, final int newGreen, final int newBlue) {
+<span class="fc" id="L378">            this.red = newRed;</span>
+<span class="fc" id="L379">            this.green = newGreen;</span>
+<span class="fc" id="L380">            this.blue = newBlue;</span>
+<span class="fc" id="L381">            return this;</span>
+        }
+
+        /**
+         * Sets the reprojection error. By default it is NaN (unknown).
+         *
+         * @param newError error.
+         * @return this builder.
+         */
+        public Builder error(final double newError) {
+<span class="fc" id="L391">            this.error = newError;</span>
+<span class="fc" id="L392">            return this;</span>
+        }
+
+        /**
+         * Sets the observations. Arrays are kept by reference.
+         *
+         * @param newImageIds       identifiers of the images that observe the point.
+         * @param newPoint2DIndices indices of the keypoints in each image, or null when the format has none (-1 is
+         *                       used).
+         * @param newObservationX   horizontal pixel coordinates of each observation, or null when unknown (NaN is
+         *                       used).
+         * @param newObservationY   vertical pixel coordinates of each observation, or null when unknown (NaN is
+         *                       used).
+         * @return this builder.
+         */
+        public Builder observations(final long[] newImageIds, final int[] newPoint2DIndices,
+                                    final double[] newObservationX, final double[] newObservationY) {
+<span class="fc" id="L409">            this.imageIds = newImageIds;</span>
+<span class="fc" id="L410">            this.point2DIndices = newPoint2DIndices;</span>
+<span class="fc" id="L411">            this.observationX = newObservationX;</span>
+<span class="fc" id="L412">            this.observationY = newObservationY;</span>
+<span class="fc" id="L413">            return this;</span>
+        }
+
+        /**
+         * Builds the track.
+         *
+         * @return track.
+         * @throws IllegalArgumentException if the image ids are null or an array has another length.
+         */
+        public SfMTrack build() {
+<span class="fc bfc" id="L423" title="All 2 branches covered.">            if (imageIds == null) {</span>
+<span class="fc" id="L424">                throw new IllegalArgumentException(&quot;imageIds must not be null&quot;);</span>
+            }
+<span class="fc" id="L426">            final var length = imageIds.length;</span>
+<span class="fc bfc" id="L427" title="All 12 branches covered.">            if (point2DIndices != null &amp;&amp; point2DIndices.length != length</span>
+                    || observationX != null &amp;&amp; observationX.length != length
+                    || observationY != null &amp;&amp; observationY.length != length) {
+<span class="fc" id="L430">                throw new IllegalArgumentException(&quot;arrays must have the same length&quot;);</span>
+            }
+<span class="fc" id="L432">            return new SfMTrack(this);</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

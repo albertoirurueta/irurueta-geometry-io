@@ -1,0 +1,838 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Scene.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">Scene.java</span></div><h1>Scene.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.IntFunction;
+import java.util.function.IntUnaryOperator;
+
+/**
+ * Hierarchy of the nodes of a 3D file, with its animations, cameras, materials, skins and vertex animations.
+ * &lt;p&gt;
+ * Nodes are numbered from 0 to {@link #getNodeCount()} - 1, and a parent always has a lower index than its children,
+ * so that all the nodes can be processed after their parents in a single pass over their indices. The depth of the
+ * hierarchy has no limit.
+ * &lt;p&gt;
+ * Cameras are elements of the scene, which nodes refer to by index, and materials are the instances that the chunks of
+ * the file share. Materials are mutable, so the scene keeps a copy of the colours that they have when it is built,
+ * which are their rest colours. It also keeps the rest opacity of each material, given by its transparency, which is
+ * independent of the alpha of its base colour. The scene never changes a material.
+ * &lt;p&gt;
+ * Skins are elements of the scene, whose joints and skeleton roots are nodes of the scene referred to by index.
+ * &lt;p&gt;
+ * A node whose mesh has morph targets has one rest weight per target. Weights belong to the node, not to the mesh. The
+ * deltas of the targets are not part of the scene: each chunk has those of its vertices (see
+ * {@link DataChunk#getMorphTargets()}), so their memory grows with the vertices of a chunk times its targets. What is
+ * read and skipped, and which errors there are, is documented by each reader.
+ * &lt;p&gt;
+ * A scene is held in the heap, so its memory grows with the number of nodes, cameras, materials, joints of skins and
+ * morph weights, and with the number of keyframes of its animations, but not with the number of vertices or faces of
+ * the file, which are still read in chunks.
+ * &lt;p&gt;
+ * The frames of vertex animations are not part of that memory: their {@link VertexFrames} keep them in the heap or
+ * elsewhere, such as in a temporary file.
+ * &lt;p&gt;
+ * The scene owns its vertex animations, so whoever has it, which is the application once a reader has returned it,
+ * must call {@link #close()} when it does not need them anymore. Closing it ends the use of every vertex animation, in
+ * memory or not, so their frames cannot be read afterwards. Everything else, including the getters of the scene and of
+ * its vertex animations, still works. A scene without vertex animations does not need to be closed.
+ * &lt;p&gt;
+ * Instances are created with a {@link Builder} and are immutable, apart from being closed, hence they can be shared by
+ * several threads, except that the materials that {@link #getMaterials()} returns must not be changed while other
+ * threads read them.
+ */
+public final class Scene implements AutoCloseable {
+
+    /**
+     * Parent index of a root node.
+     */
+    public static final int NO_PARENT = -1;
+
+    /**
+     * Camera index of a node without a camera.
+     */
+    public static final int NO_CAMERA = -1;
+
+    /**
+     * Number of colours of a material: base, emissive, ambient, diffuse and specular, in this order.
+     */
+    static final int MATERIAL_COLORS = 5;
+
+    /**
+     * Number of values of the colours of a material: 4 of the base colour and 3 of each of the others.
+     */
+    static final int MATERIAL_COLOR_VALUES = 16;
+
+    /**
+     * Position of the base colour (red, green, blue and opacity) in the values of the colours of a material.
+     */
+    static final int BASE_COLOR_OFFSET = 0;
+
+    /**
+     * Position of the emissive colour in the values of the colours of a material.
+     */
+    static final int EMISSIVE_COLOR_OFFSET = 4;
+
+    /**
+     * Position of the ambient colour in the values of the colours of a material.
+     */
+    static final int AMBIENT_COLOR_OFFSET = 7;
+
+    /**
+     * Position of the diffuse colour in the values of the colours of a material.
+     */
+    static final int DIFFUSE_COLOR_OFFSET = 10;
+
+    /**
+     * Position of the specular colour in the values of the colours of a material.
+     */
+    static final int SPECULAR_COLOR_OFFSET = 13;
+
+    /**
+     * Index returned for a material that is not in the scene.
+     */
+    private static final int NO_MATERIAL = -1;
+
+    /**
+     * Maximum value of the components of the ambient, diffuse and specular colours of a material.
+     */
+    private static final double MAX_COLOR_COMPONENT = 255.0;
+
+    /**
+     * Maximum value of the transparency of a material.
+     */
+    private static final double MAX_TRANSPARENCY = 100.0;
+
+    /**
+     * Position of the opacity after that of the red component of the base colour.
+     */
+    private static final int ALPHA_POSITION = 3;
+
+    /**
+     * End of the message of the error reported for an index that refers to something that has not been added.
+     */
+    private static final String NOT_ADDED = &quot; has not been added&quot;;
+
+    /**
+     * Morph weights of a node without morph targets.
+     */
+<span class="fc" id="L137">    private static final double[] NO_MORPH_WEIGHTS = {};</span>
+
+    /**
+     * Nodes sorted by index.
+     */
+    private final List&lt;SceneNode&gt; nodes;
+
+    /**
+     * Nodes without a parent, sorted by index.
+     */
+    private final List&lt;SceneNode&gt; rootNodes;
+
+    /**
+     * Unmodifiable list of animations, in order of addition.
+     */
+    private final List&lt;Animation&gt; animations;
+
+    /**
+     * Unmodifiable list of cameras, in order of addition.
+     */
+    private final List&lt;SceneCamera&gt; cameras;
+
+    /**
+     * Unmodifiable list of materials, in order of addition.
+     */
+    private final List&lt;Material&gt; materials;
+
+    /**
+     * Index of each material, compared by identity.
+     */
+    private final Map&lt;Material, Integer&gt; materialIndices;
+
+    /**
+     * Unmodifiable list of skins, in order of addition.
+     */
+    private final List&lt;SceneSkin&gt; skins;
+
+    /**
+     * Unmodifiable list of vertex animations, in order of addition.
+     */
+    private final List&lt;VertexAnimation&gt; vertexAnimations;
+
+    /**
+     * Rest colours of the materials, {@link #MATERIAL_COLOR_VALUES} values per material.
+     */
+    private final double[] restColors;
+
+    /**
+     * Whether each rest colour is available, {@link #MATERIAL_COLORS} values per material.
+     */
+    private final boolean[] restColorsAvailable;
+
+    /**
+     * Rest opacities of the materials, one value per material.
+     */
+    private final double[] restOpacities;
+
+    /**
+     * Whether each rest opacity is available, one value per material.
+     */
+    private final boolean[] restOpacitiesAvailable;
+
+    /**
+     * Constructor.
+     *
+     * @param data    data of the nodes sorted by index, where each parent precedes its children.
+     * @param builder builder that has the animations, cameras, materials, skins and vertex animations, whose
+     *                collections are copied.
+     */
+<span class="fc" id="L206">    private Scene(final List&lt;NodeData&gt; data, final Builder builder) {</span>
+<span class="fc" id="L207">        animations = List.copyOf(builder.animations);</span>
+<span class="fc" id="L208">        cameras = List.copyOf(builder.cameras);</span>
+<span class="fc" id="L209">        skins = List.copyOf(builder.skins);</span>
+<span class="fc" id="L210">        vertexAnimations = List.copyOf(builder.vertexAnimations);</span>
+<span class="fc" id="L211">        materials = List.copyOf(builder.materials);</span>
+<span class="fc" id="L212">        materialIndices = new IdentityHashMap&lt;&gt;(builder.materialIndices);</span>
+<span class="fc" id="L213">        restColors = new double[materials.size() * MATERIAL_COLOR_VALUES];</span>
+<span class="fc" id="L214">        restColorsAvailable = new boolean[materials.size() * MATERIAL_COLORS];</span>
+<span class="fc" id="L215">        restOpacities = new double[materials.size()];</span>
+<span class="fc" id="L216">        restOpacitiesAvailable = new boolean[materials.size()];</span>
+<span class="fc bfc" id="L217" title="All 2 branches covered.">        for (var i = 0; i &lt; materials.size(); i++) {</span>
+<span class="fc" id="L218">            loadRestColors(i);</span>
+        }
+
+<span class="fc" id="L221">        final var count = data.size();</span>
+<span class="fc" id="L222">        final var allNodes = new ArrayList&lt;SceneNode&gt;(count);</span>
+<span class="fc" id="L223">        final var roots = new ArrayList&lt;SceneNode&gt;();</span>
+<span class="fc" id="L224">        final var childrenLists = new ArrayList&lt;List&lt;SceneNode&gt;&gt;(count);</span>
+<span class="fc bfc" id="L225" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L226">            final var nodeData = data.get(i);</span>
+<span class="fc bfc" id="L227" title="All 2 branches covered.">            final var parent = nodeData.parent() == NO_PARENT ? null : allNodes.get(nodeData.parent());</span>
+<span class="fc" id="L228">            final var children = new ArrayList&lt;SceneNode&gt;();</span>
+<span class="fc bfc" id="L229" title="All 2 branches covered.">            final var camera = nodeData.camera() == NO_CAMERA ? null : cameras.get(nodeData.camera());</span>
+<span class="fc" id="L230">            final var node = new SceneNode(i, parent, Collections.unmodifiableList(children), nodeData, camera);</span>
+<span class="fc" id="L231">            allNodes.add(node);</span>
+<span class="fc" id="L232">            childrenLists.add(children);</span>
+<span class="fc bfc" id="L233" title="All 2 branches covered.">            if (parent == null) {</span>
+<span class="fc" id="L234">                roots.add(node);</span>
+            } else {
+<span class="fc" id="L236">                childrenLists.get(nodeData.parent()).add(node);</span>
+            }
+        }
+<span class="fc" id="L239">        nodes = Collections.unmodifiableList(allNodes);</span>
+<span class="fc" id="L240">        rootNodes = Collections.unmodifiableList(roots);</span>
+<span class="fc" id="L241">    }</span>
+
+    /**
+     * Gets the number of nodes.
+     *
+     * @return number of nodes.
+     */
+    public int getNodeCount() {
+<span class="fc" id="L249">        return nodes.size();</span>
+    }
+
+    /**
+     * Gets a node.
+     *
+     * @param index index of the node.
+     * @return the node.
+     * @throws IllegalArgumentException if there is no node with the given index.
+     */
+    public SceneNode getNode(final int index) {
+<span class="fc bfc" id="L260" title="All 4 branches covered.">        if (index &lt; 0 || index &gt;= nodes.size()) {</span>
+<span class="fc" id="L261">            throw new IllegalArgumentException(&quot;there is no node with index &quot; + index);</span>
+        }
+<span class="fc" id="L263">        return nodes.get(index);</span>
+    }
+
+    /**
+     * Gets all the nodes.
+     *
+     * @return unmodifiable list of nodes sorted by index.
+     */
+    public List&lt;SceneNode&gt; getNodes() {
+<span class="fc" id="L272">        return nodes;</span>
+    }
+
+    /**
+     * Gets the nodes without a parent.
+     *
+     * @return unmodifiable list of root nodes sorted by index.
+     */
+    public List&lt;SceneNode&gt; getRootNodes() {
+<span class="fc" id="L281">        return rootNodes;</span>
+    }
+
+    /**
+     * Gets the animations.
+     *
+     * @return unmodifiable list of animations in order of addition.
+     */
+    public List&lt;Animation&gt; getAnimations() {
+<span class="fc" id="L290">        return animations;</span>
+    }
+
+    /**
+     * Gets the cameras.
+     *
+     * @return unmodifiable list of cameras in order of addition.
+     */
+    public List&lt;SceneCamera&gt; getCameras() {
+<span class="fc" id="L299">        return cameras;</span>
+    }
+
+    /**
+     * Gets the materials.
+     *
+     * @return unmodifiable list of materials in order of addition, which are the instances given to the builder.
+     */
+    public List&lt;Material&gt; getMaterials() {
+<span class="fc" id="L308">        return materials;</span>
+    }
+
+    /**
+     * Gets the skins.
+     *
+     * @return unmodifiable list of skins in order of addition.
+     */
+    public List&lt;SceneSkin&gt; getSkins() {
+<span class="fc" id="L317">        return skins;</span>
+    }
+
+    /**
+     * Gets the vertex animations.
+     *
+     * @return unmodifiable list of vertex animations in order of addition.
+     */
+    public List&lt;VertexAnimation&gt; getVertexAnimations() {
+<span class="fc" id="L326">        return vertexAnimations;</span>
+    }
+
+    /**
+     * Gets the index of a material, which is compared by identity. It takes constant time.
+     *
+     * @param material material to look for.
+     * @return index of the material in {@link #getMaterials()}, or -1 if it is null or not in the scene.
+     */
+    public int getMaterialIndex(final Material material) {
+<span class="fc" id="L336">        final var index = materialIndices.get(material);</span>
+<span class="fc bfc" id="L337" title="All 2 branches covered.">        return index == null ? NO_MATERIAL : index;</span>
+    }
+
+    /**
+     * Closes every vertex animation, which releases their frames. Calling it more than once has no effect. It does
+     * nothing else: a scene without vertex animations is not changed.
+     * &lt;p&gt;
+     * The temporary file of the frames that {@link USDZReader} reads from disk is deleted when all of them are closed.
+     *
+     * @throws RuntimeException if closing some frames fails, such as an
+     *                          {@link java.io.UncheckedIOException}. All the other vertex animations are closed anyway.
+     */
+    @Override
+    public void close() {
+<span class="fc" id="L351">        RuntimeException failure = null;</span>
+<span class="fc bfc" id="L352" title="All 2 branches covered.">        for (final var vertexAnimation : vertexAnimations) {</span>
+            try {
+<span class="fc" id="L354">                vertexAnimation.close();</span>
+<span class="fc" id="L355">            } catch (final RuntimeException e) {</span>
+<span class="fc bfc" id="L356" title="All 2 branches covered.">                if (failure == null) {</span>
+<span class="fc" id="L357">                    failure = e;</span>
+<span class="fc bfc" id="L358" title="All 2 branches covered.">                } else if (failure != e) {</span>
+<span class="fc" id="L359">                    failure.addSuppressed(e);</span>
+                }
+<span class="fc" id="L361">            }</span>
+<span class="fc" id="L362">        }</span>
+<span class="fc bfc" id="L363" title="All 2 branches covered.">        if (failure != null) {</span>
+<span class="fc" id="L364">            throw failure;</span>
+        }
+<span class="fc" id="L366">    }</span>
+
+    /**
+     * Checks that the target of a channel exists and has the property of the channel.
+     *
+     * @param channel           channel to check.
+     * @param nodeCount         number of nodes.
+     * @param materialCount     number of materials.
+     * @param cameras           cameras sorted by index.
+     * @param morphTargetCounts gives the number of morph targets of an existing node. It is only used for channels of
+     *                          morph weights.
+     * @param restTransforms    gives the rest local transform of an existing node. It is only used for channels of
+     *                          operations.
+     * @throws IllegalArgumentException if there is no node, material or camera with the index of the target, the
+     *                                  property belongs to another type of camera, the number of morph weights of a
+     *                                  channel of all of them is not the number of morph targets of its node, the
+     *                                  weights of a channel of some of them are not in its node, or the rest transform
+     *                                  of the node of a channel of an operation is not a list of operations, does not
+     *                                  have that operation or the operation does not have the animated values.
+     */
+    static void checkTarget(final AnimationChannel channel, final int nodeCount, final int materialCount,
+                            final List&lt;SceneCamera&gt; cameras, final IntUnaryOperator morphTargetCounts,
+                            final IntFunction&lt;NodeTransform&gt; restTransforms) {
+<span class="fc" id="L389">        final var property = channel.getProperty();</span>
+<span class="fc" id="L390">        final var target = channel.getTargetIndex();</span>
+<span class="fc" id="L391">        final var targetType = property.getTargetType();</span>
+<span class="fc bfc" id="L392" title="All 3 branches covered.">        final var count = switch (targetType) {</span>
+<span class="fc" id="L393">            case NODE -&gt; nodeCount;</span>
+<span class="fc" id="L394">            case MATERIAL -&gt; materialCount;</span>
+<span class="fc" id="L395">            case CAMERA -&gt; cameras.size();</span>
+        };
+        // channels do not allow negative indices
+<span class="fc bfc" id="L398" title="All 2 branches covered.">        if (target &gt;= count) {</span>
+<span class="fc" id="L399">            throw new IllegalArgumentException(&quot;there is no &quot; + targetType + &quot; with index &quot; + target);</span>
+        }
+<span class="fc bfc" id="L401" title="All 4 branches covered.">        if (targetType == AnimationChannel.TargetType.CAMERA &amp;&amp; !hasProperty(cameras.get(target), property)) {</span>
+<span class="fc" id="L402">            throw new IllegalArgumentException(&quot;the camera &quot; + target + &quot; does not have the property &quot; + property);</span>
+        }
+<span class="fc bfc" id="L404" title="All 2 branches covered.">        if (property == AnimationChannel.Property.MORPH_WEIGHTS) {</span>
+<span class="fc" id="L405">            checkMorphWeightCount(channel, morphTargetCounts.applyAsInt(target));</span>
+<span class="fc bfc" id="L406" title="All 2 branches covered.">        } else if (property == AnimationChannel.Property.OPERATION) {</span>
+<span class="fc" id="L407">            checkOperation(channel.getTarget(), restTransforms.apply(target));</span>
+        }
+<span class="fc" id="L409">    }</span>
+
+    /**
+     * Copies the rest colours of all the materials, which are those that they had when this scene was built. Colours
+     * that are not available are zeros, except the base colour, which is opaque white.
+     *
+     * @param colors    array of {@link #MATERIAL_COLOR_VALUES} values per material where the colours are copied.
+     * @param available array of {@link #MATERIAL_COLORS} values per material where their availability is copied.
+     */
+    void copyRestColors(final double[] colors, final boolean[] available) {
+<span class="fc" id="L419">        System.arraycopy(restColors, 0, colors, 0, restColors.length);</span>
+<span class="fc" id="L420">        System.arraycopy(restColorsAvailable, 0, available, 0, restColorsAvailable.length);</span>
+<span class="fc" id="L421">    }</span>
+
+    /**
+     * Copies the rest opacities of all the materials, which are those that they had when this scene was built. An
+     * opacity that is not available, because the material has no transparency, is 1.
+     *
+     * @param opacities array of one value per material where the opacities are copied.
+     * @param available array of one value per material where their availability is copied.
+     */
+    void copyRestOpacities(final double[] opacities, final boolean[] available) {
+<span class="fc" id="L431">        System.arraycopy(restOpacities, 0, opacities, 0, restOpacities.length);</span>
+<span class="fc" id="L432">        System.arraycopy(restOpacitiesAvailable, 0, available, 0, restOpacitiesAvailable.length);</span>
+<span class="fc" id="L433">    }</span>
+
+    /**
+     * Indicates whether a camera has a property, according to its type.
+     *
+     * @param camera   the camera.
+     * @param property a property of cameras.
+     * @return true if the camera has the property.
+     */
+    static boolean hasProperty(final SceneCamera camera, final AnimationChannel.Property property) {
+<span class="fc bfc" id="L443" title="All 5 branches covered.">        return switch (property) {</span>
+<span class="fc bfc" id="L444" title="All 4 branches covered.">            case VERTICAL_FIELD_OF_VIEW -&gt; camera.getType() == SceneCamera.Type.PERSPECTIVE &amp;&amp; !camera.isHorizontal();</span>
+<span class="fc" id="L445">            case HORIZONTAL_FIELD_OF_VIEW -&gt; camera.isHorizontal();</span>
+<span class="fc bfc" id="L446" title="All 2 branches covered.">            case ASPECT_RATIO -&gt; camera.getType() == SceneCamera.Type.PERSPECTIVE;</span>
+<span class="fc bfc" id="L447" title="All 2 branches covered.">            case HALF_WIDTH, HALF_HEIGHT -&gt; camera.getType() == SceneCamera.Type.ORTHOGRAPHIC;</span>
+<span class="fc" id="L448">            default -&gt; true;</span>
+        };
+    }
+
+    /**
+     * Checks that a channel of all the morph weights of a node has one weight per morph target of the node, and that
+     * the range of one of some of them fits in those targets.
+     *
+     * @param channel          channel of morph weights.
+     * @param morphTargetCount number of morph targets of the animated node.
+     * @throws IllegalArgumentException if the numbers differ or the range does not fit.
+     */
+    private static void checkMorphWeightCount(final AnimationChannel channel, final int morphTargetCount) {
+<span class="fc" id="L461">        final var target = channel.getTarget();</span>
+<span class="fc bfc" id="L462" title="All 2 branches covered.">        final var partial = target.getComponentCount() != 0;</span>
+<span class="fc" id="L463">        final var count = channel.getComponentCount();</span>
+<span class="fc" id="L464">        final var first = target.getFirstComponent();</span>
+<span class="fc bfc" id="L465" title="All 6 branches covered.">        if (partial ? count &gt; morphTargetCount - first : count != morphTargetCount) {</span>
+<span class="fc" id="L466">            throw new IllegalArgumentException(&quot;the node &quot; + channel.getTargetIndex() + &quot; has &quot; + morphTargetCount</span>
+                    + &quot; morph targets, but a channel animates &quot; + count + &quot; morph weights&quot;
+<span class="fc bfc" id="L468" title="All 2 branches covered.">                    + (partial ? &quot; from &quot; + first : &quot;&quot;));</span>
+        }
+<span class="fc" id="L470">    }</span>
+
+    /**
+     * Checks that the operation animated by a channel exists and has the animated values.
+     *
+     * @param target    target of a channel of an operation.
+     * @param transform rest local transform of the animated node.
+     * @throws IllegalArgumentException if the transform is not a list of operations, does not have the operation or
+     *                                  the operation does not have the animated values.
+     */
+    private static void checkOperation(final AnimationTarget target, final NodeTransform transform) {
+<span class="fc" id="L481">        final var node = target.getIndex();</span>
+<span class="fc bfc" id="L482" title="All 2 branches covered.">        if (transform.getType() != NodeTransform.Type.OPERATIONS) {</span>
+<span class="fc" id="L483">            throw new IllegalArgumentException(&quot;the rest transform of node &quot; + node + &quot; is not a list of operations&quot;);</span>
+        }
+<span class="fc" id="L485">        final var operations = transform.getOperations();</span>
+<span class="fc" id="L486">        final var operation = target.getOperation();</span>
+<span class="fc bfc" id="L487" title="All 2 branches covered.">        if (operation &gt;= operations.size()) {</span>
+<span class="fc" id="L488">            throw new IllegalArgumentException(&quot;there is no operation &quot; + operation + &quot; in node &quot; + node);</span>
+        }
+<span class="fc" id="L490">        final var count = TransformOperation.getValueCount(operations.get(operation).getType());</span>
+<span class="fc bfc" id="L491" title="All 2 branches covered.">        if (target.getFirstComponent() + target.getComponentCount() &gt; count) {</span>
+<span class="fc" id="L492">            throw new IllegalArgumentException(&quot;the operation &quot; + operation + &quot; of node &quot; + node + &quot; has only &quot;</span>
+                    + count + &quot; values&quot;);
+        }
+<span class="fc" id="L495">    }</span>
+
+    /**
+     * Stores the colours and the opacity that a material has now as its rest ones.
+     *
+     * @param index index of the material.
+     */
+    private void loadRestColors(final int index) {
+<span class="fc" id="L503">        final var material = materials.get(index);</span>
+<span class="fc" id="L504">        final var offset = index * MATERIAL_COLOR_VALUES;</span>
+<span class="fc" id="L505">        var flag = index * MATERIAL_COLORS;</span>
+
+<span class="fc" id="L507">        final var base = offset + BASE_COLOR_OFFSET;</span>
+<span class="fc" id="L508">        restColorsAvailable[flag] = material.isBaseColorAvailable();</span>
+<span class="fc bfc" id="L509" title="All 2 branches covered.">        if (restColorsAvailable[flag]) {</span>
+<span class="fc" id="L510">            restColors[base] = material.getBaseColorRed();</span>
+<span class="fc" id="L511">            restColors[base + 1] = material.getBaseColorGreen();</span>
+<span class="fc" id="L512">            restColors[base + 2] = material.getBaseColorBlue();</span>
+<span class="fc" id="L513">            restColors[base + ALPHA_POSITION] = material.getBaseColorAlpha();</span>
+        } else {
+<span class="fc" id="L515">            Arrays.fill(restColors, base, offset + EMISSIVE_COLOR_OFFSET, 1.0);</span>
+        }
+
+<span class="fc" id="L518">        flag++;</span>
+<span class="fc" id="L519">        restColorsAvailable[flag] = material.isEmissiveColorAvailable();</span>
+<span class="fc bfc" id="L520" title="All 2 branches covered.">        if (restColorsAvailable[flag]) {</span>
+<span class="fc" id="L521">            final var emissive = offset + EMISSIVE_COLOR_OFFSET;</span>
+<span class="fc" id="L522">            restColors[emissive] = material.getEmissiveColorRed();</span>
+<span class="fc" id="L523">            restColors[emissive + 1] = material.getEmissiveColorGreen();</span>
+<span class="fc" id="L524">            restColors[emissive + 2] = material.getEmissiveColorBlue();</span>
+        }
+
+<span class="fc" id="L527">        flag++;</span>
+<span class="fc" id="L528">        restColorsAvailable[flag] = material.isAmbientColorAvailable();</span>
+<span class="fc bfc" id="L529" title="All 2 branches covered.">        if (restColorsAvailable[flag]) {</span>
+<span class="fc" id="L530">            storeByteColor(offset + AMBIENT_COLOR_OFFSET, material.getAmbientRedColor(),</span>
+<span class="fc" id="L531">                    material.getAmbientGreenColor(), material.getAmbientBlueColor());</span>
+        }
+
+<span class="fc" id="L534">        flag++;</span>
+<span class="fc" id="L535">        restColorsAvailable[flag] = material.isDiffuseColorAvailable();</span>
+<span class="fc bfc" id="L536" title="All 2 branches covered.">        if (restColorsAvailable[flag]) {</span>
+<span class="fc" id="L537">            storeByteColor(offset + DIFFUSE_COLOR_OFFSET, material.getDiffuseRedColor(),</span>
+<span class="fc" id="L538">                    material.getDiffuseGreenColor(), material.getDiffuseBlueColor());</span>
+        }
+
+<span class="fc" id="L541">        flag++;</span>
+<span class="fc" id="L542">        restColorsAvailable[flag] = material.isSpecularColorAvailable();</span>
+<span class="fc bfc" id="L543" title="All 2 branches covered.">        if (restColorsAvailable[flag]) {</span>
+<span class="fc" id="L544">            storeByteColor(offset + SPECULAR_COLOR_OFFSET, material.getSpecularRedColor(),</span>
+<span class="fc" id="L545">                    material.getSpecularGreenColor(), material.getSpecularBlueColor());</span>
+        }
+
+
+<span class="fc" id="L549">        restOpacitiesAvailable[index] = material.isTransparencyAvailable();</span>
+<span class="fc bfc" id="L550" title="All 2 branches covered.">        restOpacities[index] = restOpacitiesAvailable[index]</span>
+<span class="fc" id="L551">                ? 1.0 - material.getTransparency() / MAX_TRANSPARENCY : 1.0;</span>
+<span class="fc" id="L552">    }</span>
+
+    /**
+     * Stores a colour whose components go from 0 to 255 as values divided by 255.
+     *
+     * @param position position of {@link #restColors} where the red component is stored.
+     * @param red      red component.
+     * @param green    green component.
+     * @param blue     blue component.
+     */
+    private void storeByteColor(final int position, final short red, final short green, final short blue) {
+<span class="fc" id="L563">        restColors[position] = red / MAX_COLOR_COMPONENT;</span>
+<span class="fc" id="L564">        restColors[position + 1] = green / MAX_COLOR_COMPONENT;</span>
+<span class="fc" id="L565">        restColors[position + 2] = blue / MAX_COLOR_COMPONENT;</span>
+<span class="fc" id="L566">    }</span>
+
+    /**
+     * Builds a {@link Scene} by adding its nodes, each one after its parent, its cameras, its materials, its skins,
+     * each one after the nodes of its joints and of its skeleton root, and its animations, each one after the nodes,
+     * materials and cameras that it animates and after the morph weights of those nodes are set. Vertex animations
+     * can be added at any time.
+     * &lt;p&gt;
+     * A builder is not safe for several threads. It can still be used after {@link #build()}, which does not change
+     * the scenes already built.
+     * Those scenes share the vertex animations added before, so closing one of them closes the vertex animations of the
+     * others.
+     */
+<span class="fc" id="L579">    public static final class Builder {</span>
+
+        /**
+         * Data of the nodes added so far, sorted by index.
+         */
+<span class="fc" id="L584">        private final List&lt;NodeData&gt; data = new ArrayList&lt;&gt;();</span>
+
+        /**
+         * Animations added so far, in order of addition.
+         */
+<span class="fc" id="L589">        private final List&lt;Animation&gt; animations = new ArrayList&lt;&gt;();</span>
+
+        /**
+         * Cameras added so far, in order of addition.
+         */
+<span class="fc" id="L594">        private final List&lt;SceneCamera&gt; cameras = new ArrayList&lt;&gt;();</span>
+
+        /**
+         * Materials added so far, in order of addition.
+         */
+<span class="fc" id="L599">        private final List&lt;Material&gt; materials = new ArrayList&lt;&gt;();</span>
+
+        /**
+         * Index of each material added so far, compared by identity.
+         */
+<span class="fc" id="L604">        private final Map&lt;Material, Integer&gt; materialIndices = new IdentityHashMap&lt;&gt;();</span>
+
+        /**
+         * Skins added so far, in order of addition.
+         */
+<span class="fc" id="L609">        private final List&lt;SceneSkin&gt; skins = new ArrayList&lt;&gt;();</span>
+
+        /**
+         * Vertex animations added so far, in order of addition.
+         */
+<span class="fc" id="L614">        private final List&lt;VertexAnimation&gt; vertexAnimations = new ArrayList&lt;&gt;();</span>
+
+        /**
+         * Adds a node.
+         *
+         * @param name           name of the node, or null if it has none.
+         * @param parent         index of the parent, which must have been added already, or {@link Scene#NO_PARENT}
+         *                       for a root.
+         * @param localTransform local transform of the node, relative to its parent.
+         * @return index of the new node.
+         * @throws IllegalArgumentException if the parent has not been added or the local transform is null.
+         */
+        public int addNode(final String name, final int parent, final NodeTransform localTransform) {
+<span class="fc" id="L627">            final var index = data.size();</span>
+<span class="fc bfc" id="L628" title="All 6 branches covered.">            if (parent != NO_PARENT &amp;&amp; (parent &lt; 0 || parent &gt;= index)) {</span>
+<span class="fc" id="L629">                throw new IllegalArgumentException(&quot;parent &quot; + parent + NOT_ADDED);</span>
+            }
+<span class="fc bfc" id="L631" title="All 2 branches covered.">            if (localTransform == null) {</span>
+<span class="fc" id="L632">                throw new IllegalArgumentException(&quot;localTransform must not be null&quot;);</span>
+            }
+<span class="fc" id="L634">            data.add(new NodeData(name, parent, localTransform, NO_CAMERA, true, NO_MORPH_WEIGHTS));</span>
+<span class="fc" id="L635">            return index;</span>
+        }
+
+        /**
+         * Adds an animation.
+         *
+         * @param animation animation, whose channels must refer to nodes, materials and cameras that have been added
+         *                  already.
+         * @return index of the new animation.
+         * @throws IllegalArgumentException if the animation is null, one of its channels animates a node, material or
+         *                                  camera that has not been added, or a property of another type of camera,
+         *                                  or a number of morph weights other than the number of morph targets of its
+         *                                  node, or morph weights that are not in its node, or an operation or values of it that the local transform of its node
+         *                                  does not have.
+         */
+        public int addAnimation(final Animation animation) {
+<span class="fc bfc" id="L651" title="All 2 branches covered.">            if (animation == null) {</span>
+<span class="fc" id="L652">                throw new IllegalArgumentException(&quot;animation must not be null&quot;);</span>
+            }
+<span class="fc bfc" id="L654" title="All 2 branches covered.">            for (final var channel : animation.getChannels()) {</span>
+<span class="fc" id="L655">                checkTarget(channel, data.size(), materials.size(), cameras,</span>
+<span class="fc" id="L656">                        node -&gt; data.get(node).morphWeights().length, node -&gt; data.get(node).localTransform());</span>
+<span class="fc" id="L657">            }</span>
+<span class="fc" id="L658">            final var index = animations.size();</span>
+<span class="fc" id="L659">            animations.add(animation);</span>
+<span class="fc" id="L660">            return index;</span>
+        }
+
+        /**
+         * Adds a camera.
+         *
+         * @param camera the camera.
+         * @return index of the new camera.
+         * @throws IllegalArgumentException if the camera is null.
+         */
+        public int addCamera(final SceneCamera camera) {
+<span class="fc bfc" id="L671" title="All 2 branches covered.">            if (camera == null) {</span>
+<span class="fc" id="L672">                throw new IllegalArgumentException(&quot;camera must not be null&quot;);</span>
+            }
+<span class="fc" id="L674">            final var index = cameras.size();</span>
+<span class="fc" id="L675">            cameras.add(camera);</span>
+<span class="fc" id="L676">            return index;</span>
+        }
+
+        /**
+         * Adds a material. Its colours are read when the scene is built.
+         *
+         * @param material the material.
+         * @return index of the new material.
+         * @throws IllegalArgumentException if the material is null or this instance has been added already.
+         */
+        public int addMaterial(final Material material) {
+<span class="fc bfc" id="L687" title="All 2 branches covered.">            if (material == null) {</span>
+<span class="fc" id="L688">                throw new IllegalArgumentException(&quot;material must not be null&quot;);</span>
+            }
+<span class="fc" id="L690">            final var index = materials.size();</span>
+<span class="fc bfc" id="L691" title="All 2 branches covered.">            if (materialIndices.putIfAbsent(material, index) != null) {</span>
+<span class="fc" id="L692">                throw new IllegalArgumentException(&quot;the material has been added already&quot;);</span>
+            }
+<span class="fc" id="L694">            materials.add(material);</span>
+<span class="fc" id="L695">            return index;</span>
+        }
+
+        /**
+         * Adds a skin.
+         *
+         * @param skin skin, whose joints and skeleton root must be nodes that have been added already.
+         * @return index of the new skin.
+         * @throws IllegalArgumentException if the skin is null, or one of its joints or its skeleton root has not been
+         *                                  added.
+         */
+        public int addSkin(final SceneSkin skin) {
+<span class="fc bfc" id="L707" title="All 2 branches covered.">            if (skin == null) {</span>
+<span class="fc" id="L708">                throw new IllegalArgumentException(&quot;skin must not be null&quot;);</span>
+            }
+            // skins do not allow negative joints
+<span class="fc bfc" id="L711" title="All 2 branches covered.">            for (var i = 0; i &lt; skin.getJointCount(); i++) {</span>
+<span class="fc bfc" id="L712" title="All 2 branches covered.">                if (skin.getJoint(i) &gt;= data.size()) {</span>
+<span class="fc" id="L713">                    throw new IllegalArgumentException(&quot;joint node &quot; + skin.getJoint(i) + NOT_ADDED);</span>
+                }
+            }
+            // a skin without a skeleton root has a negative one
+<span class="fc bfc" id="L717" title="All 2 branches covered.">            if (skin.getSkeletonRoot() &gt;= data.size()) {</span>
+<span class="fc" id="L718">                throw new IllegalArgumentException(&quot;skeleton root &quot; + skin.getSkeletonRoot() + NOT_ADDED);</span>
+            }
+<span class="fc" id="L720">            final var index = skins.size();</span>
+<span class="fc" id="L721">            skins.add(skin);</span>
+<span class="fc" id="L722">            return index;</span>
+        }
+
+        /**
+         * Adds a vertex animation, which the scene closes when it is closed.
+         *
+         * @param vertexAnimation the vertex animation.
+         * @return index of the new vertex animation.
+         * @throws IllegalArgumentException if the vertex animation is null.
+         */
+        public int addVertexAnimation(final VertexAnimation vertexAnimation) {
+<span class="fc bfc" id="L733" title="All 2 branches covered.">            if (vertexAnimation == null) {</span>
+<span class="fc" id="L734">                throw new IllegalArgumentException(&quot;vertexAnimation must not be null&quot;);</span>
+            }
+<span class="fc" id="L736">            final var index = vertexAnimations.size();</span>
+<span class="fc" id="L737">            vertexAnimations.add(vertexAnimation);</span>
+<span class="fc" id="L738">            return index;</span>
+        }
+
+        /**
+         * Sets the camera of a node.
+         *
+         * @param node   index of the node.
+         * @param camera index of the camera, or {@link Scene#NO_CAMERA} to remove it.
+         * @throws IllegalArgumentException if the node or the camera has not been added.
+         */
+        public void setNodeCamera(final int node, final int camera) {
+<span class="fc" id="L749">            final var nodeData = getNodeData(node);</span>
+<span class="fc bfc" id="L750" title="All 6 branches covered.">            if (camera != NO_CAMERA &amp;&amp; (camera &lt; 0 || camera &gt;= cameras.size())) {</span>
+<span class="fc" id="L751">                throw new IllegalArgumentException(&quot;camera &quot; + camera + NOT_ADDED);</span>
+            }
+<span class="fc" id="L753">            data.set(node, new NodeData(nodeData.name(), nodeData.parent(), nodeData.localTransform(), camera,</span>
+<span class="fc" id="L754">                    nodeData.visible(), nodeData.morphWeights()));</span>
+<span class="fc" id="L755">        }</span>
+
+        /**
+         * Sets the visibility of a node in the rest pose.
+         *
+         * @param node    index of the node.
+         * @param visible false to hide the node and its descendants.
+         * @throws IllegalArgumentException if the node has not been added.
+         */
+        public void setNodeVisible(final int node, final boolean visible) {
+<span class="fc" id="L765">            final var nodeData = getNodeData(node);</span>
+<span class="fc" id="L766">            data.set(node, new NodeData(nodeData.name(), nodeData.parent(), nodeData.localTransform(),</span>
+<span class="fc" id="L767">                    nodeData.camera(), visible, nodeData.morphWeights()));</span>
+<span class="fc" id="L768">        }</span>
+
+        /**
+         * Sets the morph weights of a node in the rest pose, one per morph target of its mesh.
+         *
+         * @param node    index of the node.
+         * @param weights weights, or null or empty if the node has no morph targets. It is copied.
+         * @throws IllegalArgumentException if the node has not been added, a weight is not finite, or an animation
+         *                                  added already animates all the weights of the node and their number is
+         *                                  different, or some weights that would not be in the node.
+         */
+        public void setNodeMorphWeights(final int node, final double[] weights) {
+<span class="fc" id="L780">            final var nodeData = getNodeData(node);</span>
+<span class="fc bfc" id="L781" title="All 4 branches covered.">            final var copy = weights == null || weights.length == 0 ? NO_MORPH_WEIGHTS : weights.clone();</span>
+<span class="fc bfc" id="L782" title="All 2 branches covered.">            for (final var weight : copy) {</span>
+<span class="fc bfc" id="L783" title="All 2 branches covered.">                if (!Double.isFinite(weight)) {</span>
+<span class="fc" id="L784">                    throw new IllegalArgumentException(&quot;morph weights must be finite&quot;);</span>
+                }
+            }
+<span class="fc bfc" id="L787" title="All 2 branches covered.">            for (final var animation : animations) {</span>
+<span class="fc bfc" id="L788" title="All 2 branches covered.">                for (final var channel : animation.getChannels()) {</span>
+<span class="fc bfc" id="L789" title="All 2 branches covered.">                    if (channel.getProperty() == AnimationChannel.Property.MORPH_WEIGHTS</span>
+<span class="fc bfc" id="L790" title="All 2 branches covered.">                            &amp;&amp; channel.getTargetIndex() == node) {</span>
+<span class="fc" id="L791">                        checkMorphWeightCount(channel, copy.length);</span>
+                    }
+<span class="fc" id="L793">                }</span>
+<span class="fc" id="L794">            }</span>
+<span class="fc" id="L795">            data.set(node, new NodeData(nodeData.name(), nodeData.parent(), nodeData.localTransform(),</span>
+<span class="fc" id="L796">                    nodeData.camera(), nodeData.visible(), copy));</span>
+<span class="fc" id="L797">        }</span>
+
+        /**
+         * Builds a scene with the nodes, cameras, materials, skins, animations and vertex animations added so far.
+         *
+         * @return a new scene.
+         */
+        public Scene build() {
+<span class="fc" id="L805">            return new Scene(data, this);</span>
+        }
+
+        /**
+         * Gets the data of a node.
+         *
+         * @param node index of the node.
+         * @return data of the node.
+         * @throws IllegalArgumentException if the node has not been added.
+         */
+        private NodeData getNodeData(final int node) {
+<span class="fc bfc" id="L816" title="All 4 branches covered.">            if (node &lt; 0 || node &gt;= data.size()) {</span>
+<span class="fc" id="L817">                throw new IllegalArgumentException(&quot;node &quot; + node + NOT_ADDED);</span>
+            }
+<span class="fc" id="L819">            return data.get(node);</span>
+        }
+    }
+
+    /**
+     * Data of a node that has not been built yet.
+     *
+     * @param name           name of the node, or null.
+     * @param parent         index of the parent, or {@link Scene#NO_PARENT}.
+     * @param localTransform local transform of the node.
+     * @param camera         index of the camera of the node, or {@link Scene#NO_CAMERA}.
+     * @param visible        visibility of the node in the rest pose.
+     * @param morphWeights   morph weights of the node in the rest pose, empty if it has no morph targets. The array is
+     *                       never changed.
+     */
+<span class="fc" id="L834">    record NodeData(String name, int parent, NodeTransform localTransform, int camera, boolean visible,</span>
+                    double[] morphWeights) {
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

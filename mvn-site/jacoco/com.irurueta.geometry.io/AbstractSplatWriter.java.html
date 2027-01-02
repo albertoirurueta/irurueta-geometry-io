@@ -1,0 +1,469 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AbstractSplatWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">AbstractSplatWriter.java</span></div><h1>AbstractSplatWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2025 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.io.internal.splat.GaussianSplats;
+import java.io.File;
+import java.io.OutputStream;
+import java.util.Collections;
+import java.util.EnumSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.IntFunction;
+
+/**
+ * Base of the writers of Gaussian splats ({@link SPLATWriter} and {@link SPZWriter}), which are point cloud writers
+ * whose points are splats. The attributes of a splat follow the 3DGS PLY convention (see {@link GaussianSplats}):
+ * {@code f_dc_0..2}, {@code f_rest_*}, {@code opacity}, {@code scale_0..2} and {@code rot_0..3}, each one with 1
+ * component. A source that lacks some of them, such as a mesh or any other point cloud, is written as opaque round
+ * splats: each vertex has its color (white without colors, and its alpha as the opacity) and the size of
+ * {@link #getDefaultScale()}. Each set of attributes is used only when it is complete ({@code f_dc} with 3 values,
+ * {@code scale} with 3, {@code rot} with 4, {@code opacity} and a valid number of {@code f_rest}), otherwise the
+ * defaults are used for the whole set. Chunks of a source that mixes chunks with and without splat attributes get
+ * zeros in the missing ones, as in any {@link PointCloudWriter}.
+ * &lt;p&gt;
+ * Splat formats hold positions in single precision (or 24-bit fixed point), so this writer does not add the origin of
+ * a point cloud source: positions are written as the chunks have them. {@link #setOrigin(double, double, double)}
+ * does add an origin.
+ */
+abstract class AbstractSplatWriter extends PointCloudWriter {
+
+    /**
+     * Scale of the splats of a source that has none, by default.
+     */
+    public static final float DEFAULT_SCALE = 0.01f;
+
+    /**
+     * Features that splat formats hold.
+     */
+<span class="fc" id="L52">    private static final Set&lt;GeometryFeature&gt; HELD = Collections.unmodifiableSet(EnumSet.of(</span>
+            GeometryFeature.VERTEX_COLORS, GeometryFeature.COLOR_ALPHA, GeometryFeature.EXTRA_ATTRIBUTES));
+
+    /**
+     * Number of values of a position.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * Number of color components with alpha.
+     */
+    private static final int RGBA = 4;
+
+    /**
+     * Maximum value of an 8-bit color.
+     */
+    private static final int MAX_LEVEL = 255;
+
+    /**
+     * Scale of the splats of a source that has none.
+     */
+<span class="fc" id="L73">    private float defaultScale = DEFAULT_SCALE;</span>
+
+    /**
+     * Constructor to write into a file.
+     *
+     * @param reader reader to read a 3D file.
+     * @param file   file where the splats are written.
+     */
+    protected AbstractSplatWriter(final GeometryReader reader, final File file) {
+<span class="fc" id="L82">        super(reader, file);</span>
+<span class="fc" id="L83">    }</span>
+
+    /**
+     * Constructor to write into a file.
+     *
+     * @param reader   reader to read a 3D file.
+     * @param file     file where the splats are written.
+     * @param listener listener to be notified of progress changes or when writing starts or finishes.
+     */
+    protected AbstractSplatWriter(final GeometryReader reader, final File file,
+                                  final GeometryWriterListener listener) {
+<span class="fc" id="L94">        super(reader, file, listener);</span>
+<span class="fc" id="L95">    }</span>
+
+    /**
+     * Constructor to write into a stream, which is flushed but not closed.
+     *
+     * @param reader reader to read a 3D file.
+     * @param stream stream where the splats are written.
+     */
+    protected AbstractSplatWriter(final GeometryReader reader, final OutputStream stream) {
+<span class="fc" id="L104">        super(reader, stream);</span>
+<span class="fc" id="L105">    }</span>
+
+    /**
+     * Constructor to write into a stream, which is flushed but not closed.
+     *
+     * @param reader   reader to read a 3D file.
+     * @param stream   stream where the splats are written.
+     * @param listener listener to be notified of progress changes or when writing starts or finishes.
+     */
+    protected AbstractSplatWriter(final GeometryReader reader, final OutputStream stream,
+                                  final GeometryWriterListener listener) {
+<span class="fc" id="L116">        super(reader, stream, listener);</span>
+<span class="fc" id="L117">    }</span>
+
+    /**
+     * Gets the scale of the splats of a source that has none.
+     *
+     * @return linear scale (the radius of the splat), {@link #DEFAULT_SCALE} by default.
+     */
+    public float getDefaultScale() {
+<span class="fc" id="L125">        return defaultScale;</span>
+    }
+
+    /**
+     * Sets the scale of the splats of a source that has none.
+     *
+     * @param defaultScale linear scale, positive and finite.
+     * @throws LockedException          if this writer is locked because it is processing a file.
+     * @throws IllegalArgumentException if the scale is not positive and finite.
+     */
+    public void setDefaultScale(final float defaultScale) throws LockedException {
+<span class="fc bfc" id="L136" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L137">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L139" title="All 4 branches covered.">        if (!(defaultScale &gt; 0.0f) || !Float.isFinite(defaultScale)) {</span>
+<span class="fc" id="L140">            throw new IllegalArgumentException(&quot;default scale must be positive and finite&quot;);</span>
+        }
+<span class="fc" id="L142">        this.defaultScale = defaultScale;</span>
+<span class="fc" id="L143">    }</span>
+
+    /**
+     * Gets the origin that is added to positions: the one that has been set, or zeros. The origin of a point cloud
+     * source is not used.
+     *
+     * @return origin.
+     */
+    @Override
+    public double[] getOrigin() {
+<span class="fc bfc" id="L153" title="All 2 branches covered.">        return isOriginSet() ? super.getOrigin() : new double[XYZ];</span>
+    }
+
+    /**
+     * Gets the features that splat formats hold.
+     *
+     * @return colors, alpha and extra attributes.
+     */
+    @Override
+    protected Set&lt;GeometryFeature&gt; getHeldFeatures() {
+<span class="fc" id="L163">        return HELD;</span>
+    }
+
+    /**
+     * Indicates whether the format holds an attribute: those of splats, and the harmonics if
+     * {@link #holdsHarmonics()}.
+     *
+     * @param name name of the attribute.
+     * @return true if the attribute is written.
+     */
+    @Override
+    protected boolean holdsAttribute(final String name) {
+<span class="fc bfc" id="L175" title="All 4 branches covered.">        if (GaussianSplats.OPACITY.equals(name) || isNameOf(name, GaussianSplats::dcName, GaussianSplats.CHANNELS)</span>
+<span class="fc bfc" id="L176" title="All 2 branches covered.">                || isNameOf(name, GaussianSplats::scaleName, GaussianSplats.SCALE_COMPONENTS)</span>
+<span class="fc bfc" id="L177" title="All 2 branches covered.">                || isNameOf(name, GaussianSplats::rotName, GaussianSplats.QUATERNION_COMPONENTS)) {</span>
+<span class="fc" id="L178">            return true;</span>
+        }
+<span class="fc bfc" id="L180" title="All 4 branches covered.">        return holdsHarmonics() &amp;&amp; isNameOf(name, GaussianSplats::restName,</span>
+<span class="fc" id="L181">                GaussianSplats.harmonicsOf(GaussianSplats.MAX_DEGREE));</span>
+    }
+
+    /**
+     * Indicates whether the format holds the harmonics ({@code f_rest_*}).
+     *
+     * @return true if harmonics are written; true by default.
+     */
+    boolean holdsHarmonics() {
+<span class="fc" id="L190">        return true;</span>
+    }
+
+    /**
+     * Indicates whether a name is one of those that a function gives for the first indices.
+     *
+     * @param name  name to check.
+     * @param names function that gives the name of an index.
+     * @param count number of indices.
+     * @return true if one of the names is equal.
+     */
+    private static boolean isNameOf(final String name, final IntFunction&lt;String&gt; names,
+                                    final int count) {
+<span class="fc bfc" id="L203" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc bfc" id="L204" title="All 2 branches covered.">            if (names.apply(i).equals(name)) {</span>
+<span class="fc" id="L205">                return true;</span>
+            }
+        }
+<span class="fc" id="L208">        return false;</span>
+    }
+
+    /**
+     * View of the splats of a chunk, over the attributes of the 3DGS PLY convention, that gives the defaults of the
+     * sets of attributes that the source lacks. Bind it to each chunk that is written (the chunk of
+     * {@link PointCloudWriter#writePoints(OutputStream, Summary, DataChunk)} has every attribute of the summary).
+     */
+    static final class Splat {
+
+        /**
+         * Indicates whether the colors are in {@code f_dc}.
+         */
+        private final boolean dc;
+
+        /**
+         * Indicates whether there is an opacity.
+         */
+        private final boolean opacity;
+
+        /**
+         * Indicates whether there are scales.
+         */
+        private final boolean scale;
+
+        /**
+         * Indicates whether there are rotations.
+         */
+        private final boolean rotation;
+
+        /**
+         * Degree of the harmonics, 0 if there are none.
+         */
+        private final int degree;
+
+        /**
+         * Logarithm of the default scale.
+         */
+        private final float defaultLogScale;
+
+        /**
+         * Positions of the chunk.
+         */
+        private float[] positions;
+
+        /**
+         * Colors of the chunk, or null.
+         */
+        private short[] colors;
+
+        /**
+         * Number of components of the colors.
+         */
+        private int colorComponents;
+
+        /**
+         * Values of the {@code f_dc} attributes of the chunk, or null if the colors come from the vertices.
+         */
+        private float[][] dcValues;
+
+        /**
+         * Opacities of the chunk.
+         */
+        private float[] opacities;
+
+        /**
+         * Scales of the chunk, 3 attributes.
+         */
+        private float[][] scales;
+
+        /**
+         * Rotations of the chunk, 4 attributes.
+         */
+        private float[][] rotations;
+
+        /**
+         * Harmonics of the chunk.
+         */
+        private float[][] harmonics;
+
+        /**
+         * Constructor.
+         *
+         * @param summary      summary of the source, which says what attributes there are.
+         * @param defaultScale linear scale of the splats without scales.
+         */
+<span class="fc" id="L294">        Splat(final Summary summary, final float defaultScale) {</span>
+<span class="fc" id="L295">            final var attributes = summary.getAttributes();</span>
+<span class="fc" id="L296">            dc = hasAll(attributes, GaussianSplats::dcName, GaussianSplats.CHANNELS);</span>
+<span class="fc bfc" id="L297" title="All 2 branches covered.">            opacity = attributes.containsKey(GaussianSplats.OPACITY)</span>
+<span class="fc bfc" id="L298" title="All 2 branches covered.">                    &amp;&amp; attributes.get(GaussianSplats.OPACITY) == 1;</span>
+<span class="fc" id="L299">            scale = hasAll(attributes, GaussianSplats::scaleName, GaussianSplats.SCALE_COMPONENTS);</span>
+<span class="fc" id="L300">            rotation = hasAll(attributes, GaussianSplats::rotName, GaussianSplats.QUATERNION_COMPONENTS);</span>
+<span class="fc" id="L301">            var count = 0;</span>
+<span class="fc bfc" id="L302" title="All 2 branches covered.">            while (attributes.containsKey(GaussianSplats.restName(count))</span>
+<span class="pc bpc" id="L303" title="1 of 2 branches missed.">                    &amp;&amp; attributes.get(GaussianSplats.restName(count)) == 1) {</span>
+<span class="fc" id="L304">                count++;</span>
+            }
+<span class="fc" id="L306">            degree = Math.max(0, GaussianSplats.degreeOf(count));</span>
+<span class="fc" id="L307">            defaultLogScale = GaussianSplats.scaleToLog(defaultScale);</span>
+<span class="fc" id="L308">        }</span>
+
+        /**
+         * Gets the degree of the harmonics.
+         *
+         * @return degree, 0 to 4; 0 if there are none or their number is not valid.
+         */
+        int getDegree() {
+<span class="fc" id="L316">            return degree;</span>
+        }
+
+        /**
+         * Gets the number of harmonics of each splat.
+         *
+         * @return number of {@code f_rest} values.
+         */
+        int getHarmonicsCount() {
+<span class="fc" id="L325">            return GaussianSplats.harmonicsOf(degree);</span>
+        }
+
+        /**
+         * Binds this view to a chunk.
+         *
+         * @param chunk chunk with every attribute of the summary, as given to {@code writePoints}.
+         */
+        void bind(final DataChunk chunk) {
+<span class="fc" id="L334">            positions = chunk.getVerticesCoordinatesData();</span>
+<span class="fc bfc" id="L335" title="All 2 branches covered.">            colors = chunk.isColorDataAvailable() ? chunk.getColorData() : null;</span>
+<span class="fc" id="L336">            colorComponents = chunk.getColorComponents();</span>
+<span class="fc bfc" id="L337" title="All 2 branches covered.">            dcValues = dc ? valuesOf(chunk, GaussianSplats::dcName, GaussianSplats.CHANNELS) : null;</span>
+<span class="fc bfc" id="L338" title="All 2 branches covered.">            opacities = opacity ? chunk.getVertexAttribute(GaussianSplats.OPACITY).getValues() : null;</span>
+<span class="fc bfc" id="L339" title="All 2 branches covered.">            scales = scale ? valuesOf(chunk, GaussianSplats::scaleName, GaussianSplats.SCALE_COMPONENTS) : null;</span>
+<span class="fc bfc" id="L340" title="All 2 branches covered.">            rotations = rotation ? valuesOf(chunk, GaussianSplats::rotName, GaussianSplats.QUATERNION_COMPONENTS)</span>
+<span class="fc" id="L341">                    : null;</span>
+<span class="fc bfc" id="L342" title="All 2 branches covered.">            harmonics = degree &gt; 0 ? valuesOf(chunk, GaussianSplats::restName, getHarmonicsCount()) : null;</span>
+<span class="fc" id="L343">        }</span>
+
+        /**
+         * Gets the number of splats of the chunk.
+         *
+         * @return number of splats.
+         */
+        int getCount() {
+<span class="fc" id="L351">            return positions.length / XYZ;</span>
+        }
+
+        /**
+         * Gets a coordinate of the position of a splat.
+         *
+         * @param splat splat.
+         * @param axis  0 for x, 1 for y, 2 for z.
+         * @return coordinate.
+         */
+        float getPosition(final int splat, final int axis) {
+<span class="fc" id="L362">            return positions[splat * XYZ + axis];</span>
+        }
+
+        /**
+         * Gets the {@code f_dc} value of a channel of a splat: that of the attribute, or the one that gives the color
+         * of the vertex (white if it has none).
+         *
+         * @param splat   splat.
+         * @param channel 0 for red, 1 for green, 2 for blue.
+         * @return value.
+         */
+        float getDc(final int splat, final int channel) {
+<span class="fc bfc" id="L374" title="All 2 branches covered.">            if (dcValues != null) {</span>
+<span class="fc" id="L375">                return dcValues[channel][splat];</span>
+            }
+<span class="fc bfc" id="L377" title="All 2 branches covered.">            return GaussianSplats.splatColorToDc(colors != null ? colors[splat * colorComponents + channel]</span>
+<span class="fc" id="L378">                    : MAX_LEVEL);</span>
+        }
+
+        /**
+         * Gets the opacity (logit): that of the attribute, or the alpha of the color of the vertex (opaque if it has
+         * none).
+         *
+         * @param splat splat.
+         * @return logit of the opacity.
+         */
+        float getOpacity(final int splat) {
+<span class="fc bfc" id="L389" title="All 2 branches covered.">            if (opacities != null) {</span>
+<span class="fc" id="L390">                return opacities[splat];</span>
+            }
+<span class="fc bfc" id="L392" title="All 4 branches covered.">            return GaussianSplats.alphaToLogit(colors != null &amp;&amp; colorComponents == RGBA</span>
+<span class="fc" id="L393">                    ? colors[splat * RGBA + RGBA - 1] : MAX_LEVEL);</span>
+        }
+
+        /**
+         * Gets a scale (natural logarithm): that of the attribute, or the one of the default scale.
+         *
+         * @param splat splat.
+         * @param axis  0 to 2.
+         * @return logarithm of the scale.
+         */
+        float getScale(final int splat, final int axis) {
+<span class="fc bfc" id="L404" title="All 2 branches covered.">            return scales != null ? scales[axis][splat] : defaultLogScale;</span>
+        }
+
+        /**
+         * Gets a component of the rotation: those of the attribute, or the identity.
+         *
+         * @param splat     splat.
+         * @param component 0 for w, 1 for x, 2 for y, 3 for z.
+         * @return component, not normalized.
+         */
+        float getRotation(final int splat, final int component) {
+<span class="fc bfc" id="L415" title="All 2 branches covered.">            if (rotations != null) {</span>
+<span class="fc" id="L416">                return rotations[component][splat];</span>
+            }
+<span class="fc bfc" id="L418" title="All 2 branches covered.">            return component == 0 ? 1.0f : 0.0f;</span>
+        }
+
+        /**
+         * Gets a harmonic.
+         *
+         * @param splat splat.
+         * @param index index of the {@code f_rest} attribute.
+         * @return value.
+         */
+        float getHarmonic(final int splat, final int index) {
+<span class="fc" id="L429">            return harmonics[index][splat];</span>
+        }
+
+        /**
+         * Indicates whether a set of attributes is in the summary, each one with 1 component.
+         *
+         * @param attributes components of the attributes by name.
+         * @param names      function that gives the name of each one.
+         * @param count      number of attributes of the set.
+         * @return true if all are present.
+         */
+        private static boolean hasAll(final Map&lt;String, Integer&gt; attributes,
+                                      final IntFunction&lt;String&gt; names, final int count) {
+<span class="fc bfc" id="L442" title="All 2 branches covered.">            for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L443">                final var components = attributes.get(names.apply(i));</span>
+<span class="fc bfc" id="L444" title="All 4 branches covered.">                if (components == null || components != 1) {</span>
+<span class="fc" id="L445">                    return false;</span>
+                }
+            }
+<span class="fc" id="L448">            return true;</span>
+        }
+
+        /**
+         * Gets the values of a set of attributes of a chunk.
+         *
+         * @param chunk chunk.
+         * @param names function that gives the name of each one.
+         * @param count number of attributes of the set.
+         * @return values of each attribute.
+         */
+        private static float[][] valuesOf(final DataChunk chunk, final IntFunction&lt;String&gt; names,
+                                          final int count) {
+<span class="fc" id="L461">            final var result = new float[count][];</span>
+<span class="fc bfc" id="L462" title="All 2 branches covered.">            for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L463">                result[i] = chunk.getVertexAttribute(names.apply(i)).getValues();</span>
+            }
+<span class="fc" id="L465">            return result;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

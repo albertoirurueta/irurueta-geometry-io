@@ -1,0 +1,284 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ChunkSkinner.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">ChunkSkinner.java</span></div><h1>ChunkSkinner.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.Transform4x4;
+
+/**
+ * Deforms on the CPU the vertices of a skinned {@link DataChunk} as they are in a {@link ScenePose}, using linear
+ * blend skinning, which is what a vertex shader does with the joint indices, the joint weights and the joint matrices.
+ * &lt;p&gt;
+ * The matrix of a vertex is the sum of the joint matrices
+ * ({@link ScenePose#getChunkJointMatrices(DataChunk, float[], int)}) of its joints multiplied by their weights. The
+ * joint indices of a chunk with a joint palette ({@link DataChunk#getJointPalette()}) are positions in the palette,
+ * and those of a chunk without one are positions in the joints of its skin. Weights are used as they are, they are not
+ * normalised. A position is transformed by that matrix, and a normal by its inverse transpose
+ * ({@code Transform4x4.normalMatrix}), after which it is normalised. The results are in the space of the scene: the
+ * matrix of the node of the chunk must not be applied to them.
+ * &lt;p&gt;
+ * A chunk with morph targets ({@link DataChunk#getMorphTargets()}) is first morphed with the weights that its node has
+ * in the pose, as {@link ChunkMorpher} does, and then skinned. A chunk without targets does not need a node.
+ * &lt;p&gt;
+ * The weighted sum of matrices is computed here because {@code com.irurueta.geometry.Transform4x4} of
+ * irurueta-geometry has no weighted sum of matrices and no operation that uses a different matrix for each point.
+ * &lt;p&gt;
+ * The only memory that {@link #skin} allocates, except to report an error, is kept by the instance in arrays that only
+ * grow: that of the joint matrices, when a chunk has more joints ({@link DataChunk#getJointCount()}) than any chunk
+ * before, and those of the weights of morph targets, when a chunk has more targets than any chunk before.
+ * &lt;p&gt;
+ * Instances are not safe for several threads: use one instance, and one pose, for each thread. The chunk and the scene
+ * can be shared by all of them.
+ */
+public final class ChunkSkinner {
+
+    /**
+     * Number of values of a position or a normal.
+     */
+    private static final int VECTOR_LENGTH = Transform4x4.VECTOR_LENGTH;
+
+    /**
+     * Number of values of a column of a 4 x 4 matrix.
+     */
+    private static final int COLUMN_LENGTH = 4;
+
+    /**
+     * Morphs each vertex before it is skinned.
+     */
+<span class="fc" id="L60">    private final ChunkMorpher morpher = new ChunkMorpher();</span>
+
+    /**
+     * Scratch array with the morphed position or normal of a vertex, in the space of the mesh.
+     */
+<span class="fc" id="L65">    private final double[] vector = new double[VECTOR_LENGTH];</span>
+
+    /**
+     * Scratch array with the weighted sum of the joint matrices of a vertex, in column-major order. It goes from the
+     * space of the mesh to the space of the scene.
+     */
+<span class="fc" id="L71">    private final double[] blendedMatrix = new double[Transform4x4.MATRIX_LENGTH];</span>
+
+    /**
+     * Scratch array with the normal matrix of a vertex, in column-major order. It takes a normal from the space of the
+     * mesh to the space of the scene.
+     */
+<span class="fc" id="L77">    private final double[] normalMatrix = new double[Transform4x4.NORMAL_MATRIX_LENGTH];</span>
+
+    /**
+     * Joint matrices of the last chunk, in the order of its joint palette if it has one, 16 values per joint in
+     * column-major order, going from the space of the mesh to the space of the scene. It can be longer than needed.
+     */
+<span class="fc" id="L83">    private float[] jointMatrices = new float[0];</span>
+
+    /**
+     * Creates a skinner.
+     */
+<span class="fc" id="L88">    public ChunkSkinner() {</span>
+<span class="fc" id="L89">    }</span>
+
+    /**
+     * Computes the positions, and optionally the normals, that the vertices of a skinned chunk have in a pose. Results
+     * are in the space of the scene, while the positions and normals of the chunk are those of the bind shape, in the
+     * space of the mesh.
+     * &lt;p&gt;
+     * A chunk with morph targets is morphed with the weights of its node before being skinned.
+     * &lt;p&gt;
+     * A vertex whose weighted matrix has no inverse transpose (for example, because a scale is 0) keeps the normal of
+     * the chunk, morphed if it has targets, which is copied as it is. A normal of length 0 is not normalised. A joint
+     * with a weight of 0 is ignored.
+     * &lt;p&gt;
+     * The chunk is not changed, unless its own arrays are given as destination, which is only advisable if the caller
+     * accepts losing the bind shape: the chunk cannot be skinned again afterwards. In that case the offset must be 0.
+     * Otherwise destinations must not overlap the arrays of the chunk, nor each other.
+     *
+     * @param chunk           chunk with positions, joint indices, joint weights and a skin of the scene of the pose, and
+     *                        a node of that scene if it has morph targets.
+     * @param pose            pose that deforms the chunk.
+     * @param positions       array where the (x, y, z) positions of all the vertices are stored consecutively.
+     * @param positionsOffset position of the first value in the array of positions.
+     * @param normals         array where the (x, y, z) normals of all the vertices are stored consecutively, or null to
+     *                        not compute them.
+     * @param normalsOffset   position of the first value in the array of normals. Ignored if normals is null.
+     * @throws IllegalArgumentException if the chunk or the pose is null; the chunk has no positions, joint indices,
+     *                                  joint weights or skin; normals are requested and the chunk has none; an array of
+     *                                  the chunk is too short for its vertices; the skin is not one of the scene of the
+     *                                  pose; a joint index with a weight other than 0 is not a joint of the chunk, that
+     *                                  is, it is not lower than {@link DataChunk#getJointCount()}; a value of the joint
+     *                                  palette is not a joint of the skin; the chunk has morph targets and its node is
+     *                                  null, is not one of the scene of the pose or does not have as many weights as
+     *                                  the chunk has targets; an array of deltas of a target is too short; or a
+     *                                  destination array is null (positions) or too short. Nothing is written in that
+     *                                  case.
+     */
+    public void skin(final DataChunk chunk, final ScenePose pose, final float[] positions, final int positionsOffset,
+                     final float[] normals, final int normalsOffset) {
+<span class="fc bfc" id="L127" title="All 4 branches covered.">        if (chunk == null || pose == null) {</span>
+<span class="fc" id="L128">            throw new IllegalArgumentException(&quot;chunk and pose must not be null&quot;);</span>
+        }
+<span class="fc bfc" id="L130" title="All 2 branches covered.">        checkChunk(chunk, normals != null);</span>
+
+<span class="fc" id="L132">        final var coords = chunk.getVerticesCoordinatesData();</span>
+<span class="fc" id="L133">        final var vertices = coords.length / VECTOR_LENGTH;</span>
+<span class="fc" id="L134">        final var length = vertices * VECTOR_LENGTH;</span>
+<span class="fc" id="L135">        ScenePose.checkResult(positions, positionsOffset, length);</span>
+<span class="fc bfc" id="L136" title="All 2 branches covered.">        if (normals != null) {</span>
+<span class="fc" id="L137">            ScenePose.checkResult(normals, normalsOffset, length);</span>
+        }
+<span class="fc bfc" id="L139" title="All 2 branches covered.">        morpher.load(chunk, pose, normals != null);</span>
+<span class="fc" id="L140">        loadJointMatrices(chunk, pose);</span>
+
+<span class="fc bfc" id="L142" title="All 2 branches covered.">        for (var vertex = 0; vertex &lt; vertices; vertex++) {</span>
+<span class="fc" id="L143">            blend(chunk, vertex);</span>
+<span class="fc" id="L144">            final var position = vertex * VECTOR_LENGTH;</span>
+<span class="fc" id="L145">            morpher.readPosition(chunk, position, vector);</span>
+<span class="fc" id="L146">            transformPosition(positions, positionsOffset + position);</span>
+<span class="fc bfc" id="L147" title="All 2 branches covered.">            if (normals != null) {</span>
+<span class="fc" id="L148">                morpher.readNormal(chunk, position, vector);</span>
+<span class="fc" id="L149">                transformNormal(normals, normalsOffset + position);</span>
+            }
+        }
+<span class="fc" id="L152">    }</span>
+
+    /**
+     * Fills {@link #jointMatrices} with those of a chunk, after checking that the chunk only uses its joints: those of
+     * its joint palette, or those of its skin if it has none. The array grows if it is too short.
+     *
+     * @param chunk chunk which has passed {@link #checkChunk(DataChunk, boolean)}.
+     * @param pose  pose of the joints.
+     * @throws IllegalArgumentException if a joint index with a weight other than 0 is not a joint of the chunk, the
+     *                                  skin is not one of the scene of the pose, or a value of the joint palette is not
+     *                                  a joint of the skin.
+     */
+    private void loadJointMatrices(final DataChunk chunk, final ScenePose pose) {
+<span class="fc" id="L165">        final var jointCount = chunk.getJointCount();</span>
+<span class="fc" id="L166">        final var joints = chunk.getJointIndicesData();</span>
+<span class="fc" id="L167">        final var weights = chunk.getJointWeightsData();</span>
+<span class="fc" id="L168">        final var count = chunk.getVerticesCoordinatesData().length / VECTOR_LENGTH * chunk.getInfluencesPerVertex();</span>
+<span class="fc bfc" id="L169" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc bfc" id="L170" title="All 4 branches covered.">            if (weights[i] != 0.0f &amp;&amp; Short.toUnsignedInt(joints[i]) &gt;= jointCount) {</span>
+<span class="fc" id="L171">                throw new IllegalArgumentException(&quot;joint index &quot; + Short.toUnsignedInt(joints[i])</span>
+                        + &quot; is not a joint of the chunk, which has &quot; + jointCount);
+            }
+        }
+<span class="fc" id="L175">        final var length = jointCount * Transform4x4.MATRIX_LENGTH;</span>
+<span class="fc bfc" id="L176" title="All 2 branches covered.">        if (jointMatrices.length &lt; length) {</span>
+<span class="fc" id="L177">            jointMatrices = new float[length];</span>
+        }
+<span class="fc" id="L179">        pose.getChunkJointMatrices(chunk, jointMatrices, 0);</span>
+<span class="fc" id="L180">    }</span>
+
+    /**
+     * Computes into {@link #blendedMatrix} the weighted sum of the joint matrices of a vertex.
+     *
+     * @param chunk  chunk of the vertex.
+     * @param vertex index of the vertex.
+     */
+    private void blend(final DataChunk chunk, final int vertex) {
+<span class="fc" id="L189">        final var joints = chunk.getJointIndicesData();</span>
+<span class="fc" id="L190">        final var weights = chunk.getJointWeightsData();</span>
+<span class="fc" id="L191">        final var influences = chunk.getInfluencesPerVertex();</span>
+<span class="fc" id="L192">        final var first = vertex * influences;</span>
+<span class="fc bfc" id="L193" title="All 2 branches covered.">        for (var i = 0; i &lt; Transform4x4.MATRIX_LENGTH; i++) {</span>
+<span class="fc" id="L194">            blendedMatrix[i] = 0.0;</span>
+        }
+<span class="fc bfc" id="L196" title="All 2 branches covered.">        for (var influence = first; influence &lt; first + influences; influence++) {</span>
+<span class="fc" id="L197">            final double weight = weights[influence];</span>
+<span class="fc bfc" id="L198" title="All 2 branches covered.">            if (weight != 0.0) {</span>
+<span class="fc" id="L199">                final var matrix = Short.toUnsignedInt(joints[influence]) * Transform4x4.MATRIX_LENGTH;</span>
+<span class="fc bfc" id="L200" title="All 2 branches covered.">                for (var i = 0; i &lt; Transform4x4.MATRIX_LENGTH; i++) {</span>
+<span class="fc" id="L201">                    blendedMatrix[i] += weight * jointMatrices[matrix + i];</span>
+                }
+            }
+        }
+<span class="fc" id="L205">    }</span>
+
+    /**
+     * Applies {@link #blendedMatrix} to the position in {@link #vector}, taking it from the space of the mesh to the
+     * space of the scene.
+     *
+     * @param result       array where the position is stored.
+     * @param resultOffset position of the first value to write.
+     */
+    private void transformPosition(final float[] result, final int resultOffset) {
+<span class="fc" id="L215">        final var x = vector[0];</span>
+<span class="fc" id="L216">        final var y = vector[1];</span>
+<span class="fc" id="L217">        final var z = vector[2];</span>
+<span class="fc bfc" id="L218" title="All 2 branches covered.">        for (var row = 0; row &lt; VECTOR_LENGTH; row++) {</span>
+<span class="fc" id="L219">            result[resultOffset + row] = (float) (blendedMatrix[row] * x</span>
+                    + blendedMatrix[COLUMN_LENGTH + row] * y
+                    + blendedMatrix[2 * COLUMN_LENGTH + row] * z
+                    + blendedMatrix[VECTOR_LENGTH * COLUMN_LENGTH + row]);
+        }
+<span class="fc" id="L224">    }</span>
+
+    /**
+     * Applies the inverse transpose of {@link #blendedMatrix} to the normal in {@link #vector} and normalises it,
+     * taking it from the space of the mesh to the space of the scene. The normal is copied if that matrix does not
+     * exist.
+     *
+     * @param result       array where the normal is stored.
+     * @param resultOffset position of the first value to write.
+     */
+    private void transformNormal(final float[] result, final int resultOffset) {
+<span class="fc bfc" id="L235" title="All 2 branches covered.">        if (!Transform4x4.normalMatrix(blendedMatrix, 0, normalMatrix, 0)) {</span>
+<span class="fc bfc" id="L236" title="All 2 branches covered.">            for (var i = 0; i &lt; VECTOR_LENGTH; i++) {</span>
+<span class="fc" id="L237">                result[resultOffset + i] = (float) vector[i];</span>
+            }
+<span class="fc" id="L239">            return;</span>
+        }
+<span class="fc" id="L241">        final var x = vector[0];</span>
+<span class="fc" id="L242">        final var y = vector[1];</span>
+<span class="fc" id="L243">        final var z = vector[2];</span>
+<span class="fc" id="L244">        final var resultX = normalMatrix[0] * x + normalMatrix[VECTOR_LENGTH] * y</span>
+                + normalMatrix[2 * VECTOR_LENGTH] * z;
+<span class="fc" id="L246">        final var resultY = normalMatrix[1] * x + normalMatrix[VECTOR_LENGTH + 1] * y</span>
+                + normalMatrix[2 * VECTOR_LENGTH + 1] * z;
+<span class="fc" id="L248">        final var resultZ = normalMatrix[2] * x + normalMatrix[VECTOR_LENGTH + 2] * y</span>
+                + normalMatrix[2 * VECTOR_LENGTH + 2] * z;
+<span class="fc" id="L250">        final var norm = Math.sqrt(resultX * resultX + resultY * resultY + resultZ * resultZ);</span>
+<span class="fc bfc" id="L251" title="All 2 branches covered.">        final var scale = norm &gt; 0.0 ? 1.0 / norm : 1.0;</span>
+<span class="fc" id="L252">        result[resultOffset] = (float) (resultX * scale);</span>
+<span class="fc" id="L253">        result[resultOffset + 1] = (float) (resultY * scale);</span>
+<span class="fc" id="L254">        result[resultOffset + 2] = (float) (resultZ * scale);</span>
+<span class="fc" id="L255">    }</span>
+
+    /**
+     * Checks that a chunk has everything needed to skin it.
+     *
+     * @param chunk   chunk to check.
+     * @param normals true if normals are needed.
+     * @throws IllegalArgumentException if the chunk has no positions, joint indices, joint weights, skin or needed
+     *                                  normals, or an array is too short for its vertices.
+     */
+    private static void checkChunk(final DataChunk chunk, final boolean normals) {
+<span class="fc" id="L266">        final var coords = chunk.getVerticesCoordinatesData();</span>
+<span class="fc" id="L267">        final var joints = chunk.getJointIndicesData();</span>
+<span class="fc" id="L268">        final var weights = chunk.getJointWeightsData();</span>
+<span class="fc bfc" id="L269" title="All 8 branches covered.">        if (coords == null || joints == null || weights == null || chunk.getSkin() == null) {</span>
+<span class="fc" id="L270">            throw new IllegalArgumentException(&quot;chunk must have positions, joint indices, joint weights and a skin&quot;);</span>
+        }
+<span class="fc" id="L272">        final var count = (long) (coords.length / VECTOR_LENGTH) * chunk.getInfluencesPerVertex();</span>
+<span class="fc bfc" id="L273" title="All 4 branches covered.">        if (joints.length &lt; count || weights.length &lt; count) {</span>
+<span class="fc" id="L274">            throw new IllegalArgumentException(&quot;joint indices and weights must have &quot; + count + &quot; values&quot;);</span>
+        }
+<span class="fc bfc" id="L276" title="All 2 branches covered.">        if (normals) {</span>
+<span class="fc" id="L277">            final var chunkNormals = chunk.getNormalsData();</span>
+<span class="fc bfc" id="L278" title="All 4 branches covered.">            if (chunkNormals == null || chunkNormals.length &lt; coords.length / VECTOR_LENGTH * VECTOR_LENGTH) {</span>
+<span class="fc" id="L279">                throw new IllegalArgumentException(&quot;chunk must have a normal for each vertex&quot;);</span>
+            }
+        }
+<span class="fc" id="L282">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,928 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GLTFSceneNodes.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.gltf</a> &gt; <span class="el_source">GLTFSceneNodes.java</span></div><h1>GLTFSceneNodes.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.gltf;
+
+import com.irurueta.geometry.io.AnimationChannel;
+import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.GeometryFeature;
+import com.irurueta.geometry.io.MorphTarget;
+import com.irurueta.geometry.io.Scene;
+import com.irurueta.geometry.io.SceneNode;
+import com.irurueta.geometry.io.SceneSkin;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+
+/**
+ * Builds the JSON of the nodes, meshes, skins and cameras of a glTF document that stores a {@link Scene}.
+ * &lt;p&gt;
+ * Node {@code i} of the scene is node {@code i} of the file, and camera and skin {@code i} of the scene are those of the
+ * file. The chunks of a node that have the same skin and the same morph targets (number and names) are the primitives
+ * of one mesh. The mesh of the first of these groups is placed in the node itself, and each other one in an extra child
+ * node with the identity transform. A chunk without node is placed in an extra root node. Extra nodes come after those
+ * of the scene.
+ * &lt;p&gt;
+ * The names of the morph targets of a mesh are written in its {@code extras.targetNames}, and their rest weights in the
+ * {@code weights} of the node that places it: those of the node of the scene or, when it has none, the default weights
+ * of the targets of the first chunk of the mesh.
+ * &lt;p&gt;
+ * glTF requires that the joints of a skin have a common root: when they do not, their roots become children of an extra
+ * node with the identity transform. It also forbids repeated joints in a skin: each repetition of a node is replaced by
+ * an extra child of it with the identity transform, which keeps its pose and its own inverse bind matrix.
+ * &lt;p&gt;
+ * Chunks are added as their primitives are written; only their JSON is kept. The JSON that is returned does not change
+ * between calls, as long as nothing else is added.
+ */
+public final class GLTFSceneNodes {
+
+    /**
+     * Skin or node index of a chunk that does not have one.
+     */
+    public static final int NONE = -1;
+
+    /**
+     * Number of influences of each pair of {@code JOINTS_n} and {@code WEIGHTS_n} attributes.
+     */
+    public static final int INFLUENCES_PER_SET = 4;
+
+    /**
+     * Largest difference with 1 of the sum of the weights of a vertex, for each weight that is not 0, that does not
+     * require them to be normalised. It is the tolerance of the Khronos validator, which adds them in single precision.
+     */
+    private static final double WEIGHT_TOLERANCE = 2e-7;
+
+    /**
+     * Largest difference with 1 of the sum of the weights of a vertex that is due to their precision, so normalising
+     * them does not lose anything.
+     */
+    private static final double WEIGHT_LOSS_TOLERANCE = 1e-5;
+
+    /**
+     * Largest difference of the last row of an inverse bind matrix with that of an affine transform that is due to
+     * precision.
+     */
+    private static final double AFFINE_TOLERANCE = 1e-6;
+
+    /**
+     * Number of values of a matrix.
+     */
+    private static final int MATRIX_LENGTH = 16;
+
+    /**
+     * Rows of a matrix.
+     */
+    private static final int ROWS = 4;
+
+    /**
+     * Separator of the items of a JSON array or object.
+     */
+    private static final String COMMA = &quot;,&quot;;
+
+    /**
+     * Rotation that does not rotate (a, b, c, d), which is not written.
+     */
+<span class="fc" id="L105">    private static final double[] IDENTITY_ROTATION = {1.0, 0.0, 0.0, 0.0};</span>
+
+    /**
+     * Start of a JSON object.
+     */
+    private static final String OPEN_BRACE = &quot;{&quot;;
+
+    /**
+     * End of a JSON object.
+     */
+    private static final String CLOSE_BRACE = &quot;}&quot;;
+
+    /**
+     * Start of a JSON array.
+     */
+    private static final String OPEN_BRACKET = &quot;[&quot;;
+
+    /**
+     * End of a JSON array.
+     */
+    private static final String CLOSE_BRACKET = &quot;]&quot;;
+
+    /**
+     * Start of the children of a node.
+     */
+    private static final String CHILDREN = &quot;\&quot;children\&quot;:&quot;;
+
+    /**
+     * Start of the names of the morph targets of a mesh.
+     */
+    private static final String TARGET_NAMES = &quot;,\&quot;extras\&quot;:{\&quot;targetNames\&quot;:&quot;;
+
+    /**
+     * Start of the name of a JSON object.
+     */
+    private static final String NAME = &quot;\&quot;name\&quot;:&quot;;
+
+    /**
+     * The scene that is written.
+     */
+    private final Scene scene;
+
+    /**
+     * Rest transform of each node of the scene.
+     */
+<span class="fc" id="L150">    private final List&lt;GLTFTransforms&gt; transforms = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * JSON of the cameras.
+     */
+<span class="fc" id="L155">    private final List&lt;String&gt; cameras = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Meshes, in the order of the file.
+     */
+<span class="fc" id="L160">    private final List&lt;Mesh&gt; meshes = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Groups of primitives placed by each node of the scene. The first one is in the node itself.
+     */
+<span class="fc" id="L165">    private final List&lt;List&lt;Group&gt;&gt; groups = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Nodes after those of the scene, except the common roots of joints.
+     */
+<span class="fc" id="L170">    private final List&lt;ExtraNode&gt; extraNodes = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * JSON of the skins.
+     */
+<span class="fc" id="L175">    private final List&lt;String&gt; skins = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Sets of roots of the scene that must have a common parent because of a skin.
+     */
+    private final List&lt;List&lt;Integer&gt;&gt; commonRoots;
+
+    /**
+     * Nodes whose visibility is animated.
+     */
+    private final Set&lt;Integer&gt; animatedVisibility;
+
+    /**
+     * Constructor.
+     *
+     * @param scene scene to be written.
+     * @param lost  receives {@link GeometryFeature#SCENE_HIERARCHY} for the transforms that are changed and
+     *              {@link GeometryFeature#SCENE_CAMERAS} for the cameras that are changed.
+     * @throws IllegalArgumentException if an argument is null.
+     */
+<span class="fc" id="L195">    public GLTFSceneNodes(final Scene scene, final Set&lt;GeometryFeature&gt; lost) {</span>
+<span class="fc bfc" id="L196" title="All 4 branches covered.">        if (scene == null || lost == null) {</span>
+<span class="fc" id="L197">            throw new IllegalArgumentException(&quot;scene and lost must not be null&quot;);</span>
+        }
+<span class="fc" id="L199">        this.scene = scene;</span>
+<span class="fc bfc" id="L200" title="All 2 branches covered.">        for (final var node : scene.getNodes()) {</span>
+<span class="fc" id="L201">            final var transform = GLTFTransforms.rest(node.getLocalTransform(), lost);</span>
+<span class="fc bfc" id="L202" title="All 4 branches covered.">            if (!isFinite(transform.getTranslation()) || !isFinite(transform.getScale())) {</span>
+<span class="fc" id="L203">                lost.add(GeometryFeature.SCENE_HIERARCHY);</span>
+            }
+<span class="fc" id="L205">            transforms.add(transform);</span>
+<span class="fc" id="L206">            groups.add(new ArrayList&lt;&gt;());</span>
+<span class="fc" id="L207">        }</span>
+<span class="fc bfc" id="L208" title="All 2 branches covered.">        for (final var camera : scene.getCameras()) {</span>
+<span class="fc" id="L209">            cameras.add(GLTFCameraWriter.toJson(camera, lost));</span>
+<span class="fc" id="L210">        }</span>
+<span class="fc" id="L211">        commonRoots = commonRoots(scene);</span>
+<span class="fc" id="L212">        animatedVisibility = scene.getAnimations().stream()</span>
+<span class="fc" id="L213">                .flatMap(animation -&gt; animation.getChannels().stream())</span>
+<span class="fc bfc" id="L214" title="All 2 branches covered.">                .filter(channel -&gt; channel.getProperty() == AnimationChannel.Property.VISIBILITY)</span>
+<span class="fc" id="L215">                .map(AnimationChannel::getTargetIndex)</span>
+<span class="fc" id="L216">                .collect(Collectors.toSet());</span>
+<span class="fc" id="L217">    }</span>
+
+    /**
+     * Gets the names and the rest weights of the morph targets of a chunk. The weights are those of its node or, when
+     * the chunk has no node or its node has no weights, the default weights of the targets.
+     *
+     * @param node    index of the node of the chunk, or {@link #NONE}.
+     * @param targets morph targets of the chunk.
+     * @return names and weights.
+     * @throws GeometryDataException if the node has weights and they are not as many as the targets.
+     */
+    public Morphing morphingOf(final int node, final List&lt;MorphTarget&gt; targets) throws GeometryDataException {
+<span class="fc" id="L229">        final var names = targets.stream().map(MorphTarget::getName).toList();</span>
+<span class="fc bfc" id="L230" title="All 2 branches covered.">        final var nodeWeights = node == NONE ? null : scene.getNode(node).getMorphWeights();</span>
+<span class="fc bfc" id="L231" title="All 4 branches covered.">        if (nodeWeights == null || nodeWeights.length == 0) {</span>
+<span class="fc" id="L232">            return new Morphing(names, targets.stream().mapToDouble(MorphTarget::getDefaultWeight).toArray());</span>
+        }
+<span class="fc bfc" id="L234" title="All 2 branches covered.">        if (nodeWeights.length != targets.size()) {</span>
+<span class="fc" id="L235">            throw new GeometryDataException(&quot;The node &quot; + node + &quot; has &quot; + nodeWeights.length</span>
+<span class="fc" id="L236">                    + &quot; morph weights, but a chunk placed by it has &quot; + targets.size() + &quot; morph targets&quot;);</span>
+        }
+<span class="fc" id="L238">        return new Morphing(names, nodeWeights);</span>
+    }
+
+    /**
+     * Adds the primitive of a chunk placed by a node of the scene.
+     *
+     * @param node      index of the node.
+     * @param skin      index of the skin of the primitive, or {@link #NONE} if it has no joints.
+     * @param morphing  names and weights of the morph targets of the primitive.
+     * @param name      name of the chunk, or null.
+     * @param primitive JSON of the primitive.
+     * @param lost      receives {@link GeometryFeature#NAMES} if a reader will not give the chunk or its morph targets
+     *                  their names, and {@link GeometryFeature#MORPH_TARGETS} if the weights of the chunk are not those
+     *                  of its mesh.
+     */
+    public void addPrimitive(final int node, final int skin, final Morphing morphing, final String name,
+                             final String primitive, final Set&lt;GeometryFeature&gt; lost) {
+<span class="fc" id="L255">        final var nodeGroups = groups.get(node);</span>
+<span class="fc" id="L256">        var group = nodeGroups.stream()</span>
+<span class="fc bfc" id="L257" title="All 4 branches covered.">                .filter(g -&gt; g.skin() == skin &amp;&amp; g.mesh().morphing.names().equals(morphing.names()))</span>
+<span class="fc" id="L258">                .findFirst().orElse(null);</span>
+<span class="fc bfc" id="L259" title="All 2 branches covered.">        if (group == null) {</span>
+<span class="fc" id="L260">            group = new Group(skin, new Mesh(name, morphing), meshes.size());</span>
+<span class="fc" id="L261">            meshes.add(group.mesh());</span>
+<span class="fc bfc" id="L262" title="All 2 branches covered.">            if (!nodeGroups.isEmpty()) {</span>
+<span class="fc" id="L263">                extraNodes.add(new ExtraNode(node, null, group.meshIndex(), skin, null));</span>
+            }
+<span class="fc" id="L265">            nodeGroups.add(group);</span>
+<span class="fc" id="L266">            checkTargetNames(morphing, lost);</span>
+<span class="fc bfc" id="L267" title="All 2 branches covered.">        } else if (!Arrays.equals(group.mesh().morphing.weights(), morphing.weights())) {</span>
+<span class="fc" id="L268">            lost.add(GeometryFeature.MORPH_TARGETS);</span>
+        }
+<span class="fc" id="L270">        group.mesh().primitives.add(primitive);</span>
+
+        // readers give the name of the node or, when it has none, that of the mesh; extra nodes have no name
+<span class="fc bfc" id="L273" title="All 2 branches covered.">        final var nodeName = group == nodeGroups.getFirst() ? scene.getNode(node).getName() : null;</span>
+<span class="pc bpc" id="L274" title="1 of 4 branches missed.">        final var readName = nodeName != null &amp;&amp; !nodeName.isEmpty() ? nodeName : group.mesh().name;</span>
+<span class="fc bfc" id="L275" title="All 4 branches covered.">        if (name != null &amp;&amp; !name.equals(readName)) {</span>
+<span class="fc" id="L276">            lost.add(GeometryFeature.NAMES);</span>
+        }
+<span class="fc" id="L278">    }</span>
+
+    /**
+     * Adds the primitive of a chunk without node, which gets its own mesh and root node.
+     *
+     * @param name      name of the chunk, or null.
+     * @param morphing  names and weights of the morph targets of the primitive.
+     * @param primitive JSON of the primitive.
+     * @param matrix    matrix of the node in column-major order, or null for the identity.
+     * @param lost      receives {@link GeometryFeature#NAMES} if a reader will not give the morph targets their names.
+     */
+    public void addRootPrimitive(final String name, final Morphing morphing, final String primitive,
+                                 final double[] matrix, final Set&lt;GeometryFeature&gt; lost) {
+<span class="fc" id="L291">        final var mesh = new Mesh(name, morphing);</span>
+<span class="fc" id="L292">        mesh.primitives.add(primitive);</span>
+<span class="fc bfc" id="L293" title="All 2 branches covered.">        extraNodes.add(new ExtraNode(NONE, name, meshes.size(), NONE, matrix == null ? null : matrix.clone()));</span>
+<span class="fc" id="L294">        meshes.add(mesh);</span>
+<span class="fc" id="L295">        checkTargetNames(morphing, lost);</span>
+<span class="fc" id="L296">    }</span>
+
+    /**
+     * Checks the nodes of the scene that have morph weights, once all chunks have been added.
+     *
+     * @param lost receives {@link GeometryFeature#MORPH_TARGETS} if a node has weights but no mesh with morph targets,
+     *             so the weights are not written.
+     */
+    public void checkMorphWeights(final Set&lt;GeometryFeature&gt; lost) {
+<span class="fc bfc" id="L305" title="All 2 branches covered.">        for (var i = 0; i &lt; scene.getNodeCount(); i++) {</span>
+<span class="fc bfc" id="L306" title="All 4 branches covered.">            if (scene.getNode(i).getMorphTargetCount() &gt; 0 &amp;&amp; morphedNodesOf(i).isEmpty()) {</span>
+<span class="fc" id="L307">                lost.add(GeometryFeature.MORPH_TARGETS);</span>
+            }
+        }
+<span class="fc" id="L310">    }</span>
+
+    /**
+     * Gets the number of skins of the scene.
+     *
+     * @return number of skins.
+     */
+    public int getSkinCount() {
+<span class="fc" id="L318">        return scene.getSkins().size();</span>
+    }
+
+    /**
+     * Gets the inverse bind matrices of a skin as they are written, with an exact last row.
+     *
+     * @param skin index of the skin.
+     * @param lost receives {@link GeometryFeature#SKINNING} if a matrix is not affine or does not fit in floats.
+     * @return 16 values for each joint, in column-major order.
+     */
+    public float[] inverseBindMatrices(final int skin, final Set&lt;GeometryFeature&gt; lost) {
+<span class="fc" id="L329">        final var source = scene.getSkins().get(skin);</span>
+<span class="fc" id="L330">        final var result = new float[source.getJointCount() * MATRIX_LENGTH];</span>
+<span class="fc" id="L331">        final var matrix = new double[MATRIX_LENGTH];</span>
+<span class="fc bfc" id="L332" title="All 2 branches covered.">        for (var joint = 0; joint &lt; source.getJointCount(); joint++) {</span>
+<span class="fc" id="L333">            source.getInverseBindMatrix(joint, matrix, 0);</span>
+<span class="fc bfc" id="L334" title="All 2 branches covered.">            for (var i = 0; i &lt; MATRIX_LENGTH; i++) {</span>
+<span class="fc" id="L335">                var value = (float) matrix[i];</span>
+<span class="fc bfc" id="L336" title="All 2 branches covered.">                if (i % ROWS == ROWS - 1) {</span>
+<span class="fc bfc" id="L337" title="All 2 branches covered.">                    value = i == MATRIX_LENGTH - 1 ? 1.0f : 0.0f;</span>
+<span class="fc bfc" id="L338" title="All 2 branches covered.">                    if (Math.abs(matrix[i] - value) &gt; AFFINE_TOLERANCE) {</span>
+<span class="fc" id="L339">                        lost.add(GeometryFeature.SKINNING);</span>
+                    }
+<span class="fc bfc" id="L341" title="All 2 branches covered.">                } else if (!Float.isFinite(value)) {</span>
+<span class="fc" id="L342">                    value = 0.0f;</span>
+<span class="fc" id="L343">                    lost.add(GeometryFeature.SKINNING);</span>
+                }
+<span class="fc" id="L345">                result[joint * MATRIX_LENGTH + i] = value;</span>
+            }
+        }
+<span class="fc" id="L348">        return result;</span>
+    }
+
+    /**
+     * Adds the next skin of the scene. It must be called once for each skin, in order.
+     *
+     * @param inverseBindMatrices accessor with the matrices given by {@link #inverseBindMatrices(int, Set)}.
+     * @param lost                receives {@link GeometryFeature#SKINNING} if the skeleton root of the skin cannot be
+     *                            written, because it is not an ancestor of all the joints.
+     */
+    public void addSkin(final int inverseBindMatrices, final Set&lt;GeometryFeature&gt; lost) {
+<span class="fc" id="L359">        final var skin = scene.getSkins().get(skins.size());</span>
+<span class="fc" id="L360">        final var json = new StringBuilder(OPEN_BRACE);</span>
+<span class="fc bfc" id="L361" title="All 2 branches covered.">        if (skin.getName() != null) {</span>
+<span class="fc" id="L362">            json.append(NAME).append(GLTFMaterialWriter.quote(skin.getName())).append(',');</span>
+        }
+<span class="fc" id="L364">        json.append(&quot;\&quot;inverseBindMatrices\&quot;:&quot;).append(inverseBindMatrices);</span>
+<span class="fc" id="L365">        final var root = skin.getSkeletonRoot();</span>
+<span class="fc bfc" id="L366" title="All 2 branches covered.">        if (root != SceneSkin.NO_SKELETON_ROOT) {</span>
+<span class="fc bfc" id="L367" title="All 2 branches covered.">            if (isRootOfJoints(skin, root)) {</span>
+<span class="fc" id="L368">                json.append(&quot;,\&quot;skeleton\&quot;:&quot;).append(root);</span>
+            } else {
+<span class="fc" id="L370">                lost.add(GeometryFeature.SKINNING);</span>
+            }
+        }
+<span class="fc" id="L373">        final var used = new HashSet&lt;Integer&gt;();</span>
+<span class="fc" id="L374">        final var joints = new ArrayList&lt;Integer&gt;(skin.getJointCount());</span>
+<span class="fc bfc" id="L375" title="All 2 branches covered.">        for (var i = 0; i &lt; skin.getJointCount(); i++) {</span>
+<span class="fc" id="L376">            var joint = skin.getJoint(i);</span>
+<span class="fc bfc" id="L377" title="All 2 branches covered.">            if (!used.add(joint)) {</span>
+<span class="fc" id="L378">                extraNodes.add(new ExtraNode(joint, null, NONE, NONE, null));</span>
+<span class="fc" id="L379">                joint = scene.getNodeCount() + extraNodes.size() - 1;</span>
+            }
+<span class="fc" id="L381">            joints.add(joint);</span>
+        }
+<span class="fc" id="L383">        json.append(&quot;,\&quot;joints\&quot;:[&quot;).append(joints.stream().map(String::valueOf).collect(Collectors.joining(COMMA)));</span>
+<span class="fc" id="L384">        skins.add(json.append(']').append(CLOSE_BRACE).toString());</span>
+<span class="fc" id="L385">    }</span>
+
+    /**
+     * Gets the nodes of the file that have a mesh with morph targets for a node of the scene, which are the ones whose
+     * weights have to be written and animated.
+     *
+     * @param sceneNode index of the node of the scene.
+     * @return indices of nodes of the file, which is empty if there are none.
+     */
+    public List&lt;Integer&gt; morphedNodesOf(final int sceneNode) {
+<span class="fc" id="L395">        final var result = new ArrayList&lt;Integer&gt;();</span>
+<span class="fc" id="L396">        final var nodeGroups = groups.get(sceneNode);</span>
+<span class="fc bfc" id="L397" title="All 2 branches covered.">        for (var i = 0; i &lt; nodeGroups.size(); i++) {</span>
+<span class="fc" id="L398">            final var group = nodeGroups.get(i);</span>
+<span class="fc bfc" id="L399" title="All 2 branches covered.">            if (!group.mesh().morphing.names().isEmpty()) {</span>
+<span class="fc bfc" id="L400" title="All 2 branches covered.">                result.add(i == 0 ? sceneNode : extraNodeOf(group.meshIndex()));</span>
+            }
+        }
+<span class="fc" id="L403">        return result;</span>
+    }
+
+    /**
+     * Gets the JSON of the nodes.
+     *
+     * @return one object for each node.
+     */
+    public List&lt;String&gt; getNodes() {
+<span class="fc" id="L412">        final var count = scene.getNodeCount();</span>
+<span class="fc" id="L413">        final var children = new ArrayList&lt;List&lt;Integer&gt;&gt;(count);</span>
+<span class="fc bfc" id="L414" title="All 2 branches covered.">        for (final var node : scene.getNodes()) {</span>
+<span class="fc" id="L415">            children.add(new ArrayList&lt;&gt;(node.getChildren().stream().map(SceneNode::getIndex).toList()));</span>
+<span class="fc" id="L416">        }</span>
+<span class="fc bfc" id="L417" title="All 2 branches covered.">        for (var i = 0; i &lt; extraNodes.size(); i++) {</span>
+<span class="fc" id="L418">            final var parent = extraNodes.get(i).parent();</span>
+<span class="fc bfc" id="L419" title="All 2 branches covered.">            if (parent != NONE) {</span>
+<span class="fc" id="L420">                children.get(parent).add(count + i);</span>
+            }
+        }
+
+<span class="fc" id="L424">        final var result = new ArrayList&lt;String&gt;();</span>
+<span class="fc bfc" id="L425" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L426">            result.add(sceneNode(i, children.get(i)));</span>
+        }
+<span class="fc bfc" id="L428" title="All 2 branches covered.">        for (final var extra : extraNodes) {</span>
+<span class="fc" id="L429">            result.add(extraNode(extra));</span>
+<span class="fc" id="L430">        }</span>
+<span class="fc bfc" id="L431" title="All 2 branches covered.">        for (final var roots : commonRoots) {</span>
+<span class="fc" id="L432">            result.add(OPEN_BRACE + CHILDREN + array(roots) + CLOSE_BRACE);</span>
+<span class="fc" id="L433">        }</span>
+<span class="fc" id="L434">        return result;</span>
+    }
+
+    /**
+     * Gets the nodes at the root of the scene of the file.
+     *
+     * @return indices of nodes.
+     */
+    public List&lt;Integer&gt; getRootNodes() {
+<span class="fc" id="L443">        final var moved = commonRoots.stream().flatMap(Collection::stream).collect(Collectors.toSet());</span>
+<span class="fc" id="L444">        final var result = new ArrayList&lt;Integer&gt;();</span>
+<span class="fc bfc" id="L445" title="All 2 branches covered.">        scene.getRootNodes().stream().map(SceneNode::getIndex).filter(i -&gt; !moved.contains(i)).forEach(result::add);</span>
+<span class="fc bfc" id="L446" title="All 2 branches covered.">        for (var i = 0; i &lt; extraNodes.size(); i++) {</span>
+<span class="fc bfc" id="L447" title="All 2 branches covered.">            if (extraNodes.get(i).parent() == NONE) {</span>
+<span class="fc" id="L448">                result.add(scene.getNodeCount() + i);</span>
+            }
+        }
+<span class="fc bfc" id="L451" title="All 2 branches covered.">        for (var i = 0; i &lt; commonRoots.size(); i++) {</span>
+<span class="fc" id="L452">            result.add(scene.getNodeCount() + extraNodes.size() + i);</span>
+        }
+<span class="fc" id="L454">        return result;</span>
+    }
+
+    /**
+     * Gets the JSON of the meshes.
+     *
+     * @return one object for each mesh.
+     */
+    public List&lt;String&gt; getMeshes() {
+<span class="fc" id="L463">        return meshes.stream().map(mesh -&gt; OPEN_BRACE</span>
+<span class="fc bfc" id="L464" title="All 2 branches covered.">                + (mesh.name != null ? NAME + GLTFMaterialWriter.quote(mesh.name) + COMMA : &quot;&quot;)</span>
+<span class="fc" id="L465">                + &quot;\&quot;primitives\&quot;:[&quot; + String.join(COMMA, mesh.primitives) + ']' + targetNames(mesh.morphing.names())</span>
+<span class="fc" id="L466">                + CLOSE_BRACE).toList();</span>
+    }
+
+    /**
+     * Gets the JSON of the skins that have been added.
+     *
+     * @return one object for each skin.
+     */
+    public List&lt;String&gt; getSkins() {
+<span class="fc" id="L475">        return List.copyOf(skins);</span>
+    }
+
+    /**
+     * Gets the JSON of the cameras.
+     *
+     * @return one object for each camera of the scene.
+     */
+    public List&lt;String&gt; getCameras() {
+<span class="fc" id="L484">        return List.copyOf(cameras);</span>
+    }
+
+    /**
+     * Gets the extensions that the nodes use.
+     *
+     * @return names of the extensions.
+     */
+    public List&lt;String&gt; getExtensionsUsed() {
+<span class="fc bfc" id="L493" title="All 2 branches covered.">        return IntStream.range(0, scene.getNodeCount()).anyMatch(this::hasVisibility)</span>
+<span class="fc" id="L494">                ? List.of(GLTFFormat.EXT_NODE_VISIBILITY) : List.of();</span>
+    }
+
+    /**
+     * Gets the influences of the joints of a skinned chunk as glTF stores them, in sets of
+     * {@link #INFLUENCES_PER_SET}. Joints are positions in the joints of the skin, so palettes are resolved. The weights
+     * of a joint that is repeated in a vertex are added together, joints with weight 0 are joint 0, a vertex without
+     * weights gets joint 0 with weight 1, and the weights of a vertex are normalised when their sum is not 1.
+     *
+     * @param chunk chunk with joint indices and weights, whose joints with a positive weight are joints of its skin.
+     * @param lost  receives {@link GeometryFeature#SKINNING} if a weight is negative or not finite, or if the weights
+     *              of a vertex do not add up to 1 by more than their precision.
+     * @return the influences.
+     */
+    public static Influences influences(final DataChunk chunk, final Set&lt;GeometryFeature&gt; lost) {
+<span class="fc" id="L509">        final var sourceJoints = chunk.getJointIndicesData();</span>
+<span class="fc" id="L510">        final var sourceWeights = chunk.getJointWeightsData();</span>
+<span class="fc" id="L511">        final var palette = chunk.getJointPalette();</span>
+<span class="fc" id="L512">        final var perVertex = chunk.getInfluencesPerVertex();</span>
+<span class="fc" id="L513">        final var vertices = sourceJoints.length / perVertex;</span>
+<span class="fc" id="L514">        final var sets = (perVertex + INFLUENCES_PER_SET - 1) / INFLUENCES_PER_SET;</span>
+<span class="fc" id="L515">        final var size = sets * INFLUENCES_PER_SET;</span>
+<span class="fc" id="L516">        final var joints = new short[vertices * size];</span>
+<span class="fc" id="L517">        final var weights = new float[vertices * size];</span>
+<span class="fc" id="L518">        final var values = new double[perVertex];</span>
+<span class="fc bfc" id="L519" title="All 2 branches covered.">        for (var v = 0; v &lt; vertices; v++) {</span>
+<span class="fc" id="L520">            final var base = v * size;</span>
+<span class="fc bfc" id="L521" title="All 2 branches covered.">            for (var i = 0; i &lt; perVertex; i++) {</span>
+<span class="fc" id="L522">                final var source = v * perVertex + i;</span>
+<span class="fc" id="L523">                final var weight = sourceWeights[source];</span>
+<span class="fc" id="L524">                values[i] = 0.0;</span>
+<span class="fc bfc" id="L525" title="All 4 branches covered.">                if (weight &gt; 0.0f &amp;&amp; Float.isFinite(weight)) {</span>
+<span class="fc" id="L526">                    final var index = Short.toUnsignedInt(sourceJoints[source]);</span>
+<span class="fc bfc" id="L527" title="All 2 branches covered.">                    joints[base + i] = (short) (palette != null ? palette[index] : index);</span>
+<span class="fc" id="L528">                    values[i] = weight;</span>
+<span class="fc bfc" id="L529" title="All 2 branches covered.">                } else if (weight != 0.0f) {</span>
+<span class="fc" id="L530">                    lost.add(GeometryFeature.SKINNING);</span>
+                }
+            }
+<span class="fc" id="L533">            merge(joints, base, values);</span>
+<span class="fc" id="L534">            store(values, weights, base, lost);</span>
+        }
+<span class="fc" id="L536">        return new Influences(joints, weights, sets);</span>
+    }
+
+    /**
+     * Adds together the weights of the repeated joints of a vertex, and gives joint 0 to the influences without weight.
+     *
+     * @param joints joints of all vertices.
+     * @param base   position of the first joint of the vertex.
+     * @param values weights of the vertex.
+     */
+    private static void merge(final short[] joints, final int base, final double[] values) {
+<span class="fc bfc" id="L547" title="All 2 branches covered.">        for (var i = 1; i &lt; values.length; i++) {</span>
+<span class="fc bfc" id="L548" title="All 4 branches covered.">            for (var j = 0; j &lt; i &amp;&amp; values[i] != 0.0; j++) {</span>
+<span class="fc bfc" id="L549" title="All 4 branches covered.">                if (values[j] != 0.0 &amp;&amp; joints[base + i] == joints[base + j]) {</span>
+<span class="fc" id="L550">                    values[j] += values[i];</span>
+<span class="fc" id="L551">                    values[i] = 0.0;</span>
+                }
+            }
+        }
+<span class="fc bfc" id="L555" title="All 2 branches covered.">        for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc bfc" id="L556" title="All 2 branches covered.">            if (values[i] == 0.0) {</span>
+<span class="fc" id="L557">                joints[base + i] = 0;</span>
+            }
+        }
+<span class="fc" id="L560">    }</span>
+
+    /**
+     * Stores the weights of a vertex, normalising them if needed.
+     *
+     * @param values  weights of the vertex.
+     * @param weights weights of all vertices.
+     * @param base    position of the first weight of the vertex.
+     * @param lost    receives the feature if normalising changes the weights.
+     */
+    private static void store(final double[] values, final float[] weights, final int base,
+                              final Set&lt;GeometryFeature&gt; lost) {
+<span class="fc" id="L572">        var sum = 0.0;</span>
+<span class="fc" id="L573">        var stored = 0.0f;</span>
+<span class="fc" id="L574">        var tolerance = 0.0;</span>
+        // the validator adds one component of every set at a time, in single precision
+<span class="fc bfc" id="L576" title="All 2 branches covered.">        for (var component = 0; component &lt; INFLUENCES_PER_SET; component++) {</span>
+<span class="fc bfc" id="L577" title="All 2 branches covered.">            for (var i = component; i &lt; values.length; i += INFLUENCES_PER_SET) {</span>
+<span class="fc bfc" id="L578" title="All 2 branches covered.">                if (values[i] != 0.0) {</span>
+<span class="fc" id="L579">                    sum += values[i];</span>
+<span class="fc" id="L580">                    stored += (float) values[i];</span>
+<span class="fc" id="L581">                    tolerance += WEIGHT_TOLERANCE;</span>
+                }
+            }
+        }
+<span class="fc bfc" id="L585" title="All 2 branches covered.">        if (tolerance == 0.0) {</span>
+<span class="fc" id="L586">            weights[base] = 1.0f;</span>
+<span class="fc" id="L587">            return;</span>
+        }
+<span class="fc bfc" id="L589" title="All 2 branches covered.">        final var normalise = !(Math.abs(stored - 1.0) &lt;= tolerance);</span>
+<span class="fc bfc" id="L590" title="All 2 branches covered.">        if (Math.abs(sum - 1.0) &gt; WEIGHT_LOSS_TOLERANCE) {</span>
+<span class="fc" id="L591">            lost.add(GeometryFeature.SKINNING);</span>
+        }
+<span class="fc bfc" id="L593" title="All 2 branches covered.">        for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc bfc" id="L594" title="All 2 branches covered.">            weights[base + i] = (float) (normalise ? values[i] / sum : values[i]);</span>
+        }
+<span class="fc" id="L596">    }</span>
+
+    /**
+     * Indicates whether a node is an ancestor of all the joints of a skin, or one of them and an ancestor of the others.
+     *
+     * @param skin skin.
+     * @param root index of the node.
+     * @return true if it is.
+     */
+    private boolean isRootOfJoints(final SceneSkin skin, final int root) {
+<span class="fc bfc" id="L606" title="All 2 branches covered.">        for (var i = 0; i &lt; skin.getJointCount(); i++) {</span>
+<span class="fc" id="L607">            var node = scene.getNode(skin.getJoint(i));</span>
+<span class="fc bfc" id="L608" title="All 4 branches covered.">            while (node != null &amp;&amp; node.getIndex() != root) {</span>
+<span class="fc" id="L609">                node = node.getParent();</span>
+            }
+<span class="fc bfc" id="L611" title="All 2 branches covered.">            if (node == null) {</span>
+<span class="fc" id="L612">                return false;</span>
+            }
+        }
+<span class="fc" id="L615">        return true;</span>
+    }
+
+    /**
+     * Gets the file node of a group placed in an extra node.
+     *
+     * @param mesh mesh of the group.
+     * @return index of the node.
+     */
+    private int extraNodeOf(final int mesh) {
+<span class="fc" id="L625">        var i = 0;</span>
+<span class="fc bfc" id="L626" title="All 2 branches covered.">        while (extraNodes.get(i).mesh() != mesh) {</span>
+<span class="fc" id="L627">            i++;</span>
+        }
+<span class="fc" id="L629">        return scene.getNodeCount() + i;</span>
+    }
+
+    /**
+     * Indicates whether the visibility of a node has to be written.
+     *
+     * @param index index of the node.
+     * @return true if it is hidden or its visibility is animated.
+     */
+    private boolean hasVisibility(final int index) {
+<span class="fc bfc" id="L639" title="All 4 branches covered.">        return !scene.getNode(index).isVisible() || animatedVisibility.contains(index);</span>
+    }
+
+    /**
+     * Gets the JSON of a node of the scene.
+     *
+     * @param index    index of the node.
+     * @param children its children in the file.
+     * @return JSON object.
+     */
+    private String sceneNode(final int index, final List&lt;Integer&gt; children) {
+<span class="fc" id="L650">        final var node = scene.getNode(index);</span>
+<span class="fc" id="L651">        final var members = new ArrayList&lt;String&gt;();</span>
+<span class="fc bfc" id="L652" title="All 2 branches covered.">        if (node.getName() != null) {</span>
+<span class="fc" id="L653">            members.add(NAME + GLTFMaterialWriter.quote(node.getName()));</span>
+        }
+<span class="fc bfc" id="L655" title="All 2 branches covered.">        if (!children.isEmpty()) {</span>
+<span class="fc" id="L656">            members.add(CHILDREN + array(children));</span>
+        }
+<span class="fc bfc" id="L658" title="All 2 branches covered.">        if (node.getCameraIndex() &gt;= 0) {</span>
+<span class="fc" id="L659">            members.add(&quot;\&quot;camera\&quot;:&quot; + node.getCameraIndex());</span>
+        }
+<span class="fc bfc" id="L661" title="All 2 branches covered.">        if (!groups.get(index).isEmpty()) {</span>
+<span class="fc" id="L662">            final var group = groups.get(index).getFirst();</span>
+<span class="fc" id="L663">            addMesh(members, group.meshIndex(), group.skin());</span>
+        }
+<span class="fc" id="L665">        final var transform = transforms.get(index);</span>
+<span class="fc" id="L666">        final var translation = finite(transform.getTranslation());</span>
+<span class="fc bfc" id="L667" title="All 6 branches covered.">        if (translation[0] != 0.0 || translation[1] != 0.0 || translation[2] != 0.0) {</span>
+<span class="fc" id="L668">            members.add(&quot;\&quot;translation\&quot;:&quot; + numbers(translation));</span>
+        }
+<span class="fc" id="L670">        final var q = transform.getRotation();</span>
+<span class="fc bfc" id="L671" title="All 2 branches covered.">        if (!Arrays.equals(q, IDENTITY_ROTATION)) {</span>
+            // glTF stores the real part last
+<span class="fc" id="L673">            final var rotation = new double[q.length];</span>
+<span class="fc" id="L674">            System.arraycopy(q, 1, rotation, 0, q.length - 1);</span>
+<span class="fc" id="L675">            rotation[q.length - 1] = q[0];</span>
+<span class="fc" id="L676">            members.add(&quot;\&quot;rotation\&quot;:&quot; + numbers(rotation));</span>
+        }
+<span class="fc" id="L678">        final var scale = finite(transform.getScale());</span>
+<span class="fc bfc" id="L679" title="All 6 branches covered.">        if (scale[0] != 1.0 || scale[1] != 1.0 || scale[2] != 1.0) {</span>
+<span class="fc" id="L680">            members.add(&quot;\&quot;scale\&quot;:&quot; + numbers(scale));</span>
+        }
+<span class="fc bfc" id="L682" title="All 2 branches covered.">        if (hasVisibility(index)) {</span>
+<span class="fc" id="L683">            members.add(&quot;\&quot;extensions\&quot;:{\&quot;&quot; + GLTFFormat.EXT_NODE_VISIBILITY + &quot;\&quot;:{\&quot;visible\&quot;:&quot;</span>
+<span class="fc" id="L684">                    + node.isVisible() + CLOSE_BRACE + CLOSE_BRACE);</span>
+        }
+<span class="fc" id="L686">        return OPEN_BRACE + String.join(COMMA, members) + CLOSE_BRACE;</span>
+    }
+
+    /**
+     * Gets the JSON of an extra node.
+     *
+     * @param extra the node.
+     * @return JSON object.
+     */
+    private String extraNode(final ExtraNode extra) {
+<span class="fc" id="L696">        final var members = new ArrayList&lt;String&gt;();</span>
+<span class="fc bfc" id="L697" title="All 2 branches covered.">        if (extra.name() != null) {</span>
+<span class="fc" id="L698">            members.add(NAME + GLTFMaterialWriter.quote(extra.name()));</span>
+        }
+<span class="fc bfc" id="L700" title="All 2 branches covered.">        if (extra.mesh() != NONE) {</span>
+<span class="fc" id="L701">            addMesh(members, extra.mesh(), extra.skin());</span>
+        }
+<span class="fc bfc" id="L703" title="All 2 branches covered.">        if (extra.matrix() != null) {</span>
+<span class="fc" id="L704">            members.add(&quot;\&quot;matrix\&quot;:&quot; + numbers(extra.matrix()));</span>
+        }
+<span class="fc" id="L706">        return OPEN_BRACE + String.join(COMMA, members) + CLOSE_BRACE;</span>
+    }
+
+    /**
+     * Adds the mesh, the skin and the morph weights of a node.
+     *
+     * @param members members of the node.
+     * @param mesh    mesh.
+     * @param skin    skin, or {@link #NONE}.
+     */
+    private void addMesh(final List&lt;String&gt; members, final int mesh, final int skin) {
+<span class="fc" id="L717">        members.add(&quot;\&quot;mesh\&quot;:&quot; + mesh);</span>
+<span class="fc bfc" id="L718" title="All 2 branches covered.">        if (skin != NONE) {</span>
+<span class="fc" id="L719">            members.add(&quot;\&quot;skin\&quot;:&quot; + skin);</span>
+        }
+<span class="fc" id="L721">        final var weights = meshes.get(mesh).morphing.weights();</span>
+<span class="fc bfc" id="L722" title="All 2 branches covered.">        if (weights.length &gt; 0) {</span>
+<span class="fc" id="L723">            members.add(&quot;\&quot;weights\&quot;:&quot; + numbers(weights));</span>
+        }
+<span class="fc" id="L725">    }</span>
+
+    /**
+     * Gets the member of a mesh with the names of its morph targets. A target without name is written with an empty one,
+     * because readers only take the names when there is one for each target.
+     *
+     * @param names name of each target.
+     * @return the member, preceded by a comma, or an empty string if no target has a name.
+     */
+    private static String targetNames(final List&lt;String&gt; names) {
+<span class="fc bfc" id="L735" title="All 2 branches covered.">        if (names.stream().allMatch(Objects::isNull)) {</span>
+<span class="fc" id="L736">            return &quot;&quot;;</span>
+        }
+<span class="fc" id="L738">        return TARGET_NAMES + names.stream()</span>
+<span class="fc" id="L739">                .map(name -&gt; GLTFMaterialWriter.quote(Objects.toString(name, &quot;&quot;)))</span>
+<span class="fc" id="L740">                .collect(Collectors.joining(COMMA, OPEN_BRACKET, CLOSE_BRACKET)) + CLOSE_BRACE;</span>
+    }
+
+    /**
+     * Checks that the names of the morph targets of a mesh can be written.
+     *
+     * @param morphing names and weights of the targets.
+     * @param lost     receives {@link GeometryFeature#NAMES} if only some targets have a name.
+     */
+    private static void checkTargetNames(final Morphing morphing, final Set&lt;GeometryFeature&gt; lost) {
+<span class="fc" id="L750">        final var names = morphing.names();</span>
+<span class="fc bfc" id="L751" title="All 4 branches covered.">        if (names.stream().anyMatch(Objects::isNull) &amp;&amp; names.stream().anyMatch(Objects::nonNull)) {</span>
+<span class="fc" id="L752">            lost.add(GeometryFeature.NAMES);</span>
+        }
+<span class="fc" id="L754">    }</span>
+
+    /**
+     * Finds the roots of the scene that must share a parent, so that the joints of every skin have a common root.
+     *
+     * @param scene the scene.
+     * @return sets of two or more roots, which do not overlap.
+     */
+    private static List&lt;List&lt;Integer&gt;&gt; commonRoots(final Scene scene) {
+<span class="fc" id="L763">        final var sets = new ArrayList&lt;Set&lt;Integer&gt;&gt;();</span>
+<span class="fc bfc" id="L764" title="All 2 branches covered.">        for (final var skin : scene.getSkins()) {</span>
+<span class="fc" id="L765">            final var roots = new HashSet&lt;Integer&gt;();</span>
+<span class="fc bfc" id="L766" title="All 2 branches covered.">            for (var i = 0; i &lt; skin.getJointCount(); i++) {</span>
+<span class="fc" id="L767">                var node = scene.getNode(skin.getJoint(i));</span>
+<span class="fc bfc" id="L768" title="All 2 branches covered.">                while (node.getParent() != null) {</span>
+<span class="fc" id="L769">                    node = node.getParent();</span>
+                }
+<span class="fc" id="L771">                roots.add(node.getIndex());</span>
+            }
+<span class="fc bfc" id="L773" title="All 2 branches covered.">            if (roots.size() &gt; 1) {</span>
+                // sets that share a root are one, because a node only has one parent
+<span class="fc bfc" id="L775" title="All 2 branches covered.">                for (final var iterator = sets.iterator(); iterator.hasNext(); ) {</span>
+<span class="fc" id="L776">                    final var set = iterator.next();</span>
+<span class="pc bpc" id="L777" title="1 of 2 branches missed.">                    if (set.stream().anyMatch(roots::contains)) {</span>
+<span class="fc" id="L778">                        roots.addAll(set);</span>
+<span class="fc" id="L779">                        iterator.remove();</span>
+                    }
+<span class="fc" id="L781">                }</span>
+<span class="fc" id="L782">                sets.add(roots);</span>
+            }
+<span class="fc" id="L784">        }</span>
+<span class="fc" id="L785">        return sets.stream().map(set -&gt; set.stream().sorted().toList()).toList();</span>
+    }
+
+    /**
+     * Indicates whether all values are finite.
+     *
+     * @param values values.
+     * @return true if they are.
+     */
+    private static boolean isFinite(final double[] values) {
+<span class="fc bfc" id="L795" title="All 2 branches covered.">        for (final var value : values) {</span>
+<span class="fc bfc" id="L796" title="All 2 branches covered.">            if (!Double.isFinite(value)) {</span>
+<span class="fc" id="L797">                return false;</span>
+            }
+        }
+<span class="fc" id="L800">        return true;</span>
+    }
+
+    /**
+     * Replaces values that are not finite by 0, because JSON cannot hold them.
+     *
+     * @param values values, which are modified.
+     * @return the same array.
+     */
+    private static double[] finite(final double[] values) {
+<span class="fc bfc" id="L810" title="All 2 branches covered.">        for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc bfc" id="L811" title="All 2 branches covered.">            if (!Double.isFinite(values[i])) {</span>
+<span class="fc" id="L812">                values[i] = 0.0;</span>
+            }
+        }
+<span class="fc" id="L815">        return values;</span>
+    }
+
+    /**
+     * Gets a JSON array of indices.
+     *
+     * @param indices indices.
+     * @return the array.
+     */
+    private static String array(final List&lt;Integer&gt; indices) {
+<span class="fc" id="L825">        return indices.stream().map(String::valueOf).collect(Collectors.joining(COMMA, OPEN_BRACKET, CLOSE_BRACKET));</span>
+    }
+
+    /**
+     * Gets a JSON array of numbers.
+     *
+     * @param values finite values.
+     * @return the array.
+     */
+    private static String numbers(final double[] values) {
+<span class="fc" id="L835">        final var json = new StringBuilder(OPEN_BRACKET);</span>
+<span class="fc bfc" id="L836" title="All 2 branches covered.">        for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc bfc" id="L837" title="All 2 branches covered.">            json.append(i &gt; 0 ? COMMA : &quot;&quot;).append(values[i]);</span>
+        }
+<span class="fc" id="L839">        return json.append(']').toString();</span>
+    }
+
+    /**
+     * Influences of the joints of the vertices of a chunk, with {@code sets * 4} consecutive values for each vertex.
+     * The arrays are kept by reference.
+     *
+     * @param joints  joint of the skin of each influence, as an unsigned short.
+     * @param weights weight of each influence.
+     * @param sets    number of pairs of attributes.
+     */
+<span class="fc" id="L850">    public record Influences(short[] joints, float[] weights, int sets) {</span>
+    }
+
+    /**
+     * Morph targets of a primitive, without their deltas. The list is copied, and the array is kept by reference.
+     *
+     * @param names   name of each target, null for those without name.
+     * @param weights weight of each target in the rest pose.
+     */
+    public record Morphing(List&lt;String&gt; names, double[] weights) {
+
+        /**
+         * A primitive without morph targets.
+         */
+<span class="fc" id="L864">        public static final Morphing NONE = new Morphing(List.of(), new double[0]);</span>
+
+        /**
+         * Constructor. The names are copied.
+         */
+<span class="fc" id="L869">        public Morphing {</span>
+<span class="fc" id="L870">            names = Collections.unmodifiableList(new ArrayList&lt;&gt;(names));</span>
+<span class="fc" id="L871">        }</span>
+    }
+
+    /**
+     * A mesh of the file.
+     */
+    private static final class Mesh {
+
+        /**
+         * Name, or null.
+         */
+        private final String name;
+
+        /**
+         * Names and rest weights of the morph targets.
+         */
+        private final Morphing morphing;
+
+        /**
+         * JSON of the primitives.
+         */
+<span class="fc" id="L892">        private final List&lt;String&gt; primitives = new ArrayList&lt;&gt;();</span>
+
+        /**
+         * Constructor.
+         *
+         * @param name     name, or null.
+         * @param morphing names and rest weights of the morph targets.
+         */
+<span class="fc" id="L900">        private Mesh(final String name, final Morphing morphing) {</span>
+<span class="fc" id="L901">            this.name = name;</span>
+<span class="fc" id="L902">            this.morphing = morphing;</span>
+<span class="fc" id="L903">        }</span>
+    }
+
+    /**
+     * Primitives of a node of the scene that are in the same mesh.
+     *
+     * @param skin      skin of the primitives, or {@link #NONE}.
+     * @param mesh      the mesh.
+     * @param meshIndex index of the mesh.
+     */
+<span class="fc" id="L913">    private record Group(int skin, Mesh mesh, int meshIndex) {</span>
+    }
+
+    /**
+     * A node that is not in the scene.
+     *
+     * @param parent node of the scene that is its parent, or {@link #NONE} for a root.
+     * @param name   name, or null.
+     * @param mesh   mesh.
+     * @param skin   skin, or {@link #NONE}.
+     * @param matrix matrix in column-major order, or null for the identity.
+     */
+<span class="fc" id="L925">    private record ExtraNode(int parent, String name, int mesh, int skin, double[] matrix) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

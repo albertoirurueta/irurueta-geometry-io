@@ -1,0 +1,385 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>E57PagedReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.e57</a> &gt; <span class="el_source">E57PagedReader.java</span></div><h1>E57PagedReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.e57;
+
+import com.irurueta.geometry.io.AbstractFileAccess;
+import com.irurueta.geometry.io.GeometryDataException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.util.zip.CRC32C;
+
+/**
+ * Reads the logical bytes of an E57 file, which is split in pages of a fixed size whose last 4 bytes are the CRC-32C of
+ * the other bytes of the page (stored big endian). Logical positions do not count those CRC bytes; physical positions
+ * are positions in the file. The header of the file is part of the first page.
+ * &lt;p&gt;
+ * The CRC of a page is checked once, when the page is loaded in the only page buffer that is kept, so memory does not
+ * depend on the size of the file. Positions are {@code long}, so files over 2 GB are supported.
+ */
+public final class E57PagedReader {
+
+    /**
+     * Message when the file is shorter than its header.
+     */
+    private static final String TOO_SHORT = &quot;E57 file shorter than its header&quot;;
+
+    /**
+     * Prefix of the messages about a page.
+     */
+    private static final String PAGE = &quot;E57 page &quot;;
+
+    /**
+     * Offset of the major version in the header.
+     */
+    private static final int MAJOR_OFFSET = 8;
+
+    /**
+     * Offset of the minor version in the header.
+     */
+    private static final int MINOR_OFFSET = 12;
+
+    /**
+     * Offset of the physical file length in the header.
+     */
+    private static final int FILE_LENGTH_OFFSET = 16;
+
+    /**
+     * Offset of the physical offset of the XML in the header.
+     */
+    private static final int XML_OFFSET_OFFSET = 24;
+
+    /**
+     * Offset of the logical length of the XML in the header.
+     */
+    private static final int XML_LENGTH_OFFSET = 32;
+
+    /**
+     * Offset of the page size in the header.
+     */
+    private static final int PAGE_SIZE_OFFSET = 40;
+
+    /**
+     * Mask of an unsigned byte.
+     */
+    private static final int BYTE_MASK = 0xFF;
+
+    /**
+     * Bits in a byte.
+     */
+    private static final int BYTE_BITS = 8;
+
+    /**
+     * Underlying file access.
+     */
+    private final AbstractFileAccess fileAccess;
+
+    /**
+     * Major version of the file.
+     */
+    private final int majorVersion;
+
+    /**
+     * Minor version of the file.
+     */
+    private final int minorVersion;
+
+    /**
+     * Physical length of the file, as stated by the header.
+     */
+    private final long fileLength;
+
+    /**
+     * Physical offset of the XML section.
+     */
+    private final long xmlOffset;
+
+    /**
+     * Logical length of the XML section.
+     */
+    private final long xmlLength;
+
+    /**
+     * Page size in bytes, CRC included.
+     */
+    private final int pageSize;
+
+    /**
+     * Buffer of the page currently loaded.
+     */
+    private final byte[] page;
+
+    /**
+     * Index of the page held by {@link #page}, or -1.
+     */
+<span class="fc" id="L130">    private long loadedPage = -1;</span>
+
+    /**
+     * Reads and checks the header of an E57 file.
+     *
+     * @param fileAccess file access positioned anywhere in the file.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the signature is wrong, the major version is not supported, the page size is not
+     *                               a power of two of at least 8, or the file is shorter than its header says.
+     */
+<span class="fc" id="L140">    public E57PagedReader(final AbstractFileAccess fileAccess) throws IOException, GeometryDataException {</span>
+<span class="fc" id="L141">        this.fileAccess = fileAccess;</span>
+<span class="fc" id="L142">        final var header = new byte[E57Format.HEADER_LENGTH];</span>
+<span class="fc" id="L143">        fileAccess.seek(0);</span>
+<span class="fc bfc" id="L144" title="All 2 branches covered.">        if (!readFully(header, 0, header.length)) {</span>
+<span class="fc" id="L145">            throw new GeometryDataException(TOO_SHORT);</span>
+        }
+<span class="fc" id="L147">        final var signature = new String(header, 0, E57Format.SIGNATURE_LENGTH, StandardCharsets.US_ASCII);</span>
+<span class="fc bfc" id="L148" title="All 2 branches covered.">        if (!E57Format.SIGNATURE.equals(signature)) {</span>
+<span class="fc" id="L149">            throw new GeometryDataException(&quot;Not an E57 file: wrong signature&quot;);</span>
+        }
+<span class="fc" id="L151">        final var buffer = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L152">        majorVersion = buffer.getInt(MAJOR_OFFSET);</span>
+<span class="fc" id="L153">        minorVersion = buffer.getInt(MINOR_OFFSET);</span>
+<span class="fc bfc" id="L154" title="All 2 branches covered.">        if (majorVersion != E57Format.MAJOR_VERSION) {</span>
+<span class="fc" id="L155">            throw new GeometryDataException(&quot;Unsupported E57 major version &quot; + majorVersion);</span>
+        }
+<span class="fc" id="L157">        fileLength = buffer.getLong(FILE_LENGTH_OFFSET);</span>
+<span class="fc" id="L158">        xmlOffset = buffer.getLong(XML_OFFSET_OFFSET);</span>
+<span class="fc" id="L159">        xmlLength = buffer.getLong(XML_LENGTH_OFFSET);</span>
+<span class="fc" id="L160">        final var size = buffer.getLong(PAGE_SIZE_OFFSET);</span>
+<span class="pc bpc" id="L161" title="1 of 6 branches missed.">        if (size &lt; E57Format.MIN_PAGE_SIZE || size &gt; Integer.MAX_VALUE || Long.bitCount(size) != 1) {</span>
+<span class="fc" id="L162">            throw new GeometryDataException(&quot;Invalid E57 page size &quot; + size);</span>
+        }
+<span class="fc" id="L164">        pageSize = (int) size;</span>
+<span class="pc bpc" id="L165" title="4 of 10 branches missed.">        if (fileLength &lt; pageSize || fileLength % pageSize != 0 || xmlOffset &lt; 0 || xmlLength &lt; 0</span>
+                || xmlOffset &gt;= fileLength) {
+<span class="fc" id="L167">            throw new GeometryDataException(&quot;Invalid E57 header: inconsistent lengths&quot;);</span>
+        }
+<span class="fc" id="L169">        page = new byte[pageSize];</span>
+<span class="fc" id="L170">        checkLength();</span>
+<span class="fc" id="L171">    }</span>
+
+    /**
+     * Gets the physical offset of the XML section.
+     *
+     * @return physical offset.
+     */
+    public long getXmlOffset() {
+<span class="fc" id="L179">        return xmlOffset;</span>
+    }
+
+    /**
+     * Gets the logical length of the XML section.
+     *
+     * @return logical length in bytes.
+     */
+    public long getXmlLength() {
+<span class="fc" id="L188">        return xmlLength;</span>
+    }
+
+    /**
+     * Converts a physical position into a logical one.
+     *
+     * @param physical position in the file. It must not be inside the CRC of a page.
+     * @return logical position.
+     */
+    public long toLogical(final long physical) {
+<span class="fc" id="L198">        return physical / pageSize * (pageSize - E57Format.CRC_LENGTH) + physical % pageSize;</span>
+    }
+
+    /**
+     * Gives an input stream over a range of logical bytes (e.g. the XML section).
+     *
+     * @param logicalPosition logical position of the first byte.
+     * @param length          number of bytes.
+     * @return input stream. It does not close the reader. A {@link GeometryDataException} while reading is thrown as an
+     * {@link IOException} whose cause it is.
+     */
+    public InputStream newInputStream(final long logicalPosition, final long length) {
+<span class="fc" id="L210">        return new InputStream() {</span>
+<span class="fc" id="L211">            private long position = logicalPosition;</span>
+<span class="fc" id="L212">            private final long end = logicalPosition + length;</span>
+
+            @Override
+            public int read() throws IOException {
+<span class="fc" id="L216">                final var one = new byte[1];</span>
+<span class="fc bfc" id="L217" title="All 2 branches covered.">                return read(one, 0, 1) &lt; 0 ? -1 : one[0] &amp; BYTE_MASK;</span>
+            }
+
+            @Override
+            public int read(final byte[] b, final int off, final int len) throws IOException {
+<span class="fc bfc" id="L222" title="All 2 branches covered.">                if (len == 0) {</span>
+<span class="fc" id="L223">                    return 0;</span>
+                }
+<span class="fc bfc" id="L225" title="All 2 branches covered.">                if (position &gt;= end) {</span>
+<span class="fc" id="L226">                    return -1;</span>
+                }
+<span class="fc" id="L228">                final var count = (int) Math.min(len, end - position);</span>
+                try {
+<span class="fc" id="L230">                    E57PagedReader.this.read(position, b, off, count);</span>
+<span class="fc" id="L231">                } catch (final GeometryDataException e) {</span>
+<span class="fc" id="L232">                    throw new IOException(e.getMessage(), e);</span>
+<span class="fc" id="L233">                }</span>
+<span class="fc" id="L234">                position += count;</span>
+<span class="fc" id="L235">                return count;</span>
+            }
+        };
+    }
+
+    /**
+     * Gets the major version.
+     *
+     * @return major version.
+     */
+    int getMajorVersion() {
+<span class="fc" id="L246">        return majorVersion;</span>
+    }
+
+    /**
+     * Gets the minor version.
+     *
+     * @return minor version.
+     */
+    int getMinorVersion() {
+<span class="fc" id="L255">        return minorVersion;</span>
+    }
+
+    /**
+     * Gets the physical length of the file stated by the header.
+     *
+     * @return physical length in bytes.
+     */
+    long getFileLength() {
+<span class="fc" id="L264">        return fileLength;</span>
+    }
+
+    /**
+     * Gets the page size.
+     *
+     * @return page size in bytes, CRC included.
+     */
+    int getPageSize() {
+<span class="fc" id="L273">        return pageSize;</span>
+    }
+
+    /**
+     * Converts a logical position into a physical one.
+     *
+     * @param logical logical position.
+     * @return position in the file.
+     */
+    long toPhysical(final long logical) {
+<span class="fc" id="L283">        final var payload = pageSize - E57Format.CRC_LENGTH;</span>
+<span class="fc" id="L284">        return logical / payload * pageSize + logical % payload;</span>
+    }
+
+    /**
+     * Reads logical bytes, checking the CRC of every page that has to be loaded.
+     *
+     * @param logicalPosition logical position of the first byte.
+     * @param b               destination.
+     * @param off             offset in the destination.
+     * @param len             number of bytes to read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a page does not match its CRC or the range is outside the file.
+     */
+    void read(final long logicalPosition, final byte[] b, final int off, final int len)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L299">        final var payload = pageSize - E57Format.CRC_LENGTH;</span>
+<span class="fc" id="L300">        var position = logicalPosition;</span>
+<span class="fc" id="L301">        var offset = off;</span>
+<span class="fc" id="L302">        var remaining = len;</span>
+<span class="fc bfc" id="L303" title="All 2 branches covered.">        while (remaining &gt; 0) {</span>
+<span class="fc" id="L304">            final var pageIndex = position / payload;</span>
+<span class="fc" id="L305">            loadPage(pageIndex);</span>
+<span class="fc" id="L306">            final var inPage = (int) (position % payload);</span>
+<span class="fc" id="L307">            final var count = Math.min(remaining, payload - inPage);</span>
+<span class="fc" id="L308">            System.arraycopy(page, inPage, b, offset, count);</span>
+<span class="fc" id="L309">            position += count;</span>
+<span class="fc" id="L310">            offset += count;</span>
+<span class="fc" id="L311">            remaining -= count;</span>
+<span class="fc" id="L312">        }</span>
+<span class="fc" id="L313">    }</span>
+
+    /**
+     * Checks that the last byte of the file stated by the header exists.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is shorter than stated.
+     */
+    private void checkLength() throws IOException, GeometryDataException {
+<span class="fc" id="L322">        final var probe = new byte[1];</span>
+        try {
+<span class="fc" id="L324">            fileAccess.seek(fileLength - 1);</span>
+<span class="fc" id="L325">        } catch (final IllegalArgumentException e) {</span>
+<span class="fc" id="L326">            throw new GeometryDataException(TOO_SHORT, e);</span>
+<span class="fc" id="L327">        }</span>
+<span class="fc bfc" id="L328" title="All 2 branches covered.">        if (fileAccess.read(probe, 0, 1) &lt; 1) {</span>
+<span class="fc" id="L329">            throw new GeometryDataException(TOO_SHORT);</span>
+        }
+<span class="fc" id="L331">    }</span>
+
+    /**
+     * Loads a page in the buffer and checks its CRC, unless it is already loaded.
+     *
+     * @param pageIndex index of the page.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the page is outside the file, truncated or does not match its CRC.
+     */
+    private void loadPage(final long pageIndex) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L341" title="All 2 branches covered.">        if (pageIndex == loadedPage) {</span>
+<span class="fc" id="L342">            return;</span>
+        }
+<span class="fc" id="L344">        loadedPage = -1;</span>
+<span class="pc bpc" id="L345" title="1 of 4 branches missed.">        if (pageIndex &lt; 0 || (pageIndex + 1) * pageSize &gt; fileLength) {</span>
+<span class="fc" id="L346">            throw new GeometryDataException(&quot;E57 position outside the file (page &quot; + pageIndex + &quot;)&quot;);</span>
+        }
+<span class="fc" id="L348">        fileAccess.seek(pageIndex * pageSize);</span>
+<span class="pc bpc" id="L349" title="1 of 2 branches missed.">        if (!readFully(page, 0, pageSize)) {</span>
+<span class="nc" id="L350">            throw new GeometryDataException(PAGE + pageIndex + &quot; is truncated&quot;);</span>
+        }
+<span class="fc" id="L352">        final var crc = new CRC32C();</span>
+<span class="fc" id="L353">        crc.update(page, 0, pageSize - E57Format.CRC_LENGTH);</span>
+<span class="fc" id="L354">        var stored = 0L;</span>
+<span class="fc bfc" id="L355" title="All 2 branches covered.">        for (var i = pageSize - E57Format.CRC_LENGTH; i &lt; pageSize; i++) {</span>
+<span class="fc" id="L356">            stored = (stored &lt;&lt; BYTE_BITS) | (page[i] &amp; BYTE_MASK);</span>
+        }
+<span class="fc bfc" id="L358" title="All 2 branches covered.">        if (crc.getValue() != stored) {</span>
+<span class="fc" id="L359">            throw new GeometryDataException(PAGE + pageIndex + &quot; has a wrong CRC&quot;);</span>
+        }
+<span class="fc" id="L361">        loadedPage = pageIndex;</span>
+<span class="fc" id="L362">    }</span>
+
+    /**
+     * Reads exactly the requested bytes.
+     *
+     * @param b   destination.
+     * @param off offset.
+     * @param len number of bytes.
+     * @return true when all the bytes were read, false at the end of the file.
+     * @throws IOException if an I/O error occurs.
+     */
+    private boolean readFully(final byte[] b, final int off, final int len) throws IOException {
+<span class="fc" id="L374">        var done = 0;</span>
+<span class="fc bfc" id="L375" title="All 2 branches covered.">        while (done &lt; len) {</span>
+<span class="fc" id="L376">            final var n = fileAccess.read(b, off + done, len - done);</span>
+<span class="fc bfc" id="L377" title="All 2 branches covered.">            if (n &lt;= 0) {</span>
+<span class="fc" id="L378">                return false;</span>
+            }
+<span class="fc" id="L380">            done += n;</span>
+<span class="fc" id="L381">        }</span>
+<span class="fc" id="L382">        return true;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

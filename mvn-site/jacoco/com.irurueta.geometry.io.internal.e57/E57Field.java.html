@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>E57Field.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.e57</a> &gt; <span class="el_source">E57Field.java</span></div><h1>E57Field.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.e57;
+
+/**
+ * Field of the prototype of the points of an E57 scan (a record of a compressed vector).
+ * A floating point field holds whole 32 or 64-bit values. An integer field, scaled or not, is packed with the
+ * bits needed for {@code maximum - minimum}, as {@code value - minimum}.
+ *
+ * @param name            name of the field, with the prefix of its extension when it has one (e.g.
+ *                        {@code cartesianX} or {@code nor:normalX}).
+ * @param kind            kind of the field.
+ * @param doublePrecision true for 64-bit floats. Only meaningful for {@link Kind#FLOAT}.
+ * @param minimum         minimum of the stored integers. Not used for {@link Kind#FLOAT}.
+ * @param maximum         maximum of the stored integers. Not used for {@link Kind#FLOAT}.
+ * @param scale           scale of a {@link Kind#SCALED_INTEGER}: value = integer * scale + offset.
+ * @param offset          offset of a {@link Kind#SCALED_INTEGER}.
+ */
+<span class="fc" id="L32">public record E57Field(String name, Kind kind, boolean doublePrecision, long minimum, long maximum, double scale,</span>
+                double offset) {
+
+    /**
+     * Number of bits of a single precision float.
+     */
+    private static final int SINGLE_BITS = 32;
+
+    /**
+     * Number of bits of a double precision float.
+     */
+    private static final int DOUBLE_BITS = 64;
+
+    /**
+     * Kinds of fields supported.
+     */
+<span class="fc" id="L48">    public enum Kind {</span>
+        /**
+         * IEEE 754 float, single or double precision.
+         */
+<span class="fc" id="L52">        FLOAT,</span>
+
+        /**
+         * Integer between a minimum and a maximum.
+         */
+<span class="fc" id="L57">        INTEGER,</span>
+
+        /**
+         * Integer between a minimum and a maximum, with a scale and an offset.
+         */
+<span class="fc" id="L62">        SCALED_INTEGER</span>
+    }
+
+    /**
+     * Gets the number of bits of a packed value.
+     *
+     * @return 32 or 64 for floats, otherwise the bits needed for {@code maximum - minimum} (0 when both are equal).
+     */
+    int bits() {
+<span class="fc bfc" id="L71" title="All 2 branches covered.">        if (kind == Kind.FLOAT) {</span>
+<span class="fc bfc" id="L72" title="All 2 branches covered.">            return doublePrecision ? DOUBLE_BITS : SINGLE_BITS;</span>
+        }
+<span class="fc" id="L74">        return Long.SIZE - Long.numberOfLeadingZeros(maximum - minimum);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

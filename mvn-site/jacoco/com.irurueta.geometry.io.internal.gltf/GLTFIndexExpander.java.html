@@ -1,0 +1,403 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GLTFIndexExpander.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.gltf</a> &gt; <span class="el_source">GLTFIndexExpander.java</span></div><h1>GLTFIndexExpander.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.gltf;
+
+import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.PrimitiveType;
+import java.io.IOException;
+
+/**
+ * Converts the indices of a glTF primitive into the indices of a list of points, lines or triangles, which are the
+ * ones that {@link DataChunk} holds: triangle strips, triangle fans, line strips and line loops become independent
+ * triangles and lines, keeping the winding of the specification (the triangles of a strip alternate their first two
+ * vertices).
+ * &lt;p&gt;
+ * Indices are read and emitted one by one, from a source that reads them by blocks and to a sink that stores them in an
+ * array or in a staging file, so the same code serves primitives that fit in the heap and the ones that do not, and the
+ * only values kept are the ones that the next primitive needs (at most 3). The indices of a primitive that has none
+ * are the numbers of its vertices.
+ */
+final class GLTFIndexExpander {
+
+    /**
+     * Start of the message of a mode that is not valid.
+     */
+    private static final String INVALID_MODE = &quot;Invalid primitive mode &quot;;
+
+    /**
+     * Message of an index that is read past the end of the source.
+     */
+    private static final String OUT_OF_RANGE = &quot;Index out of range&quot;;
+
+    /**
+     * Number of indices read at once.
+     */
+    private static final int BLOCK_SIZE = 8192;
+
+    /**
+     * Number of indices of a line.
+     */
+    private static final int LINE_SIZE = 2;
+
+    /**
+     * Number of indices of a triangle.
+     */
+    private static final int TRIANGLE_SIZE = 3;
+
+    /**
+     * Not instantiable.
+     */
+    private GLTFIndexExpander() {
+    }
+
+    /**
+     * Gets the type of the primitives that a glTF mode becomes.
+     *
+     * @param mode one of the {@code MODE_*} constants of {@link GLTFFormat}.
+     * @return points, lines or triangles.
+     * @throws GeometryDataException if the mode is not valid.
+     */
+    static PrimitiveType typeOf(final int mode) throws GeometryDataException {
+<span class="fc bfc" id="L75" title="All 4 branches covered.">        return switch (mode) {</span>
+<span class="fc" id="L76">            case GLTFFormat.MODE_POINTS -&gt; PrimitiveType.POINTS;</span>
+<span class="fc" id="L77">            case GLTFFormat.MODE_LINES, GLTFFormat.MODE_LINE_LOOP, GLTFFormat.MODE_LINE_STRIP -&gt; PrimitiveType.LINES;</span>
+            case GLTFFormat.MODE_TRIANGLES, GLTFFormat.MODE_TRIANGLE_STRIP, GLTFFormat.MODE_TRIANGLE_FAN -&gt;
+<span class="fc" id="L79">                    PrimitiveType.TRIANGLES;</span>
+<span class="fc" id="L80">            default -&gt; throw new GeometryDataException(INVALID_MODE + mode);</span>
+        };
+    }
+
+    /**
+     * Indicates whether the indices of a mode are the ones of the source, so that a primitive without indices does not
+     * need them.
+     *
+     * @param mode one of the {@code MODE_*} constants of {@link GLTFFormat}.
+     * @return true for points, lines and triangles.
+     */
+    static boolean isPlain(final int mode) {
+<span class="fc bfc" id="L92" title="All 6 branches covered.">        return mode == GLTFFormat.MODE_POINTS || mode == GLTFFormat.MODE_LINES || mode == GLTFFormat.MODE_TRIANGLES;</span>
+    }
+
+    /**
+     * Gets the number of indices after the conversion, checking that the source has enough of them.
+     *
+     * @param mode one of the {@code MODE_*} constants of {@link GLTFFormat}.
+     * @param n    number of indices (or of vertices, if the primitive has no indices) of the primitive.
+     * @return number of indices of the points, lines or triangles.
+     * @throws GeometryDataException if the number is not valid for the mode, or the result is too large.
+     */
+    static long expandedCount(final int mode, final long n) throws GeometryDataException {
+        try {
+<span class="fc bfc" id="L105" title="All 7 branches covered.">            return switch (mode) {</span>
+<span class="fc" id="L106">                case GLTFFormat.MODE_POINTS -&gt; n;</span>
+<span class="fc" id="L107">                case GLTFFormat.MODE_LINES -&gt; requireMultiple(n, LINE_SIZE, &quot;lines&quot;);</span>
+<span class="fc" id="L108">                case GLTFFormat.MODE_TRIANGLES -&gt; requireMultiple(n, TRIANGLE_SIZE, &quot;triangles&quot;);</span>
+<span class="fc" id="L109">                case GLTFFormat.MODE_LINE_STRIP -&gt; Math.multiplyExact(requireAtLeast(n, LINE_SIZE) - 1, LINE_SIZE);</span>
+<span class="fc" id="L110">                case GLTFFormat.MODE_LINE_LOOP -&gt; Math.multiplyExact(requireAtLeast(n, LINE_SIZE), LINE_SIZE);</span>
+                case GLTFFormat.MODE_TRIANGLE_STRIP, GLTFFormat.MODE_TRIANGLE_FAN -&gt;
+<span class="fc" id="L112">                        Math.multiplyExact(requireAtLeast(n, TRIANGLE_SIZE) - 2, TRIANGLE_SIZE);</span>
+<span class="fc" id="L113">                default -&gt; throw new GeometryDataException(INVALID_MODE + mode);</span>
+            };
+<span class="fc" id="L115">        } catch (final ArithmeticException e) {</span>
+<span class="fc" id="L116">            throw new GeometryDataException(&quot;Too many indices&quot;, e);</span>
+        }
+    }
+
+    /**
+     * Creates the source of the indices of a primitive.
+     *
+     * @param indices     accessor of the indices, or null if the primitive has none.
+     * @param n           number of indices, or of vertices if there are no indices.
+     * @param vertexCount number of vertices, which every index must be below.
+     * @return source of the indices.
+     */
+    static IndexSource source(final GLTFAccessorReader indices, final long n, final long vertexCount) {
+<span class="fc bfc" id="L129" title="All 2 branches covered.">        return indices == null ? new SequenceSource(n) : new AccessorSource(indices, vertexCount);</span>
+    }
+
+    /**
+     * Converts the indices of a primitive.
+     *
+     * @param mode   one of the {@code MODE_*} constants of {@link GLTFFormat}. The number of indices must have been
+     *               checked with {@link #expandedCount(int, long)}.
+     * @param n      number of indices of the source.
+     * @param source source of the indices.
+     * @param sink   receives the indices of the points, lines or triangles.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an index is out of range.
+     */
+    static void expand(final int mode, final long n, final IndexSource source, final IndexSink sink)
+            throws IOException, GeometryDataException {
+<span class="fc bfc" id="L145" title="All 5 branches covered.">        switch (mode) {</span>
+<span class="fc" id="L146">            case GLTFFormat.MODE_LINE_STRIP -&gt; lineStrip(n, source, sink, false);</span>
+<span class="fc" id="L147">            case GLTFFormat.MODE_LINE_LOOP -&gt; lineStrip(n, source, sink, true);</span>
+<span class="fc" id="L148">            case GLTFFormat.MODE_TRIANGLE_STRIP -&gt; triangleStrip(n, source, sink);</span>
+<span class="fc" id="L149">            case GLTFFormat.MODE_TRIANGLE_FAN -&gt; triangleFan(n, source, sink);</span>
+            default -&gt; {
+<span class="fc bfc" id="L151" title="All 2 branches covered.">                for (var i = 0L; i &lt; n; i++) {</span>
+<span class="fc" id="L152">                    sink.accept(source.next());</span>
+                }
+            }
+        }
+<span class="fc" id="L156">    }</span>
+
+    /**
+     * Converts a line strip or a line loop.
+     *
+     * @param n      number of indices of the source.
+     * @param source source of the indices.
+     * @param sink   receives the indices of the lines.
+     * @param loop   true to close the strip with a line from the last vertex to the first.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an index is out of range.
+     */
+    private static void lineStrip(final long n, final IndexSource source, final IndexSink sink, final boolean loop)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L170">        final var first = source.next();</span>
+<span class="fc" id="L171">        var previous = first;</span>
+<span class="fc bfc" id="L172" title="All 2 branches covered.">        for (var i = 1L; i &lt; n; i++) {</span>
+<span class="fc" id="L173">            final var current = source.next();</span>
+<span class="fc" id="L174">            sink.accept(previous);</span>
+<span class="fc" id="L175">            sink.accept(current);</span>
+<span class="fc" id="L176">            previous = current;</span>
+        }
+<span class="fc bfc" id="L178" title="All 2 branches covered.">        if (loop) {</span>
+<span class="fc" id="L179">            sink.accept(previous);</span>
+<span class="fc" id="L180">            sink.accept(first);</span>
+        }
+<span class="fc" id="L182">    }</span>
+
+    /**
+     * Converts a triangle strip.
+     *
+     * @param n      number of indices of the source.
+     * @param source source of the indices.
+     * @param sink   receives the indices of the triangles.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an index is out of range.
+     */
+    private static void triangleStrip(final long n, final IndexSource source, final IndexSink sink)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L195">        var a = source.next();</span>
+<span class="fc" id="L196">        var b = source.next();</span>
+<span class="fc bfc" id="L197" title="All 2 branches covered.">        for (var i = 2L; i &lt; n; i++) {</span>
+<span class="fc" id="L198">            final var c = source.next();</span>
+            // odd triangles swap their first two vertices to keep the winding
+<span class="fc bfc" id="L200" title="All 2 branches covered.">            sink.accept((i &amp; 1) == 0 ? a : b);</span>
+<span class="fc bfc" id="L201" title="All 2 branches covered.">            sink.accept((i &amp; 1) == 0 ? b : a);</span>
+<span class="fc" id="L202">            sink.accept(c);</span>
+<span class="fc" id="L203">            a = b;</span>
+<span class="fc" id="L204">            b = c;</span>
+        }
+<span class="fc" id="L206">    }</span>
+
+    /**
+     * Converts a triangle fan.
+     *
+     * @param n      number of indices of the source.
+     * @param source source of the indices.
+     * @param sink   receives the indices of the triangles.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an index is out of range.
+     */
+    private static void triangleFan(final long n, final IndexSource source, final IndexSink sink)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L219">        final var first = source.next();</span>
+<span class="fc" id="L220">        var b = source.next();</span>
+<span class="fc bfc" id="L221" title="All 2 branches covered.">        for (var i = 2L; i &lt; n; i++) {</span>
+<span class="fc" id="L222">            final var c = source.next();</span>
+<span class="fc" id="L223">            sink.accept(first);</span>
+<span class="fc" id="L224">            sink.accept(b);</span>
+<span class="fc" id="L225">            sink.accept(c);</span>
+<span class="fc" id="L226">            b = c;</span>
+        }
+<span class="fc" id="L228">    }</span>
+
+    /**
+     * Checks that a number is a multiple of a size.
+     *
+     * @param n    number to be checked.
+     * @param size size of each primitive.
+     * @param name name of the primitives for the message.
+     * @return the number.
+     * @throws GeometryDataException if it is not a multiple.
+     */
+    private static long requireMultiple(final long n, final int size, final String name) throws GeometryDataException {
+<span class="fc bfc" id="L240" title="All 2 branches covered.">        if (n % size != 0) {</span>
+<span class="fc" id="L241">            throw new GeometryDataException(&quot;The number of indices of the &quot; + name + &quot; is not a multiple of &quot; + size);</span>
+        }
+<span class="fc" id="L243">        return n;</span>
+    }
+
+    /**
+     * Checks that a number is at least a minimum.
+     *
+     * @param n       number to be checked.
+     * @param minimum minimum accepted.
+     * @return the number.
+     * @throws GeometryDataException if it is lower.
+     */
+    private static long requireAtLeast(final long n, final int minimum) throws GeometryDataException {
+<span class="fc bfc" id="L255" title="All 2 branches covered.">        if (n &lt; minimum) {</span>
+<span class="fc" id="L256">            throw new GeometryDataException(&quot;A strip, fan or loop needs at least &quot; + minimum + &quot; indices&quot;);</span>
+        }
+<span class="fc" id="L258">        return n;</span>
+    }
+
+    /**
+     * Reads the indices of a primitive one by one.
+     */
+    @FunctionalInterface
+    interface IndexSource {
+
+        /**
+         * Gets the next index.
+         *
+         * @return index, which is a valid vertex.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the index is out of range or the data cannot be read.
+         */
+        int next() throws IOException, GeometryDataException;
+    }
+
+    /**
+     * Receives indices.
+     */
+    @FunctionalInterface
+    interface IndexSink {
+
+        /**
+         * Receives an index.
+         *
+         * @param index index.
+         * @throws IOException if an I/O error occurs.
+         */
+        void accept(int index) throws IOException;
+    }
+
+    /**
+     * Source of the numbers 0, 1, 2... for primitives without indices.
+     */
+    private static final class SequenceSource implements IndexSource {
+
+        /**
+         * Number of values.
+         */
+        private final long count;
+
+        /**
+         * Next value.
+         */
+        private long next;
+
+        /**
+         * Constructor.
+         *
+         * @param count number of values.
+         */
+<span class="fc" id="L312">        SequenceSource(final long count) {</span>
+<span class="fc" id="L313">            this.count = count;</span>
+<span class="fc" id="L314">        }</span>
+
+        /**
+         * Gets the next number.
+         *
+         * @return number.
+         * @throws GeometryDataException if there are no more numbers or it does not fit in an int.
+         */
+        @Override
+        public int next() throws GeometryDataException {
+<span class="pc bpc" id="L324" title="1 of 4 branches missed.">            if (next &gt;= count || next &gt; Integer.MAX_VALUE) {</span>
+<span class="fc" id="L325">                throw new GeometryDataException(OUT_OF_RANGE);</span>
+            }
+<span class="fc" id="L327">            return (int) next++;</span>
+        }
+    }
+
+    /**
+     * Source that reads the indices of an accessor by blocks, and checks them.
+     */
+    private static final class AccessorSource implements IndexSource {
+
+        /**
+         * Accessor of the indices.
+         */
+        private final GLTFAccessorReader accessor;
+
+        /**
+         * Number of vertices.
+         */
+        private final long vertexCount;
+
+        /**
+         * Block of indices.
+         */
+<span class="fc" id="L349">        private final int[] block = new int[BLOCK_SIZE];</span>
+
+        /**
+         * Position of the accessor of the first index of the block.
+         */
+        private long blockStart;
+
+        /**
+         * Number of indices of the block.
+         */
+        private int blockLength;
+
+        /**
+         * Position in the block of the next index.
+         */
+        private int blockPosition;
+
+        /**
+         * Constructor.
+         *
+         * @param accessor    accessor of the indices.
+         * @param vertexCount number of vertices.
+         */
+<span class="fc" id="L372">        AccessorSource(final GLTFAccessorReader accessor, final long vertexCount) {</span>
+<span class="fc" id="L373">            this.accessor = accessor;</span>
+<span class="fc" id="L374">            this.vertexCount = vertexCount;</span>
+<span class="fc" id="L375">        }</span>
+
+        /**
+         * Gets the next index.
+         *
+         * @return index.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if there are no more indices or the index is not a vertex.
+         */
+        @Override
+        public int next() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L386" title="All 2 branches covered.">            if (blockPosition &gt;= blockLength) {</span>
+<span class="fc" id="L387">                blockStart += blockLength;</span>
+<span class="fc" id="L388">                blockLength = (int) Math.min(BLOCK_SIZE, accessor.getCount() - blockStart);</span>
+<span class="pc bpc" id="L389" title="1 of 2 branches missed.">                if (blockLength &lt;= 0) {</span>
+<span class="nc" id="L390">                    throw new GeometryDataException(OUT_OF_RANGE);</span>
+                }
+<span class="fc" id="L392">                accessor.readInts(blockStart, blockLength, block, 0);</span>
+<span class="fc" id="L393">                blockPosition = 0;</span>
+            }
+<span class="fc" id="L395">            final var index = block[blockPosition++];</span>
+<span class="pc bpc" id="L396" title="1 of 4 branches missed.">            if (index &lt; 0 || index &gt;= vertexCount) {</span>
+<span class="fc" id="L397">                throw new GeometryDataException(&quot;The index &quot; + index + &quot; is not a vertex: there are &quot; + vertexCount);</span>
+            }
+<span class="fc" id="L399">            return index;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

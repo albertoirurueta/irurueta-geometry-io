@@ -1,0 +1,360 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>USDABlendShape.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.usd</a> &gt; <span class="el_source">USDABlendShape.java</span></div><h1>USDABlendShape.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.usd;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import com.irurueta.geometry.io.internal.core.StagedGather;
+import com.irurueta.geometry.io.internal.core.StagedMesh;
+import java.io.IOException;
+import java.util.Arrays;
+
+/**
+ * Stages a {@code BlendShape} prim as one delta of position, and optionally of normal, for each point of a mesh.
+ * &lt;p&gt;
+ * Without {@code pointIndices} the offsets are already in the order of the points. With them, the points that they do
+ * not name get a delta of 0, and a point that is named several times gets its last offset. Indices that are not
+ * ascending are sorted in blocks of limited size, which are written to a temporary {@link ChunkStaging} and merged by a
+ * {@link USDAIndexMerge}. The offsets are then gathered for one block of points at a time, so memory does not depend
+ * on the number of points or of offsets.
+ */
+final class USDABlendShape {
+
+    /**
+     * Number of values of an offset.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * Start of the messages that give a count.
+     */
+    private static final String THERE_ARE = &quot;There are &quot;;
+
+    /**
+     * End of the messages that give a number of offsets.
+     */
+    private static final String OFFSETS = &quot; offsets&quot;;
+
+    /**
+     * Number of indices of each block that is read or sorted, and of points of each block that is written.
+     */
+    private static final int BLOCK_SIZE = 65_536;
+
+    /**
+     * Number of indices that all the windows of the merge hold together.
+     */
+    private static final int TOTAL_WINDOW_SIZE = 262_144;
+
+    /**
+     * Constructor.
+     * Prevents instantiation.
+     */
+    private USDABlendShape() {
+    }
+
+    /**
+     * Stages the deltas of a shape.
+     * &lt;p&gt;
+     * The file access of the source staging is opened and closed by this method. Only the files of the result remain,
+     * and none if this method fails.
+     *
+     * @param path   path of the prim of the shape, for the messages of the errors.
+     * @param source staging that holds the arrays of the shape, whose writing has ended.
+     * @param shape  arrays of the shape.
+     * @param points number of points of the mesh.
+     * @return the deltas, which the caller must close.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the lengths of the arrays do not match, a point index is out of range, or the
+     *                               points cannot be numbered with an {@code int}.
+     */
+    static Result stage(final String path, final ChunkStaging source, final Shape shape, final long points)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L85">        return stage(path, source, shape, points, BLOCK_SIZE, TOTAL_WINDOW_SIZE);</span>
+    }
+
+    /**
+     * Stages the deltas of a shape with blocks and windows of given sizes.
+     *
+     * @param path            path of the prim of the shape.
+     * @param source          staging that holds the arrays of the shape.
+     * @param shape           arrays of the shape.
+     * @param points          number of points of the mesh.
+     * @param blockSize       number of indices or points of each block, 1 or more.
+     * @param totalWindowSize number of indices that the windows of the merge share.
+     * @return the deltas, which the caller must close.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the arrays are not valid.
+     */
+    static Result stage(final String path, final ChunkStaging source, final Shape shape, final long points,
+                        final int blockSize, final int totalWindowSize) throws IOException, GeometryDataException {
+        try {
+<span class="fc" id="L104">            check(shape, points);</span>
+<span class="fc" id="L105">            final var positions = new ChunkStaging();</span>
+<span class="fc bfc" id="L106" title="All 2 branches covered.">            final var normals = shape.normalOffsets() != null ? new ChunkStaging() : null;</span>
+<span class="fc" id="L107">            var success = false;</span>
+<span class="fc" id="L108">            try (var sorted = new Sorted()) {</span>
+<span class="fc" id="L109">                source.openFileAccess();</span>
+<span class="fc" id="L110">                USDAIndexMerge merge = null;</span>
+<span class="fc bfc" id="L111" title="All 2 branches covered.">                if (shape.pointIndices() != null) {</span>
+<span class="fc" id="L112">                    merge = merge(source, shape.pointIndices(), points, sorted.staging, blockSize);</span>
+<span class="fc" id="L113">                    merge.start(totalWindowSize);</span>
+                }
+<span class="fc" id="L115">                write(source, shape, merge, points, blockSize, positions, normals);</span>
+<span class="fc" id="L116">                success = true;</span>
+<span class="fc bfc" id="L117" title="All 2 branches covered.">                return new Result(array(positions, points), normals != null ? array(normals, points) : null);</span>
+            } finally {
+<span class="fc" id="L119">                source.closeFileAccess();</span>
+<span class="fc bfc" id="L120" title="All 2 branches covered.">                if (!success) {</span>
+<span class="fc" id="L121">                    positions.close();</span>
+<span class="pc bpc" id="L122" title="1 of 2 branches missed.">                    if (normals != null) {</span>
+<span class="nc" id="L123">                        normals.close();</span>
+                    }
+                }
+            }
+<span class="fc" id="L127">        } catch (final GeometryDataException e) {</span>
+<span class="fc" id="L128">            throw new GeometryDataException(&quot;Prim &quot; + path + &quot;: &quot; + e.getMessage(), e);</span>
+        }
+    }
+
+    /**
+     * Checks the lengths of the arrays of a shape.
+     *
+     * @param shape  arrays of the shape.
+     * @param points number of points of the mesh.
+     * @throws GeometryDataException if they do not match.
+     */
+    private static void check(final Shape shape, final long points) throws GeometryDataException {
+<span class="fc bfc" id="L140" title="All 2 branches covered.">        if (points &gt; Integer.MAX_VALUE) {</span>
+<span class="fc" id="L141">            throw new GeometryDataException(THERE_ARE + points + &quot; points, which cannot be numbered&quot;);</span>
+        }
+<span class="fc" id="L143">        final var count = shape.offsets().count();</span>
+<span class="fc bfc" id="L144" title="All 2 branches covered.">        if (count % XYZ != 0) {</span>
+<span class="fc" id="L145">            throw new GeometryDataException(&quot;The offsets do not have 3 values each&quot;);</span>
+        }
+<span class="fc bfc" id="L147" title="All 4 branches covered.">        if (shape.normalOffsets() != null &amp;&amp; shape.normalOffsets().count() != count) {</span>
+<span class="fc" id="L148">            throw new GeometryDataException(THERE_ARE + shape.normalOffsets().count() / XYZ</span>
+                    + &quot; normal offsets and &quot; + count / XYZ + OFFSETS);
+        }
+<span class="fc" id="L151">        final var indices = shape.pointIndices();</span>
+<span class="fc bfc" id="L152" title="All 2 branches covered.">        if (indices == null) {</span>
+<span class="fc bfc" id="L153" title="All 2 branches covered.">            if (count / XYZ != points) {</span>
+<span class="fc" id="L154">                throw new GeometryDataException(THERE_ARE + count / XYZ + OFFSETS + &quot; and &quot; + points + &quot; points&quot;);</span>
+            }
+<span class="fc bfc" id="L156" title="All 2 branches covered.">        } else if (indices.count() != count / XYZ) {</span>
+<span class="fc" id="L157">            throw new GeometryDataException(THERE_ARE + indices.count() + &quot; point indices and &quot; + count / XYZ</span>
+                    + OFFSETS);
+<span class="pc bpc" id="L159" title="1 of 2 branches missed.">        } else if (indices.count() &gt; Integer.MAX_VALUE) {</span>
+<span class="nc" id="L160">            throw new GeometryDataException(&quot;There are too many point indices: &quot; + indices.count());</span>
+        }
+<span class="fc" id="L162">    }</span>
+
+    /**
+     * Prepares the merge that visits the point indices in ascending order, with the position of each one in the array as
+     * its payload.
+     *
+     * @param source    staging that holds the indices, with its file access open.
+     * @param indices   point indices.
+     * @param points    number of points of the mesh.
+     * @param sorted    receives the sorted blocks, if the indices are not ascending.
+     * @param blockSize number of indices of each block.
+     * @return the merge, which has not been started.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the indices cannot be read or one is out of range.
+     */
+    private static USDAIndexMerge merge(final ChunkStaging source, final USDAModel.StagedArray indices,
+                                        final long points, final ChunkStaging sorted, final int blockSize)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L180">        final var result = new USDAIndexMerge();</span>
+<span class="fc" id="L181">        final var count = indices.count();</span>
+<span class="fc" id="L182">        var ascending = true;</span>
+<span class="fc" id="L183">        var previous = 0;</span>
+<span class="fc bfc" id="L184" title="All 2 branches covered.">        for (var done = 0L; done &lt; count; done += blockSize) {</span>
+<span class="fc" id="L185">            final var block = read(source, indices, done, blockSize);</span>
+<span class="fc bfc" id="L186" title="All 2 branches covered.">            for (final var index : block) {</span>
+<span class="fc bfc" id="L187" title="All 4 branches covered.">                if (index &lt; 0 || index &gt;= points) {</span>
+<span class="fc" id="L188">                    throw new GeometryDataException(&quot;Point index out of range: &quot; + index);</span>
+                }
+<span class="fc bfc" id="L190" title="All 2 branches covered.">                ascending &amp;= index &gt;= previous;</span>
+<span class="fc" id="L191">                previous = index;</span>
+            }
+        }
+<span class="fc bfc" id="L194" title="All 2 branches covered.">        if (ascending) {</span>
+<span class="fc" id="L195">            result.add(source, indices.offset(), count, 0);</span>
+<span class="fc" id="L196">            return result;</span>
+        }
+
+<span class="fc" id="L199">        sorted.begin();</span>
+<span class="fc" id="L200">        var run = 0;</span>
+<span class="fc bfc" id="L201" title="All 2 branches covered.">        for (var done = 0L; done &lt; count; done += blockSize) {</span>
+<span class="fc" id="L202">            final var block = read(source, indices, done, blockSize);</span>
+            // the position in the low bits keeps the order of the repeated points
+<span class="fc" id="L204">            final var keys = new long[block.length];</span>
+<span class="fc bfc" id="L205" title="All 2 branches covered.">            for (var i = 0; i &lt; block.length; i++) {</span>
+<span class="fc" id="L206">                keys[i] = ((long) block[i] &lt;&lt; Integer.SIZE) | (done + i);</span>
+            }
+<span class="fc" id="L208">            Arrays.sort(keys);</span>
+<span class="fc" id="L209">            final var offset = sorted.position();</span>
+<span class="fc bfc" id="L210" title="All 2 branches covered.">            for (final var key : keys) {</span>
+<span class="fc" id="L211">                sorted.putInt((int) (key &gt;&gt;&gt; Integer.SIZE));</span>
+<span class="fc" id="L212">                sorted.putInt((int) key);</span>
+            }
+<span class="fc" id="L214">            result.addPairs(sorted, offset, keys.length, run++);</span>
+        }
+<span class="fc" id="L216">        sorted.end();</span>
+<span class="fc" id="L217">        sorted.openFileAccess();</span>
+<span class="fc" id="L218">        return result;</span>
+    }
+
+    /**
+     * Reads a block of point indices.
+     *
+     * @param source    staging that holds the indices.
+     * @param indices   point indices.
+     * @param done      number of indices before the block.
+     * @param blockSize largest number of indices of the block.
+     * @return the indices of the block.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the staging ends before the indices.
+     */
+    private static int[] read(final ChunkStaging source, final USDAModel.StagedArray indices, final long done,
+                              final int blockSize) throws IOException, GeometryDataException {
+<span class="fc" id="L234">        return source.readInts(indices.offset() + done * Integer.BYTES, Integer.BYTES,</span>
+<span class="fc" id="L235">                (int) Math.min(blockSize, indices.count() - done));</span>
+    }
+
+    /**
+     * Writes the deltas of every point.
+     *
+     * @param source    staging that holds the arrays of the shape.
+     * @param shape     arrays of the shape.
+     * @param merge     merge of the point indices, or null if the shape has none.
+     * @param points    number of points of the mesh.
+     * @param blockSize number of points of each block.
+     * @param positions receives the deltas of the positions.
+     * @param normals   receives the deltas of the normals, or null.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the arrays cannot be read.
+     */
+    private static void write(final ChunkStaging source, final Shape shape, final USDAIndexMerge merge,
+                              final long points, final int blockSize, final ChunkStaging positions,
+                              final ChunkStaging normals) throws IOException, GeometryDataException {
+<span class="fc" id="L254">        positions.begin();</span>
+<span class="fc bfc" id="L255" title="All 2 branches covered.">        if (normals != null) {</span>
+<span class="fc" id="L256">            normals.begin();</span>
+        }
+<span class="fc bfc" id="L258" title="All 2 branches covered.">        for (var done = 0L; done &lt; points; done += blockSize) {</span>
+            // position of the offset of each point of the block, or -1 if it has none
+<span class="fc" id="L260">            final var elements = new int[(int) Math.min(blockSize, points - done)];</span>
+<span class="fc bfc" id="L261" title="All 2 branches covered.">            for (var i = 0; i &lt; elements.length; i++) {</span>
+<span class="fc" id="L262">                final var point = (int) (done + i);</span>
+<span class="fc bfc" id="L263" title="All 2 branches covered.">                if (merge == null) {</span>
+<span class="fc" id="L264">                    elements[i] = point;</span>
+<span class="fc" id="L265">                    continue;</span>
+                }
+<span class="fc" id="L267">                elements[i] = -1;</span>
+<span class="fc bfc" id="L268" title="All 4 branches covered.">                while (merge.hasValue() &amp;&amp; merge.value() == point) {</span>
+<span class="fc" id="L269">                    elements[i] = merge.payload();</span>
+<span class="fc" id="L270">                    merge.advance();</span>
+                }
+            }
+<span class="fc" id="L273">            write(source, shape.offsets(), elements, positions);</span>
+<span class="fc bfc" id="L274" title="All 2 branches covered.">            if (normals != null) {</span>
+<span class="fc" id="L275">                write(source, shape.normalOffsets(), elements, normals);</span>
+            }
+        }
+<span class="fc" id="L278">        positions.end();</span>
+<span class="fc bfc" id="L279" title="All 2 branches covered.">        if (normals != null) {</span>
+<span class="fc" id="L280">            normals.end();</span>
+        }
+<span class="fc" id="L282">    }</span>
+
+    /**
+     * Writes the deltas of a block of points.
+     *
+     * @param source   staging that holds the offsets.
+     * @param offsets  offsets.
+     * @param elements position of the offset of each point, or -1.
+     * @param target   receives the deltas.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the offsets cannot be read.
+     */
+    private static void write(final ChunkStaging source, final USDAModel.StagedArray offsets, final int[] elements,
+                              final ChunkStaging target) throws IOException, GeometryDataException {
+<span class="fc" id="L296">        final var values = new float[elements.length * XYZ];</span>
+<span class="fc" id="L297">        StagedGather.gather(offsets.offset(), elements, elements.length, XYZ * Float.BYTES, XYZ, source::readFloats,</span>
+                values);
+<span class="fc bfc" id="L299" title="All 2 branches covered.">        for (final var value : values) {</span>
+<span class="fc" id="L300">            target.putFloat(value);</span>
+        }
+<span class="fc" id="L302">    }</span>
+
+    /**
+     * Describes the staged deltas as an array of a mesh indexed by position.
+     *
+     * @param staging staging with the deltas.
+     * @param points  number of points.
+     * @return the array.
+     */
+    private static StagedMesh.StagedArray array(final ChunkStaging staging, final long points) {
+<span class="fc" id="L312">        return new StagedMesh.StagedArray(StagedMesh.ArrayKind.POSITIONS, null, staging, 0L, points, XYZ,</span>
+                StagedMesh.BY_VERTEX);
+    }
+
+    /**
+     * Arrays of a {@code BlendShape} prim, as they are staged: floats for the offsets and integers for the indices.
+     *
+     * @param offsets       {@code offsets}.
+     * @param normalOffsets {@code normalOffsets}, or null.
+     * @param pointIndices  {@code pointIndices}, or null if there is one offset for each point.
+     */
+<span class="fc" id="L323">    record Shape(USDAModel.StagedArray offsets, USDAModel.StagedArray normalOffsets,</span>
+                 USDAModel.StagedArray pointIndices) {
+    }
+
+    /**
+     * Staged deltas of a shape, one for each point. Closing it deletes their temporary files.
+     *
+     * @param positions deltas of the positions.
+     * @param normals   deltas of the normals, or null.
+     */
+<span class="fc" id="L333">    record Result(StagedMesh.StagedArray positions, StagedMesh.StagedArray normals) implements AutoCloseable {</span>
+
+        @Override
+        public void close() {
+<span class="fc" id="L337">            positions.staging().close();</span>
+<span class="fc bfc" id="L338" title="All 2 branches covered.">            if (normals != null) {</span>
+<span class="fc" id="L339">                normals.staging().close();</span>
+            }
+<span class="fc" id="L341">        }</span>
+    }
+
+    /**
+     * Temporary file of the sorted blocks, deleted when the shape has been staged.
+     */
+<span class="fc" id="L347">    private static final class Sorted implements AutoCloseable {</span>
+
+        /**
+         * Staging of the file, which is only created if it is written.
+         */
+<span class="fc" id="L352">        private final ChunkStaging staging = new ChunkStaging();</span>
+
+        @Override
+        public void close() {
+<span class="fc" id="L356">            staging.close();</span>
+<span class="fc" id="L357">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

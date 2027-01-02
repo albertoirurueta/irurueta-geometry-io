@@ -1,0 +1,269 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>USDAIndexMerge.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.usd</a> &gt; <span class="el_source">USDAIndexMerge.java</span></div><h1>USDAIndexMerge.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.usd;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.PriorityQueue;
+
+/**
+ * Visits in ascending order the values of several staged runs of integers, each of which is already ascending. Every run
+ * has a tag, and equal values are visited from the lowest tag to the highest one and, inside a run, in its order.
+ * &lt;p&gt;
+ * Each value also has a payload: its position in its run, or the integer that follows it if the run is made of pairs.
+ * &lt;p&gt;
+ * Runs are read through windows that share a total size, and a heap merges them, so memory does not depend on the
+ * number of values. The runs are added first, then {@link #start(int)} is called once. The file accesses of the
+ * stagings must be open while the values are visited. Instances are not thread safe.
+ */
+<span class="fc" id="L36">final class USDAIndexMerge {</span>
+
+    /**
+     * Largest number of values of a window.
+     */
+    private static final int MAX_WINDOW_SIZE = 4096;
+
+    /**
+     * Smallest number of values of a window.
+     */
+    private static final int MIN_WINDOW_SIZE = 16;
+
+    /**
+     * Runs that have been added and not started.
+     */
+<span class="fc" id="L51">    private final List&lt;Run&gt; added = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Runs that have values left, the one with the lowest value first and, for equal values, the one with the lowest
+     * tag.
+     */
+<span class="fc" id="L57">    private final PriorityQueue&lt;Run&gt; runs = new PriorityQueue&lt;&gt;(</span>
+<span class="fc" id="L58">            Comparator.&lt;Run&gt;comparingInt(run -&gt; run.value).thenComparingInt(run -&gt; run.tag));</span>
+
+    /**
+     * Adds an ascending run of values. The payload of each one is its position in the run.
+     *
+     * @param staging staging that holds the run.
+     * @param offset  position in bytes of the first value.
+     * @param count   number of values. A run without values is ignored.
+     * @param tag     tag of the run.
+     */
+    void add(final ChunkStaging staging, final long offset, final long count, final int tag) {
+<span class="fc bfc" id="L69" title="All 2 branches covered.">        if (count &gt; 0) {</span>
+<span class="fc" id="L70">            added.add(new Run(staging, offset, count, tag, 1));</span>
+        }
+<span class="fc" id="L72">    }</span>
+
+    /**
+     * Adds a run of pairs of value and payload, ascending by value.
+     *
+     * @param staging staging that holds the run.
+     * @param offset  position in bytes of the first value.
+     * @param count   number of pairs. A run without pairs is ignored.
+     * @param tag     tag of the run.
+     */
+    void addPairs(final ChunkStaging staging, final long offset, final long count, final int tag) {
+<span class="pc bpc" id="L83" title="1 of 2 branches missed.">        if (count &gt; 0) {</span>
+<span class="fc" id="L84">            added.add(new Run(staging, offset, count, tag, 2));</span>
+        }
+<span class="fc" id="L86">    }</span>
+
+    /**
+     * Reads the first window of every run, after which the lowest value can be asked for.
+     *
+     * @param totalWindowSize number of values that the windows share.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a staging ends before the values.
+     */
+    void start(final int totalWindowSize) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L96" title="All 2 branches covered.">        if (added.isEmpty()) {</span>
+<span class="fc" id="L97">            return;</span>
+        }
+<span class="fc" id="L99">        final var windowSize = Math.clamp(totalWindowSize / added.size(), MIN_WINDOW_SIZE, MAX_WINDOW_SIZE);</span>
+<span class="fc bfc" id="L100" title="All 2 branches covered.">        for (final var run : added) {</span>
+<span class="fc" id="L101">            run.windowSize = windowSize;</span>
+<span class="fc" id="L102">            run.advance();</span>
+<span class="fc" id="L103">            runs.add(run);</span>
+<span class="fc" id="L104">        }</span>
+<span class="fc" id="L105">        added.clear();</span>
+<span class="fc" id="L106">    }</span>
+
+    /**
+     * Tells whether there is a current value.
+     *
+     * @return false if every value has been passed.
+     */
+    boolean hasValue() {
+<span class="fc bfc" id="L114" title="All 2 branches covered.">        return !runs.isEmpty();</span>
+    }
+
+    /**
+     * Gets the current value, which is the lowest one left. There must be one.
+     *
+     * @return the value.
+     */
+    int value() {
+<span class="fc" id="L123">        return runs.element().value;</span>
+    }
+
+    /**
+     * Gets the tag of the run of the current value. There must be one.
+     *
+     * @return the tag.
+     */
+    int tag() {
+<span class="fc" id="L132">        return runs.element().tag;</span>
+    }
+
+    /**
+     * Gets the payload of the current value. There must be one.
+     *
+     * @return the payload.
+     */
+    int payload() {
+<span class="fc" id="L141">        return runs.element().payload;</span>
+    }
+
+    /**
+     * Passes the current value. There must be one.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a staging ends before the values.
+     */
+    void advance() throws IOException, GeometryDataException {
+<span class="fc" id="L151">        final var run = runs.remove();</span>
+<span class="fc bfc" id="L152" title="All 2 branches covered.">        if (run.advance()) {</span>
+<span class="fc" id="L153">            runs.add(run);</span>
+        }
+<span class="fc" id="L155">    }</span>
+
+    /**
+     * Forgets every run, so that there are no more values.
+     */
+    void clear() {
+<span class="fc" id="L161">        added.clear();</span>
+<span class="fc" id="L162">        runs.clear();</span>
+<span class="fc" id="L163">    }</span>
+
+    /**
+     * Ascending run of staged values, read through a window.
+     */
+    private static final class Run {
+
+        /**
+         * Staging that holds the run.
+         */
+        private final ChunkStaging staging;
+
+        /**
+         * Tag of the run.
+         */
+        private final int tag;
+
+        /**
+         * Number of integers of each value: 1, or 2 if a payload follows it.
+         */
+        private final int stride;
+
+        /**
+         * Position in bytes of the next value to be read into the window.
+         */
+        private long offset;
+
+        /**
+         * Number of values that have not been read into the window.
+         */
+        private long remaining;
+
+        /**
+         * Number of values that have been visited.
+         */
+        private long visited;
+
+        /**
+         * Number of values of a full window.
+         */
+        private int windowSize;
+
+        /**
+         * Integers of the window.
+         */
+<span class="fc" id="L208">        private int[] window = {};</span>
+
+        /**
+         * Position in the window of the next integer.
+         */
+        private int next;
+
+        /**
+         * Current value.
+         */
+        private int value;
+
+        /**
+         * Payload of the current value.
+         */
+        private int payload;
+
+        /**
+         * Constructor.
+         *
+         * @param staging staging that holds the run.
+         * @param offset  position in bytes of the first value.
+         * @param count   number of values.
+         * @param tag     tag of the run.
+         * @param stride  number of integers of each value.
+         */
+        private Run(final ChunkStaging staging, final long offset, final long count, final int tag,
+<span class="fc" id="L235">                    final int stride) {</span>
+<span class="fc" id="L236">            this.staging = staging;</span>
+<span class="fc" id="L237">            this.offset = offset;</span>
+<span class="fc" id="L238">            this.remaining = count;</span>
+<span class="fc" id="L239">            this.tag = tag;</span>
+<span class="fc" id="L240">            this.stride = stride;</span>
+<span class="fc" id="L241">        }</span>
+
+        /**
+         * Moves to the next value of the run.
+         *
+         * @return false if there are no more values.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the staging ends before the values.
+         */
+        private boolean advance() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L251" title="All 2 branches covered.">            if (next == window.length) {</span>
+<span class="fc bfc" id="L252" title="All 2 branches covered.">                if (remaining == 0) {</span>
+<span class="fc" id="L253">                    return false;</span>
+                }
+<span class="fc" id="L255">                final var n = (int) Math.min(windowSize, remaining);</span>
+<span class="fc" id="L256">                window = staging.readInts(offset, Integer.BYTES, n * stride);</span>
+<span class="fc" id="L257">                offset += (long) n * stride * Integer.BYTES;</span>
+<span class="fc" id="L258">                remaining -= n;</span>
+<span class="fc" id="L259">                next = 0;</span>
+            }
+<span class="fc" id="L261">            value = window[next];</span>
+<span class="fc bfc" id="L262" title="All 2 branches covered.">            payload = stride == 1 ? (int) visited : window[next + 1];</span>
+<span class="fc" id="L263">            next += stride;</span>
+<span class="fc" id="L264">            visited++;</span>
+<span class="fc" id="L265">            return true;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

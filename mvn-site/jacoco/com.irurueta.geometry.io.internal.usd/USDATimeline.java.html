@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>USDATimeline.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.usd</a> &gt; <span class="el_source">USDATimeline.java</span></div><h1>USDATimeline.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.usd;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import java.util.function.Function;
+
+/**
+ * Times of an animated layer: the rate of time codes, the range of the animation and the conversion of time codes to
+ * seconds, which are {@code (timeCode - start) / rate}.
+ * &lt;p&gt;
+ * The rate is {@code timeCodesPerSecond}, else {@code framesPerSecond}, else 24. The start is {@code startTimeCode}, or
+ * the earliest sample if it is not declared, and the end is {@code endTimeCode}, or the latest sample. Samples out of
+ * the range are converted as any other.
+ */
+final class USDATimeline {
+
+    /**
+     * Time codes per second of a layer that does not declare them.
+     */
+    private static final double DEFAULT_RATE = 24.0;
+
+    /**
+     * Time codes per second.
+     */
+    private final double rate;
+
+    /**
+     * Time code of the start.
+     */
+    private final double start;
+
+    /**
+     * Time code of the end.
+     */
+    private final double end;
+
+    /**
+     * Constructor.
+     *
+     * @param rate  time codes per second.
+     * @param start time code of the start.
+     * @param end   time code of the end.
+     */
+<span class="fc" id="L58">    private USDATimeline(final double rate, final double start, final double end) {</span>
+<span class="fc" id="L59">        this.rate = rate;</span>
+<span class="fc" id="L60">        this.start = start;</span>
+<span class="fc" id="L61">        this.end = end;</span>
+<span class="fc" id="L62">    }</span>
+
+    /**
+     * Creates the times of a layer.
+     * &lt;p&gt;
+     * A layer without samples gives the earliest sample as positive infinity and the latest one as negative infinity.
+     * Then a start that is not declared is 0, and an end that is not declared is the start. When only one of them is
+     * declared and all the samples are beyond it, the other one is the declared one, so the animation has no duration.
+     *
+     * @param timeCodesPerSecond declared {@code timeCodesPerSecond}, or null.
+     * @param framesPerSecond    declared {@code framesPerSecond}, or null.
+     * @param startTimeCode      declared {@code startTimeCode}, or null.
+     * @param endTimeCode        declared {@code endTimeCode}, or null.
+     * @param earliest           time code of the earliest sample of the layer.
+     * @param latest             time code of the latest sample of the layer.
+     * @param errors             creates the exception of an error from its message.
+     * @return the times.
+     * @throws GeometryDataException if the rate is not positive and finite, the start or the end is not finite, the
+     *                               end is lower than the start or the duration is not finite.
+     */
+    static USDATimeline of(final Double timeCodesPerSecond, final Double framesPerSecond, final Double startTimeCode,
+                           final Double endTimeCode, final double earliest, final double latest,
+                           final Function&lt;String, GeometryDataException&gt; errors) throws GeometryDataException {
+<span class="fc" id="L85">        var rate = DEFAULT_RATE;</span>
+<span class="fc bfc" id="L86" title="All 2 branches covered.">        if (timeCodesPerSecond != null) {</span>
+<span class="fc" id="L87">            rate = timeCodesPerSecond;</span>
+<span class="fc bfc" id="L88" title="All 2 branches covered.">        } else if (framesPerSecond != null) {</span>
+<span class="fc" id="L89">            rate = framesPerSecond;</span>
+        }
+<span class="fc bfc" id="L91" title="All 4 branches covered.">        if (!(rate &gt; 0.0 &amp;&amp; Double.isFinite(rate))) {</span>
+<span class="fc" id="L92">            throw errors.apply(&quot;The time codes per second must be positive and finite: &quot; + rate);</span>
+        }
+<span class="fc bfc" id="L94" title="All 2 branches covered.">        final var sampled = earliest &lt;= latest;</span>
+<span class="fc bfc" id="L95" title="All 2 branches covered.">        var start = sampled ? earliest : 0.0;</span>
+<span class="fc bfc" id="L96" title="All 2 branches covered.">        if (startTimeCode != null) {</span>
+<span class="fc" id="L97">            start = startTimeCode;</span>
+        }
+<span class="fc bfc" id="L99" title="All 2 branches covered.">        var end = sampled ? latest : start;</span>
+<span class="fc bfc" id="L100" title="All 2 branches covered.">        if (endTimeCode != null) {</span>
+<span class="fc" id="L101">            end = endTimeCode;</span>
+<span class="fc bfc" id="L102" title="All 2 branches covered.">            if (startTimeCode == null) {</span>
+                // the samples are all after the declared end
+<span class="fc" id="L104">                start = Math.min(start, end);</span>
+            }
+        } else {
+            // the samples are all before the declared start
+<span class="fc" id="L108">            end = Math.max(end, start);</span>
+        }
+<span class="fc bfc" id="L110" title="All 4 branches covered.">        if (!Double.isFinite(start) || !Double.isFinite(end)) {</span>
+<span class="fc" id="L111">            throw errors.apply(&quot;The start and end time codes must be finite: &quot; + start + &quot; and &quot; + end);</span>
+        }
+<span class="fc bfc" id="L113" title="All 2 branches covered.">        if (end &lt; start) {</span>
+<span class="fc" id="L114">            throw errors.apply(&quot;The end time code &quot; + end + &quot; is lower than the start time code &quot; + start);</span>
+        }
+<span class="fc bfc" id="L116" title="All 2 branches covered.">        if (!Double.isFinite((end - start) / rate)) {</span>
+<span class="fc" id="L117">            throw errors.apply(&quot;The duration of the animation is not finite&quot;);</span>
+        }
+<span class="fc" id="L119">        return new USDATimeline(rate, start, end);</span>
+    }
+
+    /**
+     * Gets the number of time codes per second.
+     *
+     * @return the rate.
+     */
+    double rate() {
+<span class="fc" id="L128">        return rate;</span>
+    }
+
+    /**
+     * Gets the time code of the start of the animation, which is at zero seconds.
+     *
+     * @return the start.
+     */
+    double start() {
+<span class="fc" id="L137">        return start;</span>
+    }
+
+    /**
+     * Gets the time code of the end of the animation.
+     *
+     * @return the end.
+     */
+    double end() {
+<span class="fc" id="L146">        return end;</span>
+    }
+
+    /**
+     * Gets the duration of the animation.
+     *
+     * @return duration in seconds, zero or more.
+     */
+    double duration() {
+<span class="fc" id="L155">        return seconds(end);</span>
+    }
+
+    /**
+     * Converts a time code into seconds.
+     *
+     * @param timeCode time code.
+     * @return seconds from the start of the animation, negative before it.
+     */
+    double seconds(final double timeCode) {
+<span class="fc" id="L165">        return (timeCode - start) / rate;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

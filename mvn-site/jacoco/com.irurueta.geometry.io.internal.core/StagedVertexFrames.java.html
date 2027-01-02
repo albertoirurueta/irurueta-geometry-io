@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>StagedVertexFrames.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">StagedVertexFrames.java</span></div><h1>StagedVertexFrames.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2027 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import com.irurueta.geometry.io.VertexFrames;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+
+/**
+ * Frames of a vertex animation that are in the file of a {@link VertexFrameStore}, read through its cache or, when only
+ * a few elements of a page are needed and the cache does not hold two frames, through a memory map of the file. Each
+ * frame is an offset of the file, where the x, y and z of every element are stored as little-endian
+ * {@code float} values.
+ * &lt;p&gt;
+ * Elements are visited in the order that is given, so that the elements of each page of the file are read together, and
+ * the page is loaded at most once for each frame that is read, even if the cache is smaller than the frame. The heap
+ * used is never larger than the cache, as the map is not in the heap. Reading does not allocate memory once the pages
+ * of the cache and the sections of the map have been created, and it is safe for several threads.
+ * &lt;p&gt;
+ * Closing these frames releases its reference to the store, which deletes its file when all its frames are closed.
+ */
+public final class StagedVertexFrames implements VertexFrames {
+
+    /**
+     * Number of values of each element.
+     */
+    private static final int COMPONENTS = 3;
+
+    /**
+     * Store that has the frames.
+     */
+    private final VertexFrameStore store;
+
+    /**
+     * Number of elements of each frame.
+     */
+    private final long elementCount;
+
+    /**
+     * Offset of each frame in the file of the store.
+     */
+    private final long[] frameOffsets;
+
+    /**
+     * Whether these frames have been closed.
+     */
+    private volatile boolean closed;
+
+    /**
+     * Constructor. The new instance holds a reference to the store until it is closed.
+     *
+     * @param store        store with the file that has the frames.
+     * @param elementCount number of elements of each frame.
+     * @param frameOffsets offset in bytes of each frame in the file, which must be multiples of 12. It is copied.
+     * @throws IllegalArgumentException if the store is null, the number of elements is negative or too large, there
+     *                                  are no frames, or an offset is negative or not a multiple of 12.
+     * @throws IllegalStateException    if the store is closed.
+     */
+<span class="fc" id="L72">    public StagedVertexFrames(final VertexFrameStore store, final long elementCount, final long[] frameOffsets) {</span>
+<span class="fc bfc" id="L73" title="All 2 branches covered.">        if (store == null) {</span>
+<span class="fc" id="L74">            throw new IllegalArgumentException(&quot;store must not be null&quot;);</span>
+        }
+<span class="fc bfc" id="L76" title="All 4 branches covered.">        if (elementCount &lt; 0 || elementCount &gt; Long.MAX_VALUE / VertexFrameStore.ELEMENT_BYTES) {</span>
+<span class="fc" id="L77">            throw new IllegalArgumentException(&quot;wrong number of elements: &quot; + elementCount);</span>
+        }
+<span class="fc bfc" id="L79" title="All 4 branches covered.">        if (frameOffsets == null || frameOffsets.length == 0) {</span>
+<span class="fc" id="L80">            throw new IllegalArgumentException(&quot;there must be at least one frame&quot;);</span>
+        }
+<span class="fc" id="L82">        final var copy = frameOffsets.clone();</span>
+<span class="fc bfc" id="L83" title="All 2 branches covered.">        for (final var offset : copy) {</span>
+<span class="fc bfc" id="L84" title="All 4 branches covered.">            if (offset &lt; 0 || offset % VertexFrameStore.ELEMENT_BYTES != 0) {</span>
+<span class="fc" id="L85">                throw new IllegalArgumentException(&quot;wrong offset of a frame: &quot; + offset);</span>
+            }
+        }
+<span class="fc" id="L88">        this.store = store;</span>
+<span class="fc" id="L89">        this.elementCount = elementCount;</span>
+<span class="fc" id="L90">        this.frameOffsets = copy;</span>
+<span class="fc" id="L91">        store.retain(getFrameBytes());</span>
+<span class="fc" id="L92">    }</span>
+
+    @Override
+    public int getFrameCount() {
+<span class="fc" id="L96">        return frameOffsets.length;</span>
+    }
+
+    @Override
+    public long getElementCount() {
+<span class="fc" id="L101">        return elementCount;</span>
+    }
+
+    @Override
+    public boolean isInMemory() {
+<span class="fc" id="L106">        return false;</span>
+    }
+
+    @Override
+    public void read(final int frame, final int[] elements, final int[] order, final float[] result) {
+<span class="fc bfc" id="L111" title="All 2 branches covered.">        if (closed) {</span>
+<span class="fc" id="L112">            throw new IllegalStateException(&quot;frames are closed&quot;);</span>
+        }
+<span class="fc bfc" id="L114" title="All 4 branches covered.">        if (frame &lt; 0 || frame &gt;= frameOffsets.length) {</span>
+<span class="fc" id="L115">            throw new IllegalArgumentException(&quot;there is no frame &quot; + frame);</span>
+        }
+<span class="fc bfc" id="L117" title="All 6 branches covered.">        if (elements == null || result == null || result.length / COMPONENTS &lt; elements.length) {</span>
+<span class="fc" id="L118">            throw new IllegalArgumentException(&quot;elements and a result with room for them are needed&quot;);</span>
+        }
+<span class="fc bfc" id="L120" title="All 4 branches covered.">        if (order != null &amp;&amp; order.length != elements.length) {</span>
+<span class="fc" id="L121">            throw new IllegalArgumentException(&quot;order must have one position for each element&quot;);</span>
+        }
+<span class="fc bfc" id="L123" title="All 2 branches covered.">        for (final var element : elements) {</span>
+<span class="fc bfc" id="L124" title="All 4 branches covered.">            if (element &lt; 0 || element &gt;= elementCount) {</span>
+<span class="fc" id="L125">                throw new IllegalArgumentException(&quot;there is no element &quot; + element);</span>
+            }
+        }
+        try {
+<span class="fc" id="L129">            var from = 0;</span>
+<span class="fc bfc" id="L130" title="All 2 branches covered.">            while (from &lt; elements.length) {</span>
+<span class="fc" id="L131">                from = store.copy(frameOffsets, elementCount, frame, elements, order, from, result);</span>
+            }
+<span class="fc" id="L133">        } catch (final InternalError e) {</span>
+            // this is how the virtual machine reports that a mapped file cannot be read. It can do it after the read,
+            // when the method of the store returns, so catching it there is not enough
+<span class="fc" id="L136">            throw new UncheckedIOException(new IOException(&quot;Cannot read the file of vertex frames&quot;, e));</span>
+<span class="fc" id="L137">        }</span>
+<span class="fc" id="L138">    }</span>
+
+    @Override
+    public synchronized void close() {
+<span class="fc bfc" id="L142" title="All 2 branches covered.">        if (!closed) {</span>
+<span class="fc" id="L143">            closed = true;</span>
+<span class="fc" id="L144">            store.release(getFrameBytes());</span>
+        }
+<span class="fc" id="L146">    }</span>
+
+    /**
+     * Gets the size of each frame.
+     *
+     * @return size in bytes.
+     */
+    private long getFrameBytes() {
+<span class="fc" id="L154">        return elementCount * VertexFrameStore.ELEMENT_BYTES;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

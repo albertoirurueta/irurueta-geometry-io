@@ -1,0 +1,446 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SceneCamera.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">SceneCamera.java</span></div><h1>SceneCamera.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+/**
+ * Camera of a {@link Scene}, as defined by 3D scene formats: a perspective or an orthographic projection with its
+ * clipping planes. Instances are immutable.
+ * &lt;p&gt;
+ * A camera looks towards -Z with +Y up in its own space (+X points to the right). Distances are expressed in the
+ * units of the scene and angles in radians. A perspective camera is defined by its vertical field of view or, as some
+ * formats do, by its horizontal one (see {@link #isHorizontal()}). The projection matrix of a camera can be built
+ * with the {@code perspective} and {@code orthographic} methods of {@code com.irurueta.geometry.Transform4x4}, which
+ * follow OpenGL conventions (depth between -1 and 1) and store matrices in column-major order. The values accepted by
+ * the factories of this class are the ones accepted by those methods.
+ * &lt;p&gt;
+ * {@code com.irurueta.geometry.PinholeCamera} is not used because it has no clipping planes, no orthographic
+ * projection and does not follow OpenGL conventions. This class is not named {@code Camera} because
+ * {@code irurueta-geometry} already has a type with that name.
+ * &lt;p&gt;
+ * This class is not related to {@link GeometryFeature#CAMERAS}, which refers to the cameras of a
+ * structure-from-motion reconstruction.
+ */
+public final class SceneCamera {
+
+    /**
+     * Description of the aspect ratio in error messages.
+     */
+    private static final String ASPECT_RATIO = &quot;aspect ratio&quot;;
+
+    /**
+     * Description of the vertical field of view in error messages.
+     */
+    private static final String VERTICAL_FIELD_OF_VIEW = &quot;vertical field of view&quot;;
+
+    /**
+     * Description of the horizontal field of view in error messages.
+     */
+    private static final String HORIZONTAL_FIELD_OF_VIEW = &quot;horizontal field of view&quot;;
+
+    /**
+     * Name of the camera, or {@code null} if it has none.
+     */
+    private final String name;
+
+    /**
+     * Type of projection.
+     */
+    private final Type type;
+
+    /**
+     * Vertical field of view in radians, or {@code NaN} if the camera is orthographic or it is defined by its
+     * horizontal field of view and has no aspect ratio.
+     */
+    private final double verticalFieldOfView;
+
+    /**
+     * Horizontal field of view in radians, or {@code NaN} if the camera is not defined by it.
+     */
+    private final double horizontalFieldOfView;
+
+    /**
+     * Width divided by height, or {@code NaN} if it is not available or the camera is orthographic.
+     */
+    private final double aspectRatio;
+
+    /**
+     * Half of the width of the view volume, or {@code NaN} if the camera is perspective.
+     */
+    private final double halfWidth;
+
+    /**
+     * Half of the height of the view volume, or {@code NaN} if the camera is perspective.
+     */
+    private final double halfHeight;
+
+    /**
+     * Distance to the near clipping plane.
+     */
+    private final double near;
+
+    /**
+     * Distance to the far clipping plane.
+     */
+    private final double far;
+
+    /**
+     * Constructor. Arguments must have already been validated.
+     *
+     * @param name       name of the camera, or {@code null}.
+     * @param type       type of projection.
+     * @param horizontal aspect ratio (possibly {@code NaN}) of a perspective camera, or half width of an
+     *                   orthographic one.
+     * @param vertical   vertical field of view of a perspective camera, or half height of an orthographic one.
+     * @param near       distance to the near clipping plane.
+     * @param far        distance to the far clipping plane.
+     */
+    private SceneCamera(final String name, final Type type, final double horizontal, final double vertical,
+<span class="fc" id="L111">            final double near, final double far) {</span>
+<span class="fc" id="L112">        this.name = name;</span>
+<span class="fc" id="L113">        this.type = type;</span>
+<span class="fc bfc" id="L114" title="All 2 branches covered.">        if (type == Type.PERSPECTIVE) {</span>
+<span class="fc" id="L115">            verticalFieldOfView = vertical;</span>
+<span class="fc" id="L116">            horizontalFieldOfView = Double.NaN;</span>
+<span class="fc" id="L117">            aspectRatio = horizontal;</span>
+<span class="fc" id="L118">            halfWidth = Double.NaN;</span>
+<span class="fc" id="L119">            halfHeight = Double.NaN;</span>
+        } else {
+<span class="fc" id="L121">            verticalFieldOfView = Double.NaN;</span>
+<span class="fc" id="L122">            horizontalFieldOfView = Double.NaN;</span>
+<span class="fc" id="L123">            aspectRatio = Double.NaN;</span>
+<span class="fc" id="L124">            halfWidth = horizontal;</span>
+<span class="fc" id="L125">            halfHeight = vertical;</span>
+        }
+<span class="fc" id="L127">        this.near = near;</span>
+<span class="fc" id="L128">        this.far = far;</span>
+<span class="fc" id="L129">    }</span>
+
+    /**
+     * Constructor of a perspective camera defined by its horizontal field of view. Arguments must have already been
+     * validated.
+     *
+     * @param name                  name of the camera, or {@code null}.
+     * @param horizontalFieldOfView horizontal field of view in radians.
+     * @param aspectRatio           width divided by height, possibly {@code NaN}.
+     * @param near                  distance to the near clipping plane.
+     * @param far                   distance to the far clipping plane.
+     */
+    private SceneCamera(final String name, final double horizontalFieldOfView, final double aspectRatio,
+<span class="fc" id="L142">            final double near, final double far) {</span>
+<span class="fc" id="L143">        this.name = name;</span>
+<span class="fc" id="L144">        type = Type.PERSPECTIVE;</span>
+<span class="fc" id="L145">        verticalFieldOfView = toVerticalFieldOfView(horizontalFieldOfView, aspectRatio);</span>
+<span class="fc" id="L146">        this.horizontalFieldOfView = horizontalFieldOfView;</span>
+<span class="fc" id="L147">        this.aspectRatio = aspectRatio;</span>
+<span class="fc" id="L148">        halfWidth = Double.NaN;</span>
+<span class="fc" id="L149">        halfHeight = Double.NaN;</span>
+<span class="fc" id="L150">        this.near = near;</span>
+<span class="fc" id="L151">        this.far = far;</span>
+<span class="fc" id="L152">    }</span>
+
+    /**
+     * Creates a perspective camera.
+     *
+     * @param name                name of the camera, or {@code null} if it has none.
+     * @param verticalFieldOfView vertical field of view in radians, in (0, pi).
+     * @param aspectRatio         width divided by height of the viewport, positive and finite.
+     * @param near                distance to the near clipping plane, positive.
+     * @param far                 distance to the far clipping plane, greater than near. It can be
+     *                            {@link Double#POSITIVE_INFINITY} for an infinite projection.
+     * @return a new perspective camera.
+     * @throws IllegalArgumentException if the field of view is not in (0, pi), the aspect ratio is not positive and
+     *                                  finite, near is not positive, far is not greater than near, or any value is
+     *                                  {@code NaN}.
+     */
+    public static SceneCamera perspective(final String name, final double verticalFieldOfView,
+            final double aspectRatio, final double near, final double far) {
+<span class="fc" id="L170">        checkPositiveAndFinite(aspectRatio, ASPECT_RATIO);</span>
+<span class="fc" id="L171">        checkPerspective(verticalFieldOfView, VERTICAL_FIELD_OF_VIEW, near, far);</span>
+<span class="fc" id="L172">        return new SceneCamera(name, Type.PERSPECTIVE, aspectRatio, verticalFieldOfView, near, far);</span>
+    }
+
+    /**
+     * Creates a perspective camera without an aspect ratio, so that the one of the viewport must be used.
+     *
+     * @param name                name of the camera, or {@code null} if it has none.
+     * @param verticalFieldOfView vertical field of view in radians, in (0, pi).
+     * @param near                distance to the near clipping plane, positive.
+     * @param far                 distance to the far clipping plane, greater than near. It can be
+     *                            {@link Double#POSITIVE_INFINITY} for an infinite projection.
+     * @return a new perspective camera.
+     * @throws IllegalArgumentException if the field of view is not in (0, pi), near is not positive, far is not
+     *                                  greater than near, or any value is {@code NaN}.
+     */
+    public static SceneCamera perspective(final String name, final double verticalFieldOfView, final double near,
+            final double far) {
+<span class="fc" id="L189">        checkPerspective(verticalFieldOfView, VERTICAL_FIELD_OF_VIEW, near, far);</span>
+<span class="fc" id="L190">        return new SceneCamera(name, Type.PERSPECTIVE, Double.NaN, verticalFieldOfView, near, far);</span>
+    }
+
+    /**
+     * Creates a perspective camera defined by its horizontal field of view. Its vertical field of view is
+     * {@code 2 * atan(tan(horizontalFieldOfView / 2) / aspectRatio)}.
+     *
+     * @param name                  name of the camera, or {@code null} if it has none.
+     * @param horizontalFieldOfView horizontal field of view in radians, in (0, pi).
+     * @param aspectRatio           width divided by height of the viewport, positive and finite.
+     * @param near                  distance to the near clipping plane, positive.
+     * @param far                   distance to the far clipping plane, greater than near. It can be
+     *                              {@link Double#POSITIVE_INFINITY} for an infinite projection.
+     * @return a new perspective camera.
+     * @throws IllegalArgumentException if the field of view is not in (0, pi), the aspect ratio is not positive and
+     *                                  finite, the resulting vertical field of view is not in (0, pi) because the
+     *                                  aspect ratio is extreme, near is not positive, far is not greater than near,
+     *                                  or any value is {@code NaN}.
+     */
+    public static SceneCamera perspectiveHorizontal(final String name, final double horizontalFieldOfView,
+            final double aspectRatio, final double near, final double far) {
+<span class="fc" id="L211">        checkPositiveAndFinite(aspectRatio, ASPECT_RATIO);</span>
+<span class="fc" id="L212">        checkPerspective(horizontalFieldOfView, HORIZONTAL_FIELD_OF_VIEW, near, far);</span>
+<span class="fc" id="L213">        checkFieldOfView(toVerticalFieldOfView(horizontalFieldOfView, aspectRatio), VERTICAL_FIELD_OF_VIEW);</span>
+<span class="fc" id="L214">        return new SceneCamera(name, horizontalFieldOfView, aspectRatio, near, far);</span>
+    }
+
+    /**
+     * Creates a perspective camera defined by its horizontal field of view and without an aspect ratio, so that the
+     * one of the viewport must be used. Its vertical field of view is not available.
+     *
+     * @param name                  name of the camera, or {@code null} if it has none.
+     * @param horizontalFieldOfView horizontal field of view in radians, in (0, pi).
+     * @param near                  distance to the near clipping plane, positive.
+     * @param far                   distance to the far clipping plane, greater than near. It can be
+     *                              {@link Double#POSITIVE_INFINITY} for an infinite projection.
+     * @return a new perspective camera.
+     * @throws IllegalArgumentException if the field of view is not in (0, pi), near is not positive, far is not
+     *                                  greater than near, or any value is {@code NaN}.
+     */
+    public static SceneCamera perspectiveHorizontal(final String name, final double horizontalFieldOfView,
+            final double near, final double far) {
+<span class="fc" id="L232">        checkPerspective(horizontalFieldOfView, HORIZONTAL_FIELD_OF_VIEW, near, far);</span>
+<span class="fc" id="L233">        return new SceneCamera(name, horizontalFieldOfView, Double.NaN, near, far);</span>
+    }
+
+    /**
+     * Creates an orthographic camera.
+     *
+     * @param name       name of the camera, or {@code null} if it has none.
+     * @param halfWidth  half of the width of the view volume, positive and finite.
+     * @param halfHeight half of the height of the view volume, positive and finite.
+     * @param near       distance to the near clipping plane, finite. It can be zero or negative.
+     * @param far        distance to the far clipping plane, finite and greater than near.
+     * @return a new orthographic camera.
+     * @throws IllegalArgumentException if a half size is not positive and finite, near or far is not finite, or far
+     *                                  is not greater than near.
+     */
+    public static SceneCamera orthographic(final String name, final double halfWidth, final double halfHeight,
+            final double near, final double far) {
+<span class="fc" id="L250">        checkPositiveAndFinite(halfWidth, &quot;half width&quot;);</span>
+<span class="fc" id="L251">        checkPositiveAndFinite(halfHeight, &quot;half height&quot;);</span>
+<span class="fc bfc" id="L252" title="All 4 branches covered.">        if (!Double.isFinite(near) || !Double.isFinite(far)) {</span>
+<span class="fc" id="L253">            throw new IllegalArgumentException(&quot;near and far of an orthographic camera must be finite, but are &quot;</span>
+                    + near + &quot; and &quot; + far);
+        }
+<span class="fc" id="L256">        checkFarBeyondNear(near, far);</span>
+<span class="fc" id="L257">        return new SceneCamera(name, Type.ORTHOGRAPHIC, halfWidth, halfHeight, near, far);</span>
+    }
+
+    /**
+     * Gets the name of this camera.
+     *
+     * @return name of the camera, or {@code null} if it has none.
+     */
+    public String getName() {
+<span class="fc" id="L266">        return name;</span>
+    }
+
+    /**
+     * Gets the type of projection of this camera.
+     *
+     * @return type of projection.
+     */
+    public Type getType() {
+<span class="fc" id="L275">        return type;</span>
+    }
+
+    /**
+     * Gets the vertical field of view of a perspective camera.
+     *
+     * @return vertical field of view in radians, or {@code NaN} if the camera is orthographic or it is defined by
+     * its horizontal field of view and has no aspect ratio.
+     */
+    public double getVerticalFieldOfView() {
+<span class="fc" id="L285">        return verticalFieldOfView;</span>
+    }
+
+    /**
+     * Indicates whether this camera is perspective and defined by its horizontal field of view.
+     *
+     * @return {@code true} if the camera is defined by its horizontal field of view, {@code false} otherwise.
+     */
+    public boolean isHorizontal() {
+<span class="fc bfc" id="L294" title="All 2 branches covered.">        return !Double.isNaN(horizontalFieldOfView);</span>
+    }
+
+    /**
+     * Gets the horizontal field of view of a perspective camera defined by it.
+     *
+     * @return horizontal field of view in radians, or {@code NaN} if the camera is not defined by it.
+     */
+    public double getHorizontalFieldOfView() {
+<span class="fc" id="L303">        return horizontalFieldOfView;</span>
+    }
+
+    /**
+     * Indicates whether this camera defines an aspect ratio.
+     *
+     * @return {@code true} if the camera is perspective and has an aspect ratio, {@code false} otherwise.
+     */
+    public boolean isAspectRatioAvailable() {
+<span class="fc bfc" id="L312" title="All 2 branches covered.">        return !Double.isNaN(aspectRatio);</span>
+    }
+
+    /**
+     * Gets the aspect ratio of a perspective camera.
+     *
+     * @return width divided by height, or {@code NaN} if it is not available or the camera is orthographic.
+     */
+    public double getAspectRatio() {
+<span class="fc" id="L321">        return aspectRatio;</span>
+    }
+
+    /**
+     * Gets half of the width of the view volume of an orthographic camera.
+     *
+     * @return half width, or {@code NaN} if the camera is perspective.
+     */
+    public double getHalfWidth() {
+<span class="fc" id="L330">        return halfWidth;</span>
+    }
+
+    /**
+     * Gets half of the height of the view volume of an orthographic camera.
+     *
+     * @return half height, or {@code NaN} if the camera is perspective.
+     */
+    public double getHalfHeight() {
+<span class="fc" id="L339">        return halfHeight;</span>
+    }
+
+    /**
+     * Gets the distance to the near clipping plane.
+     *
+     * @return distance to the near clipping plane.
+     */
+    public double getNear() {
+<span class="fc" id="L348">        return near;</span>
+    }
+
+    /**
+     * Gets the distance to the far clipping plane.
+     *
+     * @return distance to the far clipping plane, which is {@link Double#POSITIVE_INFINITY} for an infinite
+     * perspective projection.
+     */
+    public double getFar() {
+<span class="fc" id="L358">        return far;</span>
+    }
+
+    /**
+     * Computes the vertical field of view of a camera defined by its horizontal one.
+     *
+     * @param horizontalFieldOfView horizontal field of view in radians.
+     * @param aspectRatio           width divided by height, possibly {@code NaN}.
+     * @return vertical field of view in radians, or {@code NaN} if the aspect ratio is {@code NaN}.
+     */
+    private static double toVerticalFieldOfView(final double horizontalFieldOfView, final double aspectRatio) {
+<span class="fc" id="L369">        return 2.0 * Math.atan(Math.tan(horizontalFieldOfView / 2.0) / aspectRatio);</span>
+    }
+
+    /**
+     * Checks the values common to all kinds of perspective camera. Conditions are written so that {@code NaN}
+     * values are rejected.
+     *
+     * @param fieldOfView field of view that defines the camera, in radians.
+     * @param description name of the field of view, used in the message of the exception.
+     * @param near        distance to the near clipping plane.
+     * @param far         distance to the far clipping plane.
+     * @throws IllegalArgumentException if the field of view is not in (0, pi), near is not positive or far is not
+     *                                  greater than near.
+     */
+    private static void checkPerspective(final double fieldOfView, final String description, final double near,
+            final double far) {
+<span class="fc" id="L385">        checkFieldOfView(fieldOfView, description);</span>
+<span class="fc bfc" id="L386" title="All 2 branches covered.">        if (!(near &gt; 0.0)) {</span>
+<span class="fc" id="L387">            throw new IllegalArgumentException(&quot;near of a perspective camera must be positive: &quot; + near);</span>
+        }
+<span class="fc" id="L389">        checkFarBeyondNear(near, far);</span>
+<span class="fc" id="L390">    }</span>
+
+    /**
+     * Checks that a field of view is in (0, pi).
+     *
+     * @param fieldOfView field of view in radians.
+     * @param description name of the field of view, used in the message of the exception.
+     * @throws IllegalArgumentException if the field of view is not in (0, pi).
+     */
+    private static void checkFieldOfView(final double fieldOfView, final String description) {
+<span class="fc bfc" id="L400" title="All 4 branches covered.">        if (!(fieldOfView &gt; 0.0 &amp;&amp; fieldOfView &lt; Math.PI)) {</span>
+<span class="fc" id="L401">            throw new IllegalArgumentException(description + &quot; must be in (0, pi): &quot; + fieldOfView);</span>
+        }
+<span class="fc" id="L403">    }</span>
+
+    /**
+     * Checks that a value is positive and finite.
+     *
+     * @param value       value to check.
+     * @param description name of the value, used in the message of the exception.
+     * @throws IllegalArgumentException if the value is not positive and finite.
+     */
+    private static void checkPositiveAndFinite(final double value, final String description) {
+<span class="fc bfc" id="L413" title="All 4 branches covered.">        if (!(value &gt; 0.0 &amp;&amp; Double.isFinite(value))) {</span>
+<span class="fc" id="L414">            throw new IllegalArgumentException(description + &quot; must be positive and finite: &quot; + value);</span>
+        }
+<span class="fc" id="L416">    }</span>
+
+    /**
+     * Checks that the far clipping plane is beyond the near one.
+     *
+     * @param near distance to the near clipping plane.
+     * @param far  distance to the far clipping plane.
+     * @throws IllegalArgumentException if far is not greater than near or any of them is {@code NaN}.
+     */
+    private static void checkFarBeyondNear(final double near, final double far) {
+<span class="fc bfc" id="L426" title="All 2 branches covered.">        if (!(far &gt; near)) {</span>
+<span class="fc" id="L427">            throw new IllegalArgumentException(&quot;far must be greater than near: near &quot; + near + &quot;, far &quot; + far);</span>
+        }
+<span class="fc" id="L429">    }</span>
+
+    /**
+     * Type of projection of a camera.
+     */
+<span class="fc" id="L434">    public enum Type {</span>
+        /**
+         * Perspective projection, defined by a vertical or a horizontal field of view and an optional aspect ratio.
+         */
+<span class="fc" id="L438">        PERSPECTIVE,</span>
+
+        /**
+         * Orthographic projection, defined by the half sizes of the view volume.
+         */
+<span class="fc" id="L443">        ORTHOGRAPHIC</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

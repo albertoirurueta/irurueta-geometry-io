@@ -1,0 +1,574 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AnimationSampler.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">AnimationSampler.java</span></div><h1>AnimationSampler.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.Transform4x4;
+import java.util.LinkedHashMap;
+import java.util.List;
+
+/**
+ * Plays an {@link Animation} of a {@link Scene}: it evaluates the channels at a time in seconds and writes the result
+ * into a {@link ScenePose}: transforms, visibility and morph target weights of nodes, colours of materials and
+ * parameters of cameras.
+ * &lt;p&gt;
+ * Only what has a channel is written, so everything else keeps the value that it has in the pose.
+ * &lt;ul&gt;
+ * &lt;li&gt;A node that has a channel of translation, rotation or scale gets all three of them: those without a channel
+ * take the value of the rest transform of the scene, whatever the pose had. A rest transform given as a matrix or as
+ * a list of operations is decomposed into those three properties. Global matrices of the descendants of a node change
+ * when it moves.&lt;/li&gt;
+ * &lt;li&gt;A node that has a channel of an operation of its rest transform, which must be a list of operations, gets the
+ * local matrix given by that list, where the values without a channel are those of the rest transform, whatever the
+ * pose had. Operations are not decomposed, so a rotation can turn more than half a turn between two keyframes. A node
+ * cannot have channels of operations and of translation, rotation or scale in the same animation.&lt;/li&gt;
+ * &lt;li&gt;A channel of the visibility or of the morph target weights of a node does not touch its transform, which does
+ * not need to be decomposed. A channel of weights sets those of its target: all the morph targets of its node, or some
+ * of them, and then the others keep the value that they have in the pose.&lt;/li&gt;
+ * &lt;li&gt;A material only gets the colours and the opacity that have a channel, and a channel of some values of a colour
+ * only changes those. A camera only gets the parameters that have a channel.&lt;/li&gt;
+ * &lt;/ul&gt;
+ * &lt;p&gt;
+ * Values are not clamped. Cameras whose parameters stop being valid have no projection, see
+ * {@link ScenePose#getProjectionMatrix(int, float[], int)}. A sampler never fails because of the values of a colour
+ * or of a camera: if the interpolation of huge keyframes overflows, an infinite colour value is replaced by the
+ * largest finite one, and a colour value that is not a number by 0, while a camera parameter that is not a number is
+ * set to negative infinity, which gives no projection. Opacities, morph target weights and the values of operations
+ * are made finite as colour values are. An operation whose values do not give a matrix, such as a rotation around a
+ * null axis, is the identity.
+ * &lt;p&gt;
+ * Because what has no channel is not written, call {@link ScenePose#reset()} before using a pose with the sampler of
+ * another animation. Otherwise whatever only the previous animation changes stays as it left it.
+ * &lt;p&gt;
+ * Times given to a sampler are times of the animation. To play it over and over, turn the elapsed time into one of
+ * them with {@link PlaybackMode}:
+ * &lt;pre&gt;{@code
+ * final var time = PlaybackMode.LOOP.toAnimationTime(elapsedSeconds, animation.getDuration());
+ * sampler.sample(time, pose);
+ * pose.getGlobalMatrices(matrices, 0);
+ * }&lt;/pre&gt;
+ * &lt;p&gt;
+ * All memory is allocated by the constructor, and no other method allocates any, except to report an error. The time
+ * taken to sample depends on the number of channels, not on the size of the scene.
+ * &lt;p&gt;
+ * A sampler remembers where each channel was last evaluated, so instances are not safe for several threads: use one
+ * sampler and one pose for each thread. The scene and the animation can be shared by all of them.
+ * &lt;p&gt;
+ * Matrices are 4x4 with their 16 values in column-major order, quaternions are (a, b, c, d), scalar first, and angles
+ * are in radians.
+ */
+public final class AnimationSampler {
+
+    /**
+     * Number of values of the translation, rotation and scale of a node, stored in that order.
+     */
+    private static final int COMPONENTS_LENGTH = 10;
+
+    /**
+     * Position of the rotation in the components of a node.
+     */
+    private static final int ROTATION_OFFSET = 3;
+
+    /**
+     * Position of the scale in the components of a node.
+     */
+    private static final int SCALE_OFFSET = 7;
+
+    /**
+     * Bits of the properties of the local transform of a node, one per property.
+     */
+<span class="fc" id="L92">    private static final int ALL_PROPERTIES = 1 &lt;&lt; AnimationChannel.Property.TRANSLATION.ordinal()</span>
+<span class="fc" id="L93">            | 1 &lt;&lt; AnimationChannel.Property.ROTATION.ordinal()</span>
+<span class="fc" id="L94">            | 1 &lt;&lt; AnimationChannel.Property.SCALE.ordinal();</span>
+
+    /**
+     * Offset of a property that is not part of the local transform of a node.
+     */
+    private static final int NOT_TRANSFORM = -1;
+
+    /**
+     * Scene that is animated.
+     */
+    private final Scene scene;
+
+    /**
+     * Animation that is played.
+     */
+    private final Animation animation;
+
+    /**
+     * Evaluator of each channel.
+     */
+    private final AnimationChannel.Evaluator[] evaluators;
+
+    /**
+     * Position in {@link #values} where each channel writes its value.
+     */
+    private final int[] positions;
+
+    /**
+     * Indices of the nodes whose transform is animated, without repetitions.
+     */
+    private final int[] nodes;
+
+    /**
+     * Channels that do not animate the translation, rotation or scale of a node.
+     */
+    private final Output[] outputs;
+
+    /**
+     * Nodes whose operations are animated, without repetitions.
+     */
+    private final OperationNode[] operationNodes;
+
+    /**
+     * Matrix of the node with animated operations that is being computed.
+     */
+<span class="fc" id="L139">    private final double[] nodeMatrix = new double[Transform4x4.MATRIX_LENGTH];</span>
+
+    /**
+     * Matrix of the animated operation that is being computed.
+     */
+<span class="fc" id="L144">    private final double[] operationMatrix = new double[Transform4x4.MATRIX_LENGTH];</span>
+
+    /**
+     * Working array to compute the matrix of an operation.
+     */
+<span class="fc" id="L149">    private final double[] scratch = new double[TransformOperation.SCRATCH_LENGTH];</span>
+
+    /**
+     * Translation (x, y, z), rotation quaternion (a, b, c, d), scalar first, and scale (x, y, z) of the nodes whose
+     * transform is animated, 10 values per node in the order of {@link #nodes}, where properties without a channel keep
+     * the rest value. They are followed by the values of all the operations of the nodes of {@link #operationNodes},
+     * where values without a channel keep the rest value, and then by those of the channels of {@link #outputs} that
+     * do not animate operations.
+     */
+    private final double[] values;
+
+    /**
+     * Creates a sampler of an animation of a scene. The animation does not need to be one of
+     * {@link Scene#getAnimations()}, but the targets of its channels must exist in the scene.
+     *
+     * @param scene     scene that is animated.
+     * @param animation animation to play.
+     * @throws IllegalArgumentException if an argument is null, a channel animates a node, material or camera that the
+     *                                  scene does not have, a property of another type of camera, a number of
+     *                                  morph weights that is not the number of morph targets of its node, morph
+     *                                  weights that are not in its node or an
+     *                                  operation that the rest transform of its node does not have, a node has
+     *                                  channels of operations and of translation, rotation or scale, or the rest
+     *                                  transform of a node cannot be decomposed into a translation, a rotation and a
+     *                                  scale (for example, because it has shear or a scale is 0), some of these three
+     *                                  properties have a channel and some do not.
+     */
+<span class="fc" id="L176">    public AnimationSampler(final Scene scene, final Animation animation) {</span>
+<span class="fc bfc" id="L177" title="All 4 branches covered.">        if (scene == null || animation == null) {</span>
+<span class="fc" id="L178">            throw new IllegalArgumentException(&quot;scene and animation must not be null&quot;);</span>
+        }
+<span class="fc" id="L180">        this.scene = scene;</span>
+<span class="fc" id="L181">        this.animation = animation;</span>
+
+<span class="fc" id="L183">        final var channels = animation.getChannels();</span>
+<span class="fc" id="L184">        final var count = channels.size();</span>
+<span class="fc" id="L185">        evaluators = new AnimationChannel.Evaluator[count];</span>
+<span class="fc" id="L186">        positions = new int[count];</span>
+
+        // position of each node in the list of nodes with an animated transform, and properties that have a channel
+<span class="fc" id="L189">        final var slots = new LinkedHashMap&lt;Integer, Integer&gt;();</span>
+<span class="fc" id="L190">        final var animated = new int[count];</span>
+        // position of each node in the list of nodes with animated operations
+<span class="fc" id="L192">        final var operationSlots = new LinkedHashMap&lt;Integer, Integer&gt;();</span>
+<span class="fc" id="L193">        var otherCount = 0;</span>
+<span class="fc bfc" id="L194" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L195">            final var channel = channels.get(i);</span>
+<span class="fc" id="L196">            Scene.checkTarget(channel, scene.getNodeCount(), scene.getMaterials().size(), scene.getCameras(),</span>
+<span class="fc" id="L197">                    node -&gt; scene.getNode(node).getMorphTargetCount(),</span>
+<span class="fc" id="L198">                    node -&gt; scene.getNode(node).getLocalTransform());</span>
+<span class="fc" id="L199">            final var property = channel.getProperty();</span>
+<span class="fc" id="L200">            final var offset = transformOffsetOf(property);</span>
+<span class="fc bfc" id="L201" title="All 2 branches covered.">            if (offset == NOT_TRANSFORM) {</span>
+<span class="fc" id="L202">                otherCount++;</span>
+<span class="fc bfc" id="L203" title="All 2 branches covered.">                if (property == AnimationChannel.Property.OPERATION) {</span>
+<span class="fc" id="L204">                    operationSlots.computeIfAbsent(channel.getTargetIndex(), key -&gt; operationSlots.size());</span>
+                }
+            } else {
+<span class="fc" id="L207">                final int slot = slots.computeIfAbsent(channel.getTargetIndex(), key -&gt; slots.size());</span>
+<span class="fc" id="L208">                animated[slot] |= 1 &lt;&lt; property.ordinal();</span>
+<span class="fc" id="L209">                positions[i] = slot * COMPONENTS_LENGTH + offset;</span>
+            }
+<span class="fc" id="L211">            evaluators[i] = channel.createEvaluator();</span>
+        }
+
+<span class="fc" id="L214">        nodes = slots.keySet().stream().mapToInt(Integer::intValue).toArray();</span>
+<span class="fc" id="L215">        outputs = new Output[otherCount];</span>
+<span class="fc" id="L216">        operationNodes = new OperationNode[operationSlots.size()];</span>
+<span class="fc" id="L217">        var length = nodes.length * COMPONENTS_LENGTH;</span>
+<span class="fc bfc" id="L218" title="All 2 branches covered.">        for (final var entry : operationSlots.entrySet()) {</span>
+<span class="fc" id="L219">            final int node = entry.getKey();</span>
+<span class="fc bfc" id="L220" title="All 2 branches covered.">            if (slots.containsKey(node)) {</span>
+<span class="fc" id="L221">                throw new IllegalArgumentException(&quot;node &quot; + node</span>
+                        + &quot; cannot have channels of operations and of translation, rotation or scale&quot;);
+            }
+<span class="fc" id="L224">            final var operationNode = new OperationNode(node,</span>
+<span class="fc" id="L225">                    scene.getNode(node).getLocalTransform().getOperations(), length);</span>
+<span class="fc" id="L226">            operationNodes[entry.getValue()] = operationNode;</span>
+<span class="fc" id="L227">            length += operationNode.getLength();</span>
+<span class="fc" id="L228">        }</span>
+<span class="fc" id="L229">        var output = 0;</span>
+<span class="fc bfc" id="L230" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L231">            final var channel = channels.get(i);</span>
+<span class="fc" id="L232">            final var property = channel.getProperty();</span>
+<span class="fc bfc" id="L233" title="All 2 branches covered.">            if (transformOffsetOf(property) == NOT_TRANSFORM) {</span>
+<span class="fc" id="L234">                final var target = channel.getTarget();</span>
+<span class="fc" id="L235">                final var componentCount = channel.getComponentCount();</span>
+<span class="fc bfc" id="L236" title="All 2 branches covered.">                if (property == AnimationChannel.Property.OPERATION) {</span>
+<span class="fc" id="L237">                    positions[i] = operationNodes[operationSlots.get(target.getIndex())]</span>
+<span class="fc" id="L238">                            .animate(target.getOperation(), target.getFirstComponent());</span>
+                } else {
+<span class="fc" id="L240">                    positions[i] = length;</span>
+<span class="fc" id="L241">                    length += componentCount;</span>
+                }
+<span class="fc" id="L243">                outputs[output] = new Output(target, positions[i], componentCount);</span>
+<span class="fc" id="L244">                output++;</span>
+            }
+        }
+
+<span class="fc" id="L248">        values = new double[length];</span>
+<span class="fc bfc" id="L249" title="All 2 branches covered.">        for (var i = 0; i &lt; nodes.length; i++) {</span>
+<span class="fc" id="L250">            loadRestTransform(nodes[i], animated[i], i * COMPONENTS_LENGTH);</span>
+        }
+<span class="fc bfc" id="L252" title="All 2 branches covered.">        for (final var operationNode : operationNodes) {</span>
+<span class="fc" id="L253">            operationNode.load(values);</span>
+        }
+<span class="fc" id="L255">    }</span>
+
+    /**
+     * Gets the scene that is animated.
+     *
+     * @return the scene.
+     */
+    public Scene getScene() {
+<span class="fc" id="L263">        return scene;</span>
+    }
+
+    /**
+     * Gets the animation that is played.
+     *
+     * @return the animation.
+     */
+    public Animation getAnimation() {
+<span class="fc" id="L272">        return animation;</span>
+    }
+
+    /**
+     * Sets in a pose the values that the animated nodes, materials and cameras have at a time. Channels hold their first
+     * value before their first keyframe and their last value after their last keyframe.
+     * &lt;p&gt;
+     * Times can be given in any order: the result only depends on the time.
+     *
+     * @param time time of the animation in seconds. Infinite values are allowed.
+     * @param pose pose of the scene of this sampler.
+     * @throws IllegalArgumentException if the time is NaN, or the pose is null or belongs to another scene. The pose
+     *                                  is not changed in that case.
+     */
+    public void sample(final double time, final ScenePose pose) {
+<span class="fc" id="L287">        checkTime(time);</span>
+        // compared by identity, as ScenePose does
+<span class="fc bfc" id="L289" title="All 4 branches covered.">        if (pose == null || pose.getScene() != scene) {</span>
+<span class="fc" id="L290">            throw new IllegalArgumentException(&quot;pose must be a pose of the scene of this sampler&quot;);</span>
+        }
+
+<span class="fc bfc" id="L293" title="All 2 branches covered.">        for (var i = 0; i &lt; evaluators.length; i++) {</span>
+<span class="fc" id="L294">            evaluators[i].evaluate(time, values, positions[i]);</span>
+        }
+<span class="fc bfc" id="L296" title="All 2 branches covered.">        for (var i = 0; i &lt; nodes.length; i++) {</span>
+<span class="fc" id="L297">            final var position = i * COMPONENTS_LENGTH;</span>
+<span class="fc" id="L298">            pose.setLocalTransform(nodes[i], values, position, values, position + ROTATION_OFFSET,</span>
+                    values, position + SCALE_OFFSET);
+        }
+<span class="fc bfc" id="L301" title="All 2 branches covered.">        for (var i = 0; i &lt; outputs.length; i++) {</span>
+<span class="fc" id="L302">            apply(outputs[i], pose);</span>
+        }
+        // after the outputs, which make the values of the operations finite
+<span class="fc bfc" id="L305" title="All 2 branches covered.">        for (var i = 0; i &lt; operationNodes.length; i++) {</span>
+<span class="fc" id="L306">            apply(operationNodes[i], pose);</span>
+        }
+<span class="fc" id="L308">    }</span>
+
+    /**
+     * Evaluates one channel of the animation, without changing any pose.
+     *
+     * @param channel index of the channel in {@link Animation#getChannels()}.
+     * @param time    time of the animation in seconds. Infinite values are allowed.
+     * @param result  array where the {@link AnimationChannel#getComponentCount()} values of the channel are written:
+     *                for example, (x, y, z) for a translation or a scale, (a, b, c, d), scalar first, for a rotation,
+     *                or one weight for each morph target.
+     * @param offset  position of the array where the first value is written.
+     * @throws IllegalArgumentException if there is no channel with the given index, the time is NaN, the array is
+     *                                  null or the values do not fit in it. Nothing is written in that case.
+     */
+    public void sampleChannel(final int channel, final double time, final double[] result, final int offset) {
+<span class="fc bfc" id="L323" title="All 4 branches covered.">        if (channel &lt; 0 || channel &gt;= evaluators.length) {</span>
+<span class="fc" id="L324">            throw new IllegalArgumentException(&quot;there is no channel with index &quot; + channel);</span>
+        }
+<span class="fc" id="L326">        checkTime(time);</span>
+<span class="fc" id="L327">        final var length = animation.getChannels().get(channel).getComponentCount();</span>
+<span class="fc bfc" id="L328" title="All 6 branches covered.">        if (result == null || offset &lt; 0 || offset &gt; result.length - length) {</span>
+<span class="fc" id="L329">            throw new IllegalArgumentException(length + &quot; values do not fit in the result at offset &quot; + offset);</span>
+        }
+<span class="fc" id="L331">        evaluators[channel].evaluate(time, result, offset);</span>
+<span class="fc" id="L332">    }</span>
+
+    /**
+     * Writes into a pose the value of a channel that does not animate the translation, rotation or scale of a node.
+     * The values of an operation are only made finite, because the matrix of its node is computed afterwards.
+     *
+     * @param output what the channel animates and where its value is.
+     * @param pose   pose of the scene of this sampler.
+     */
+    private void apply(final Output output, final ScenePose pose) {
+<span class="fc" id="L342">        final var target = output.target();</span>
+<span class="fc" id="L343">        final var property = target.getProperty();</span>
+<span class="fc" id="L344">        final var position = output.position();</span>
+<span class="fc bfc" id="L345" title="All 3 branches covered.">        switch (property.getTargetType()) {</span>
+            case NODE -&gt; {
+<span class="fc bfc" id="L347" title="All 2 branches covered.">                if (property == AnimationChannel.Property.VISIBILITY) {</span>
+<span class="fc bfc" id="L348" title="All 2 branches covered.">                    pose.setLocalVisible(target.getIndex(), values[position] != 0.0);</span>
+                } else {
+<span class="fc" id="L350">                    makeFinite(position, output.length());</span>
+<span class="fc bfc" id="L351" title="All 2 branches covered.">                    if (property == AnimationChannel.Property.MORPH_WEIGHTS) {</span>
+<span class="fc bfc" id="L352" title="All 2 branches covered.">                        if (target.getComponentCount() == 0) {</span>
+<span class="fc" id="L353">                            pose.setMorphWeights(target.getIndex(), values, position);</span>
+                        } else {
+<span class="fc" id="L355">                            pose.setMorphWeightRange(target.getIndex(), target.getFirstComponent(), output.length(),</span>
+                                    values, position);
+                        }
+                    }
+                }
+            }
+            case MATERIAL -&gt; {
+<span class="fc" id="L362">                makeFinite(position, output.length());</span>
+<span class="fc" id="L363">                pose.setMaterialColorComponents(target.getIndex(), property, target.getFirstComponent(),</span>
+<span class="fc" id="L364">                        output.length(), values, position);</span>
+<span class="fc" id="L365">            }</span>
+            // a camera
+            default -&gt; {
+<span class="fc" id="L368">                final var value = values[position];</span>
+<span class="fc" id="L369">                pose.setCameraParameter(target.getIndex(), property,</span>
+<span class="pc bpc" id="L370" title="1 of 2 branches missed.">                        Double.isNaN(value) ? Double.NEGATIVE_INFINITY : value);</span>
+            }
+        }
+<span class="fc" id="L373">    }</span>
+
+    /**
+     * Computes the local matrix of a node with animated operations and writes it into a pose.
+     *
+     * @param operationNode the node.
+     * @param pose          pose of the scene of this sampler.
+     */
+    private void apply(final OperationNode operationNode, final ScenePose pose) {
+<span class="fc" id="L382">        NodeTransform.IDENTITY.getMatrix(nodeMatrix, 0);</span>
+<span class="fc" id="L383">        final var operations = operationNode.operations;</span>
+<span class="fc bfc" id="L384" title="All 2 branches covered.">        for (var i = 0; i &lt; operations.size(); i++) {</span>
+<span class="fc" id="L385">            var matrix = operationNode.matrices;</span>
+<span class="fc" id="L386">            var offset = i * Transform4x4.MATRIX_LENGTH;</span>
+<span class="fc bfc" id="L387" title="All 2 branches covered.">            if (operationNode.animated[i]) {</span>
+<span class="fc" id="L388">                TransformOperation.computeMatrix(operations.get(i).getType(), values, operationNode.positions[i],</span>
+                        operationMatrix, 0, scratch);
+<span class="fc" id="L390">                matrix = operationMatrix;</span>
+<span class="fc" id="L391">                offset = 0;</span>
+            }
+<span class="fc" id="L393">            Transform4x4.multiply(nodeMatrix, 0, matrix, offset, nodeMatrix, 0);</span>
+        }
+<span class="fc" id="L395">        pose.setLocalMatrix(operationNode.node, nodeMatrix, 0);</span>
+<span class="fc" id="L396">    }</span>
+
+    /**
+     * Replaces the values of a range of {@link #values} that are not finite.
+     *
+     * @param position position of the first value.
+     * @param length   number of values.
+     */
+    private void makeFinite(final int position, final int length) {
+<span class="fc" id="L405">        final var end = position + length;</span>
+<span class="fc bfc" id="L406" title="All 2 branches covered.">        for (var i = position; i &lt; end; i++) {</span>
+<span class="fc" id="L407">            values[i] = toFinite(values[i]);</span>
+        }
+<span class="fc" id="L409">    }</span>
+
+    /**
+     * Writes into {@link #values} the translation, rotation and scale of the rest transform of a node.
+     *
+     * @param node     index of the node.
+     * @param animated bits of the properties of the node that have a channel.
+     * @param position position of the node in {@link #values}.
+     * @throws IllegalArgumentException if the transform cannot be decomposed and a property has no channel.
+     */
+    private void loadRestTransform(final int node, final int animated, final int position) {
+<span class="fc" id="L420">        final var transform = scene.getNode(node).getLocalTransform();</span>
+<span class="fc bfc" id="L421" title="All 2 branches covered.">        if (transform.getComponents(values, position)) {</span>
+<span class="fc" id="L422">            return;</span>
+        }
+<span class="fc" id="L424">        final var matrix = new double[Transform4x4.MATRIX_LENGTH];</span>
+<span class="fc" id="L425">        transform.getMatrix(matrix, 0);</span>
+        // nothing is written if the matrix cannot be decomposed, and then channels must give all the values
+<span class="fc bfc" id="L427" title="All 4 branches covered.">        if (!Transform4x4.decompose(matrix, 0, values, position, values, position + ROTATION_OFFSET,</span>
+                values, position + SCALE_OFFSET) &amp;&amp; animated != ALL_PROPERTIES) {
+<span class="fc" id="L429">            throw new IllegalArgumentException(&quot;the rest transform of node &quot; + node</span>
+                    + &quot; cannot be decomposed, so its translation, rotation and scale need a channel each&quot;);
+        }
+<span class="fc" id="L432">    }</span>
+
+    /**
+     * Gets the position of a property in the components of a node.
+     *
+     * @param property the property.
+     * @return position of its first value, or {@link #NOT_TRANSFORM} if the property is not a translation, a rotation
+     * or a scale.
+     */
+    private static int transformOffsetOf(final AnimationChannel.Property property) {
+<span class="fc bfc" id="L442" title="All 4 branches covered.">        return switch (property) {</span>
+<span class="fc" id="L443">            case TRANSLATION -&gt; 0;</span>
+<span class="fc" id="L444">            case ROTATION -&gt; ROTATION_OFFSET;</span>
+<span class="fc" id="L445">            case SCALE -&gt; SCALE_OFFSET;</span>
+<span class="fc" id="L446">            default -&gt; NOT_TRANSFORM;</span>
+        };
+    }
+
+    /**
+     * Replaces a value that is not finite.
+     *
+     * @param value the value.
+     * @return the value, the largest finite value with the same sign if it is infinite, or 0 if it is not a number.
+     */
+    private static double toFinite(final double value) {
+<span class="pc bpc" id="L457" title="1 of 2 branches missed.">        return Double.isNaN(value) ? 0.0 : Math.clamp(value, -Double.MAX_VALUE, Double.MAX_VALUE);</span>
+    }
+
+    /**
+     * Checks that a time can be evaluated.
+     *
+     * @param time time in seconds.
+     * @throws IllegalArgumentException if the time is NaN.
+     */
+    private static void checkTime(final double time) {
+<span class="fc bfc" id="L467" title="All 2 branches covered.">        if (Double.isNaN(time)) {</span>
+<span class="fc" id="L468">            throw new IllegalArgumentException(&quot;time must not be NaN&quot;);</span>
+        }
+<span class="fc" id="L470">    }</span>
+
+    /**
+     * A channel that does not animate the translation, rotation or scale of a node.
+     *
+     * @param target   what the channel animates.
+     * @param position position of the value of the channel in {@link #values}.
+     * @param length   number of values of the channel.
+     */
+<span class="fc" id="L479">    private record Output(AnimationTarget target, int position, int length) {</span>
+    }
+
+    /**
+     * A node whose operations are animated.
+     */
+    private static final class OperationNode {
+
+        /**
+         * Index of the node.
+         */
+        private final int node;
+
+        /**
+         * Operations of the rest transform of the node.
+         */
+        private final List&lt;TransformOperation&gt; operations;
+
+        /**
+         * Position in {@link #values} of the first value of each operation.
+         */
+        private final int[] positions;
+
+        /**
+         * Whether each operation has a channel.
+         */
+        private final boolean[] animated;
+
+        /**
+         * Matrices of the operations at rest, 16 values each, which are used by those without a channel.
+         */
+        private final double[] matrices;
+
+        /**
+         * Number of values of all the operations.
+         */
+        private final int length;
+
+        /**
+         * Constructor.
+         *
+         * @param node       index of the node.
+         * @param operations operations of the rest transform of the node.
+         * @param position   position in {@link #values} of the first value of the first operation.
+         */
+<span class="fc" id="L524">        private OperationNode(final int node, final List&lt;TransformOperation&gt; operations, final int position) {</span>
+<span class="fc" id="L525">            this.node = node;</span>
+<span class="fc" id="L526">            this.operations = operations;</span>
+<span class="fc" id="L527">            final var count = operations.size();</span>
+<span class="fc" id="L528">            positions = new int[count];</span>
+<span class="fc" id="L529">            animated = new boolean[count];</span>
+<span class="fc" id="L530">            matrices = new double[count * Transform4x4.MATRIX_LENGTH];</span>
+<span class="fc" id="L531">            var next = position;</span>
+<span class="fc bfc" id="L532" title="All 2 branches covered.">            for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L533">                final var operation = operations.get(i);</span>
+<span class="fc" id="L534">                positions[i] = next;</span>
+<span class="fc" id="L535">                operation.getMatrix(matrices, i * Transform4x4.MATRIX_LENGTH);</span>
+<span class="fc" id="L536">                next += TransformOperation.getValueCount(operation.getType());</span>
+            }
+<span class="fc" id="L538">            length = next - position;</span>
+<span class="fc" id="L539">        }</span>
+
+        /**
+         * Gets the number of values of all the operations.
+         *
+         * @return number of values.
+         */
+        private int getLength() {
+<span class="fc" id="L547">            return length;</span>
+        }
+
+        /**
+         * Marks an operation as animated by a channel.
+         *
+         * @param operation      position of the operation in the list.
+         * @param firstComponent first value of the operation that the channel animates.
+         * @return position in {@link #values} where the channel writes its first value.
+         */
+        private int animate(final int operation, final int firstComponent) {
+<span class="fc" id="L558">            animated[operation] = true;</span>
+<span class="fc" id="L559">            return positions[operation] + firstComponent;</span>
+        }
+
+        /**
+         * Writes the rest values of all the operations.
+         *
+         * @param values array where values are written.
+         */
+        private void load(final double[] values) {
+<span class="fc bfc" id="L568" title="All 2 branches covered.">            for (var i = 0; i &lt; positions.length; i++) {</span>
+<span class="fc" id="L569">                operations.get(i).copyValues(values, positions[i]);</span>
+            }
+<span class="fc" id="L571">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

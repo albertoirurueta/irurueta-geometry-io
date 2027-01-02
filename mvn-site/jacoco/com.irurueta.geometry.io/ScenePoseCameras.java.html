@@ -1,0 +1,438 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ScenePoseCameras.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">ScenePoseCameras.java</span></div><h1>ScenePoseCameras.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.GeometryInterpolator;
+import com.irurueta.geometry.Transform4x4;
+import java.util.Arrays;
+
+/**
+ * State of the cameras of a {@link ScenePose}, and the view and projection matrices that result from it.
+ * &lt;p&gt;
+ * All arrays are created by the constructor, and no other method allocates memory, except to report an error.
+ * Matrices are column-major, depth goes from -1 to 1 and angles are in radians.
+ * &lt;p&gt;
+ * Matrices, quaternions and vectors are primitive arrays computed with {@code Transform4x4} of irurueta-geometry,
+ * instead of {@code Matrix} of irurueta-algebra or {@code Quaternion} instances, for the reason given in
+ * {@link ScenePose}: they are evaluated for every drawn frame without creating objects.
+ */
+final class ScenePoseCameras {
+
+    /**
+     * Number of parameters stored for each camera: field of view, aspect ratio, half width, half height, near and
+     * far.
+     */
+    private static final int PARAMETERS = 6;
+
+    /**
+     * Position of the field of view in the parameters of a camera: the horizontal one of a horizontal camera and the
+     * vertical one of the others.
+     */
+    private static final int FIELD_OF_VIEW = 0;
+
+    /**
+     * Position of the aspect ratio in the parameters of a camera.
+     */
+    private static final int ASPECT_RATIO = 1;
+
+    /**
+     * Position of the half width in the parameters of a camera.
+     */
+    private static final int HALF_WIDTH = 2;
+
+    /**
+     * Position of the half height in the parameters of a camera.
+     */
+    private static final int HALF_HEIGHT = 3;
+
+    /**
+     * Position of the near distance in the parameters of a camera.
+     */
+    private static final int NEAR = 4;
+
+    /**
+     * Position of the far distance in the parameters of a camera.
+     */
+    private static final int FAR = 5;
+
+    /**
+     * Position of the translation in a matrix in column-major order.
+     */
+    private static final int TRANSLATION_OFFSET = 12;
+
+    /**
+     * Scene of the cameras.
+     */
+    private final Scene scene;
+
+    /**
+     * Parameters of all the cameras, {@link #PARAMETERS} values per camera. Values that a camera does not have are
+     * {@code NaN}.
+     */
+    private final double[] parameters;
+
+    /**
+     * Scratch array with the translation of a node.
+     */
+<span class="fc" id="L90">    private final double[] translation = new double[Transform4x4.VECTOR_LENGTH];</span>
+
+    /**
+     * Scratch array with the rotation quaternion of a node.
+     */
+<span class="fc" id="L95">    private final double[] rotation = new double[ScenePose.QUATERNION_LENGTH];</span>
+
+    /**
+     * Scratch array with the scale of a node.
+     */
+<span class="fc" id="L100">    private final double[] scale = new double[Transform4x4.VECTOR_LENGTH];</span>
+
+    /**
+     * Scale of the rigid part of a node, which is 1 in every axis.
+     */
+<span class="fc" id="L105">    private final double[] unitScale = {1.0, 1.0, 1.0};</span>
+
+    /**
+     * Scratch array where the view matrix is computed before rounding it.
+     */
+<span class="fc" id="L110">    private final double[] matrix = new double[Transform4x4.MATRIX_LENGTH];</span>
+
+    /**
+     * Scratch array with a global matrix rounded to {@code float}.
+     */
+<span class="fc" id="L115">    private final float[] roundedMatrix = new float[Transform4x4.MATRIX_LENGTH];</span>
+
+    /**
+     * Scratch array with the translation of a matrix rounded to {@code float}.
+     */
+<span class="fc" id="L120">    private final float[] roundedTranslation = new float[Transform4x4.VECTOR_LENGTH];</span>
+
+    /**
+     * Scratch array with the rotation of a matrix rounded to {@code float}.
+     */
+<span class="fc" id="L125">    private final float[] roundedRotation = new float[ScenePose.QUATERNION_LENGTH];</span>
+
+    /**
+     * Scratch array with the scale of a matrix rounded to {@code float}.
+     */
+<span class="fc" id="L130">    private final float[] roundedScale = new float[Transform4x4.VECTOR_LENGTH];</span>
+
+    /**
+     * Creates the rest state of the cameras of a scene.
+     *
+     * @param scene scene of the cameras.
+     * @throws ArithmeticException if the scene has so many cameras that their parameters do not fit in an array.
+     */
+<span class="fc" id="L138">    ScenePoseCameras(final Scene scene) {</span>
+<span class="fc" id="L139">        this.scene = scene;</span>
+<span class="fc" id="L140">        parameters = new double[Math.multiplyExact(scene.getCameras().size(), PARAMETERS)];</span>
+<span class="fc" id="L141">    }</span>
+
+    /**
+     * Restores the parameters that the cameras have in the scene.
+     */
+    void reset() {
+<span class="fc" id="L147">        final var cameras = scene.getCameras();</span>
+<span class="fc bfc" id="L148" title="All 2 branches covered.">        for (var i = 0; i &lt; cameras.size(); i++) {</span>
+<span class="fc" id="L149">            final var camera = cameras.get(i);</span>
+<span class="fc" id="L150">            final var position = i * PARAMETERS;</span>
+<span class="fc bfc" id="L151" title="All 2 branches covered.">            parameters[position + FIELD_OF_VIEW] = camera.isHorizontal()</span>
+<span class="fc" id="L152">                    ? camera.getHorizontalFieldOfView() : camera.getVerticalFieldOfView();</span>
+<span class="fc" id="L153">            parameters[position + ASPECT_RATIO] = camera.getAspectRatio();</span>
+<span class="fc" id="L154">            parameters[position + HALF_WIDTH] = camera.getHalfWidth();</span>
+<span class="fc" id="L155">            parameters[position + HALF_HEIGHT] = camera.getHalfHeight();</span>
+<span class="fc" id="L156">            parameters[position + NEAR] = camera.getNear();</span>
+<span class="fc" id="L157">            parameters[position + FAR] = camera.getFar();</span>
+        }
+<span class="fc" id="L159">    }</span>
+
+    /**
+     * Sets a parameter of a camera.
+     *
+     * @param camera   index of the camera.
+     * @param property property of the camera.
+     * @param value    new value.
+     * @throws IllegalArgumentException if there is no camera with the given index, the camera does not have the
+     *                                  property or the value is {@code NaN}.
+     */
+    void set(final int camera, final AnimationChannel.Property property, final double value) {
+<span class="fc" id="L171">        final var position = position(camera, property);</span>
+<span class="fc bfc" id="L172" title="All 2 branches covered.">        if (Double.isNaN(value)) {</span>
+<span class="fc" id="L173">            throw new IllegalArgumentException(&quot;value must not be NaN&quot;);</span>
+        }
+<span class="fc" id="L175">        parameters[position] = value;</span>
+<span class="fc" id="L176">    }</span>
+
+    /**
+     * Gets a parameter of a camera.
+     *
+     * @param camera   index of the camera.
+     * @param property property of the camera.
+     * @return value of the parameter.
+     * @throws IllegalArgumentException if there is no camera with the given index or the camera does not have the
+     *                                  property.
+     */
+    double get(final int camera, final AnimationChannel.Property property) {
+<span class="fc" id="L188">        return parameters[position(camera, property)];</span>
+    }
+
+    /**
+     * Writes the projection matrix of a camera with its own aspect ratio.
+     *
+     * @param camera index of the camera.
+     * @param result array where the 16 values are stored.
+     * @param offset position of the matrix in the array.
+     * @return true if the projection exists, false if zeros were written.
+     * @throws IllegalArgumentException if there is no camera with the given index, the array is null or the matrix
+     *                                  does not fit in it.
+     */
+    boolean writeProjection(final int camera, final float[] result, final int offset) {
+<span class="fc" id="L202">        final var sceneCamera = checkCamera(camera);</span>
+<span class="fc" id="L203">        ScenePose.checkResult(result, offset, Transform4x4.MATRIX_LENGTH);</span>
+<span class="fc" id="L204">        final var position = camera * PARAMETERS;</span>
+<span class="fc bfc" id="L205" title="All 2 branches covered.">        if (sceneCamera.getType() == SceneCamera.Type.PERSPECTIVE) {</span>
+<span class="fc" id="L206">            final var aspectRatio = parameters[position + ASPECT_RATIO];</span>
+<span class="fc bfc" id="L207" title="All 2 branches covered.">            final var fieldOfView = sceneCamera.isHorizontal()</span>
+<span class="fc" id="L208">                    ? toVerticalFieldOfView(position, aspectRatio) : parameters[position + FIELD_OF_VIEW];</span>
+<span class="fc" id="L209">            return writePerspective(position, fieldOfView, aspectRatio, result, offset);</span>
+        }
+<span class="fc" id="L211">        return writeOrthographic(position, parameters[position + HALF_WIDTH], result, offset);</span>
+    }
+
+    /**
+     * Writes the projection matrix of a camera for the aspect ratio of a viewport.
+     *
+     * @param camera      index of the camera.
+     * @param aspectRatio width divided by height of the viewport.
+     * @param result      array where the 16 values are stored.
+     * @param offset      position of the matrix in the array.
+     * @return true if the projection exists, false if zeros were written.
+     * @throws IllegalArgumentException if there is no camera with the given index, the aspect ratio is not positive
+     *                                  and finite, the array is null or the matrix does not fit in it.
+     */
+    boolean writeProjection(final int camera, final double aspectRatio, final float[] result, final int offset) {
+<span class="fc" id="L226">        final var sceneCamera = checkCamera(camera);</span>
+<span class="fc bfc" id="L227" title="All 2 branches covered.">        if (!isPositiveAndFinite(aspectRatio)) {</span>
+<span class="fc" id="L228">            throw new IllegalArgumentException(&quot;aspect ratio must be positive and finite: &quot; + aspectRatio);</span>
+        }
+<span class="fc" id="L230">        ScenePose.checkResult(result, offset, Transform4x4.MATRIX_LENGTH);</span>
+<span class="fc" id="L231">        final var position = camera * PARAMETERS;</span>
+<span class="fc bfc" id="L232" title="All 2 branches covered.">        if (sceneCamera.getType() == SceneCamera.Type.PERSPECTIVE) {</span>
+<span class="fc" id="L233">            var fieldOfView = parameters[position + FIELD_OF_VIEW];</span>
+<span class="fc bfc" id="L234" title="All 2 branches covered.">            if (sceneCamera.isHorizontal()) {</span>
+                // the camera keeps its vertical field of view if it has an aspect ratio of its own
+<span class="fc" id="L236">                final var ownAspectRatio = parameters[position + ASPECT_RATIO];</span>
+<span class="fc" id="L237">                fieldOfView = toVerticalFieldOfView(position,</span>
+<span class="fc bfc" id="L238" title="All 2 branches covered.">                        Double.isNaN(ownAspectRatio) ? aspectRatio : ownAspectRatio);</span>
+            }
+<span class="fc" id="L240">            return writePerspective(position, fieldOfView, aspectRatio, result, offset);</span>
+        }
+<span class="fc" id="L242">        return writeOrthographic(position, parameters[position + HALF_HEIGHT] * aspectRatio, result, offset);</span>
+    }
+
+    /**
+     * Writes the view matrix of a node: the inverse of the translation and rotation of its global matrix.
+     * &lt;p&gt;
+     * A matrix that does not have them with the precision of {@code double} values, as happens when a node was
+     * defined with a matrix of {@code float} values, is decomposed with the precision of {@code float} values.
+     *
+     * @param globalMatrices global matrices of the nodes, which must be up to date.
+     * @param position       position of the global matrix of the node.
+     * @param result         array where the 16 values are stored, where the range fits.
+     * @param offset         position of the matrix in the array.
+     * @return true if the view matrix exists, false if zeros were written.
+     */
+    boolean writeView(final double[] globalMatrices, final int position, final float[] result, final int offset) {
+        // a matrix that mirrors gets a negative scale in X, and has no rigid part
+<span class="fc bfc" id="L259" title="All 4 branches covered.">        if (decompose(globalMatrices, position) &amp;&amp; scale[0] &gt; 0.0) {</span>
+<span class="fc" id="L260">            Transform4x4.compose(translation, 0, rotation, 0, unitScale, 0, matrix, 0);</span>
+<span class="pc bpc" id="L261" title="1 of 2 branches missed.">            if (Transform4x4.invert(matrix, 0, matrix, 0)) {</span>
+<span class="fc bfc" id="L262" title="All 2 branches covered.">                for (var i = 0; i &lt; Transform4x4.MATRIX_LENGTH; i++) {</span>
+<span class="fc" id="L263">                    result[offset + i] = (float) matrix[i];</span>
+                }
+<span class="fc" id="L265">                return true;</span>
+            }
+        }
+<span class="fc" id="L268">        Arrays.fill(result, offset, offset + Transform4x4.MATRIX_LENGTH, 0.0f);</span>
+<span class="fc" id="L269">        return false;</span>
+    }
+
+    /**
+     * Makes these parameters the blend of those of two poses, which can include this one. A parameter that is not
+     * finite in any of them comes from the nearest one.
+     *
+     * @param a      cameras obtained with a factor of 0.
+     * @param b      cameras obtained with a factor of 1.
+     * @param factor blending factor, between 0 and 1.
+     */
+    void blend(final ScenePoseCameras a, final ScenePoseCameras b, final double factor) {
+<span class="fc bfc" id="L281" title="All 2 branches covered.">        final var nearest = factor &lt; ScenePose.NEAREST_THRESHOLD ? a : b;</span>
+<span class="fc bfc" id="L282" title="All 2 branches covered.">        for (var i = 0; i &lt; parameters.length; i++) {</span>
+<span class="fc bfc" id="L283" title="All 6 branches covered.">            if (factor &gt; 0.0 &amp;&amp; factor &lt; 1.0 &amp;&amp; Double.isFinite(a.parameters[i])</span>
+<span class="pc bpc" id="L284" title="1 of 2 branches missed.">                    &amp;&amp; Double.isFinite(b.parameters[i])) {</span>
+<span class="fc" id="L285">                GeometryInterpolator.interpolate(a.parameters, i, b.parameters, i, 1, factor, parameters, i);</span>
+            } else {
+<span class="fc" id="L287">                parameters[i] = nearest.parameters[i];</span>
+            }
+        }
+<span class="fc" id="L290">    }</span>
+
+    /**
+     * Decomposes a global matrix into {@link #translation}, {@link #rotation} and {@link #scale}.
+     *
+     * @param globalMatrices global matrices of the nodes.
+     * @param position       position of the matrix.
+     * @return true if the matrix could be decomposed.
+     */
+    private boolean decompose(final double[] globalMatrices, final int position) {
+<span class="fc bfc" id="L300" title="All 2 branches covered.">        if (Transform4x4.decompose(globalMatrices, position, translation, 0, rotation, 0, scale, 0)) {</span>
+<span class="fc" id="L301">            return true;</span>
+        }
+<span class="fc bfc" id="L303" title="All 2 branches covered.">        for (var i = 0; i &lt; Transform4x4.MATRIX_LENGTH; i++) {</span>
+<span class="fc" id="L304">            roundedMatrix[i] = (float) globalMatrices[position + i];</span>
+        }
+<span class="fc bfc" id="L306" title="All 2 branches covered.">        if (!Transform4x4.decompose(roundedMatrix, 0, roundedTranslation, 0, roundedRotation, 0, roundedScale, 0)) {</span>
+<span class="fc" id="L307">            return false;</span>
+        }
+        // the translation keeps the precision of the global matrix
+<span class="fc" id="L310">        System.arraycopy(globalMatrices, position + TRANSLATION_OFFSET,</span>
+                translation, 0, Transform4x4.VECTOR_LENGTH);
+<span class="fc bfc" id="L312" title="All 2 branches covered.">        for (var i = 0; i &lt; ScenePose.QUATERNION_LENGTH; i++) {</span>
+<span class="fc" id="L313">            rotation[i] = roundedRotation[i];</span>
+        }
+<span class="fc" id="L315">        scale[0] = roundedScale[0];</span>
+<span class="fc" id="L316">        return true;</span>
+    }
+
+    /**
+     * Gets the vertical field of view of a horizontal camera.
+     *
+     * @param position    position of the parameters of the camera.
+     * @param aspectRatio width divided by height that relates both fields of view.
+     * @return the vertical field of view, or {@code NaN} if the horizontal field of view or the aspect ratio are not
+     * valid.
+     */
+    private double toVerticalFieldOfView(final int position, final double aspectRatio) {
+<span class="fc" id="L328">        final var horizontal = parameters[position + FIELD_OF_VIEW];</span>
+        // the tangent of a value out of range could give a valid vertical field of view
+<span class="fc bfc" id="L330" title="All 6 branches covered.">        if (horizontal &gt; 0.0 &amp;&amp; horizontal &lt; Math.PI &amp;&amp; isPositiveAndFinite(aspectRatio)) {</span>
+<span class="fc" id="L331">            return 2.0 * Math.atan(Math.tan(horizontal / 2.0) / aspectRatio);</span>
+        }
+<span class="fc" id="L333">        return Double.NaN;</span>
+    }
+
+    /**
+     * Writes a perspective projection, or zeros if the values do not define one.
+     *
+     * @param position    position of the parameters of the camera.
+     * @param fieldOfView vertical field of view.
+     * @param aspectRatio width divided by height.
+     * @param result      array where the 16 values are stored.
+     * @param offset      position of the matrix in the array.
+     * @return true if the projection exists.
+     */
+    private boolean writePerspective(final int position, final double fieldOfView, final double aspectRatio,
+                                     final float[] result, final int offset) {
+<span class="fc" id="L348">        final var near = parameters[position + NEAR];</span>
+<span class="fc" id="L349">        final var far = parameters[position + FAR];</span>
+        // the conditions of Transform4x4, checked first so that no exception is created
+<span class="fc bfc" id="L351" title="All 10 branches covered.">        if (fieldOfView &gt; 0.0 &amp;&amp; fieldOfView &lt; Math.PI &amp;&amp; isPositiveAndFinite(aspectRatio) &amp;&amp; near &gt; 0.0</span>
+                &amp;&amp; far &gt; near) {
+<span class="fc" id="L353">            Transform4x4.perspective(fieldOfView, aspectRatio, near, far, result, offset);</span>
+<span class="fc" id="L354">            return true;</span>
+        }
+<span class="fc" id="L356">        Arrays.fill(result, offset, offset + Transform4x4.MATRIX_LENGTH, 0.0f);</span>
+<span class="fc" id="L357">        return false;</span>
+    }
+
+    /**
+     * Writes an orthographic projection, or zeros if the values do not define one.
+     *
+     * @param position  position of the parameters of the camera.
+     * @param halfWidth half of the width of the view volume.
+     * @param result    array where the 16 values are stored.
+     * @param offset    position of the matrix in the array.
+     * @return true if the projection exists.
+     */
+    private boolean writeOrthographic(final int position, final double halfWidth, final float[] result,
+                                      final int offset) {
+<span class="fc" id="L371">        final var halfHeight = parameters[position + HALF_HEIGHT];</span>
+<span class="fc" id="L372">        final var near = parameters[position + NEAR];</span>
+<span class="fc" id="L373">        final var far = parameters[position + FAR];</span>
+        // the conditions of Transform4x4, checked first so that no exception is created
+<span class="fc bfc" id="L375" title="All 6 branches covered.">        if (isPositiveAndFinite(halfWidth) &amp;&amp; isPositiveAndFinite(halfHeight) &amp;&amp; Double.isFinite(near)</span>
+<span class="fc bfc" id="L376" title="All 4 branches covered.">                &amp;&amp; Double.isFinite(far) &amp;&amp; far &gt; near) {</span>
+<span class="fc" id="L377">            Transform4x4.orthographic(halfWidth, halfHeight, near, far, result, offset);</span>
+<span class="fc" id="L378">            return true;</span>
+        }
+<span class="fc" id="L380">        Arrays.fill(result, offset, offset + Transform4x4.MATRIX_LENGTH, 0.0f);</span>
+<span class="fc" id="L381">        return false;</span>
+    }
+
+    /**
+     * Checks that there is a camera with an index.
+     *
+     * @param camera index of the camera.
+     * @return the camera.
+     * @throws IllegalArgumentException if there is no camera with the given index.
+     */
+    private SceneCamera checkCamera(final int camera) {
+<span class="fc" id="L392">        final var cameras = scene.getCameras();</span>
+<span class="fc bfc" id="L393" title="All 4 branches covered.">        if (camera &lt; 0 || camera &gt;= cameras.size()) {</span>
+<span class="fc" id="L394">            throw new IllegalArgumentException(&quot;there is no camera with index &quot; + camera);</span>
+        }
+<span class="fc" id="L396">        return cameras.get(camera);</span>
+    }
+
+    /**
+     * Gets the position of a parameter of a camera.
+     *
+     * @param camera   index of the camera.
+     * @param property property of the camera.
+     * @return position in {@link #parameters}.
+     * @throws IllegalArgumentException if there is no camera with the given index or the camera does not have the
+     *                                  property.
+     */
+    private int position(final int camera, final AnimationChannel.Property property) {
+<span class="fc" id="L409">        final var sceneCamera = checkCamera(camera);</span>
+<span class="fc bfc" id="L410" title="All 2 branches covered.">        if (property == null) {</span>
+<span class="fc" id="L411">            throw new IllegalArgumentException(&quot;property must not be null&quot;);</span>
+        }
+<span class="fc bfc" id="L413" title="All 7 branches covered.">        final var parameter = switch (property) {</span>
+<span class="fc" id="L414">            case VERTICAL_FIELD_OF_VIEW, HORIZONTAL_FIELD_OF_VIEW -&gt; FIELD_OF_VIEW;</span>
+<span class="fc" id="L415">            case ASPECT_RATIO -&gt; ASPECT_RATIO;</span>
+<span class="fc" id="L416">            case HALF_WIDTH -&gt; HALF_WIDTH;</span>
+<span class="fc" id="L417">            case HALF_HEIGHT -&gt; HALF_HEIGHT;</span>
+<span class="fc" id="L418">            case NEAR -&gt; NEAR;</span>
+<span class="fc" id="L419">            case FAR -&gt; FAR;</span>
+<span class="fc" id="L420">            default -&gt; throw new IllegalArgumentException(property + &quot; is not a property of cameras&quot;);</span>
+        };
+<span class="fc bfc" id="L422" title="All 2 branches covered.">        if (!Scene.hasProperty(sceneCamera, property)) {</span>
+<span class="fc" id="L423">            throw new IllegalArgumentException(&quot;the camera &quot; + camera + &quot; does not have the property &quot; + property);</span>
+        }
+<span class="fc" id="L425">        return camera * PARAMETERS + parameter;</span>
+    }
+
+    /**
+     * Indicates whether a value is positive and finite.
+     *
+     * @param value value to check.
+     * @return true if it is.
+     */
+    private static boolean isPositiveAndFinite(final double value) {
+<span class="fc bfc" id="L435" title="All 4 branches covered.">        return value &gt; 0.0 &amp;&amp; Double.isFinite(value);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

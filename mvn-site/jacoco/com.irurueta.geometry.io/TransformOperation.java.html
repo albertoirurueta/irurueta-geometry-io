@@ -1,0 +1,631 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>TransformOperation.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">TransformOperation.java</span></div><h1>TransformOperation.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.Transform4x4;
+import java.util.Arrays;
+
+/**
+ * One operation of a local transform that is defined as a list of operations, such as a {@code translate},
+ * {@code rotate}, {@code skew} or {@code lookat} element of COLLADA, or an {@code xformOp} of USD.
+ * &lt;p&gt;
+ * Instances are immutable, hence they can be shared by several threads.
+ * &lt;p&gt;
+ * Matrices are 4x4 with their 16 values in column-major order, and quaternions are (a, b, c, d), scalar first.
+ */
+public final class TransformOperation {
+
+    /**
+     * Number of values of the scratch array needed by
+     * {@link #computeMatrix(Type, double[], int, double[], int, double[])}.
+     */
+    static final int SCRATCH_LENGTH = 16;
+
+    /**
+     * Number of values of a translation or a scale.
+     */
+    private static final int VECTOR_LENGTH = 3;
+
+    /**
+     * Number of values of a quaternion, or of an axis and an angle.
+     */
+    private static final int ROTATION_LENGTH = 4;
+
+    /**
+     * Number of values of a skew: an angle and two axes.
+     */
+    private static final int SKEW_LENGTH = 7;
+
+    /**
+     * Number of values of a look-at: three points or vectors.
+     */
+    private static final int LOOK_AT_LENGTH = 9;
+
+    /**
+     * Rows and columns of a matrix.
+     */
+    private static final int MATRIX_SIZE = 4;
+
+    /**
+     * Position of the rotation quaternion in the scratch array, after the translation.
+     */
+    private static final int SCRATCH_ROTATION = VECTOR_LENGTH;
+
+    /**
+     * Position of the scale in the scratch array, after the rotation.
+     */
+    private static final int SCRATCH_SCALE = SCRATCH_ROTATION + ROTATION_LENGTH;
+
+    /**
+     * Type of this operation.
+     */
+    private final Type type;
+
+    /**
+     * Name of this operation, or null.
+     */
+    private final String name;
+
+    /**
+     * Values that define this operation, as they were given. A quaternion is (a, b, c, d), scalar first, and a
+     * matrix has its 16 values in column-major order.
+     */
+    private final double[] values;
+
+    /**
+     * Matrix of this operation, in column-major order.
+     */
+    private final double[] matrix;
+
+    /**
+     * Constructor.
+     *
+     * @param type   type of the operation.
+     * @param name   name of the operation, or null.
+     * @param values values that define the operation, with the length that corresponds to the type. They are kept
+     *               by reference, in the order described in {@link #getValues()}.
+     * @throws IllegalArgumentException if the norm of the axis is not finite, or that of the quaternion is zero or
+     *                                  not finite.
+     */
+<span class="fc" id="L103">    private TransformOperation(final Type type, final String name, final double[] values) {</span>
+<span class="fc" id="L104">        this.type = type;</span>
+<span class="fc" id="L105">        this.name = name;</span>
+<span class="fc" id="L106">        this.values = values;</span>
+<span class="fc" id="L107">        checkRotationNorm(type, values);</span>
+<span class="fc" id="L108">        matrix = new double[Transform4x4.MATRIX_LENGTH];</span>
+<span class="fc" id="L109">        computeMatrix(type, values, 0, matrix, 0, new double[SCRATCH_LENGTH]);</span>
+<span class="fc" id="L110">    }</span>
+
+    /**
+     * Creates a translation.
+     *
+     * @param name name of the operation (the SID of COLLADA or the name of a USD {@code xformOp}), or null.
+     * @param x    translation along the x axis.
+     * @param y    translation along the y axis.
+     * @param z    translation along the z axis.
+     * @return the operation.
+     */
+    public static TransformOperation translation(final String name, final double x, final double y, final double z) {
+<span class="fc" id="L122">        return new TransformOperation(Type.TRANSLATION, name, new double[]{x, y, z});</span>
+    }
+
+    /**
+     * Creates a rotation around an axis that goes through the origin, following the right hand rule.
+     *
+     * &lt;p&gt;
+     * An axis of zero is accepted and gives no rotation, which is also what an animated axis gives while it is zero:
+     * the angle is kept, so that animating the axis rotates by it.
+     *
+     * @param name  name of the operation, or null.
+     * @param x     x coordinate of the axis. The axis does not need to be normalised.
+     * @param y     y coordinate of the axis.
+     * @param z     z coordinate of the axis.
+     * @param angle angle of the rotation in radians.
+     * @return the operation.
+     * @throws IllegalArgumentException if the norm of the axis is not finite.
+     */
+    public static TransformOperation axisRotation(
+            final String name, final double x, final double y, final double z, final double angle) {
+<span class="fc" id="L142">        return new TransformOperation(Type.AXIS_ROTATION, name, new double[]{x, y, z, angle});</span>
+    }
+
+    /**
+     * Creates a rotation given as a quaternion.
+     *
+     * @param name name of the operation, or null.
+     * @param a    scalar part of the quaternion (a, b, c, d). The quaternion does not need to be normalised.
+     * @param b    first imaginary part.
+     * @param c    second imaginary part.
+     * @param d    third imaginary part.
+     * @return the operation.
+     * @throws IllegalArgumentException if the norm of the quaternion is zero or not finite.
+     */
+    public static TransformOperation quaternionRotation(
+            final String name, final double a, final double b, final double c, final double d) {
+<span class="fc" id="L158">        return new TransformOperation(Type.QUATERNION_ROTATION, name, new double[]{a, b, c, d});</span>
+    }
+
+    /**
+     * Creates a scale along the axes.
+     *
+     * @param name name of the operation, or null.
+     * @param x    scale factor along the x axis.
+     * @param y    scale factor along the y axis.
+     * @param z    scale factor along the z axis.
+     * @return the operation.
+     */
+    public static TransformOperation scale(final String name, final double x, final double y, final double z) {
+<span class="fc" id="L171">        return new TransformOperation(Type.SCALE, name, new double[]{x, y, z});</span>
+    }
+
+    /**
+     * Creates an operation given by any matrix, such as a shear.
+     *
+     * @param name   name of the operation, or null.
+     * @param values 16 values of the matrix in column-major order. They are copied.
+     * @return the operation.
+     * @throws IllegalArgumentException if the array is null or does not have 16 values.
+     */
+    public static TransformOperation matrix(final String name, final double[] values) {
+<span class="fc bfc" id="L183" title="All 4 branches covered.">        if (values == null || values.length != Transform4x4.MATRIX_LENGTH) {</span>
+<span class="fc" id="L184">            throw new IllegalArgumentException(&quot;values must have 16 elements&quot;);</span>
+        }
+<span class="fc" id="L186">        return new TransformOperation(Type.MATRIX, name, values.clone());</span>
+    }
+
+    /**
+     * Creates a skew, as the {@code skew} element of COLLADA: a shear that moves points along the translation axis
+     * proportionally to their distance along the rotation axis. With both axes normalised, its matrix is
+     * {@code I + tan(angle) * translationAxis * rotationAxis^T}.
+     * &lt;p&gt;
+     * If the norm of an axis is zero or too large to be computed, the matrix is the identity.
+     *
+     * @param name            name of the operation, or null.
+     * @param angle           angle of the skew in radians.
+     * @param rotationAxis    axis (x, y, z) along which distances are measured. It does not need to be normalised.
+     *                        It is copied.
+     * @param translationAxis axis (x, y, z) along which points are moved. It does not need to be normalised. It is
+     *                        copied.
+     * @return the operation.
+     * @throws IllegalArgumentException if an axis is null or does not have 3 values, or a value is not finite.
+     */
+    public static TransformOperation skew(
+            final String name, final double angle, final double[] rotationAxis, final double[] translationAxis) {
+<span class="fc" id="L207">        checkVector(rotationAxis, &quot;rotationAxis&quot;);</span>
+<span class="fc" id="L208">        checkVector(translationAxis, &quot;translationAxis&quot;);</span>
+<span class="fc bfc" id="L209" title="All 2 branches covered.">        if (!Double.isFinite(angle)) {</span>
+<span class="fc" id="L210">            throw new IllegalArgumentException(&quot;angle must be finite&quot;);</span>
+        }
+<span class="fc" id="L212">        final var values = new double[SKEW_LENGTH];</span>
+<span class="fc" id="L213">        values[0] = angle;</span>
+<span class="fc" id="L214">        System.arraycopy(rotationAxis, 0, values, 1, VECTOR_LENGTH);</span>
+<span class="fc" id="L215">        System.arraycopy(translationAxis, 0, values, 1 + VECTOR_LENGTH, VECTOR_LENGTH);</span>
+<span class="fc" id="L216">        return new TransformOperation(Type.SKEW, name, values);</span>
+    }
+
+    /**
+     * Creates the placement of an object that looks at a point, such as a camera with a {@code lookat} element of
+     * COLLADA. It goes from the space of the object, which looks along -Z towards the interest point with +Y up, to
+     * that of its parent: the columns of the matrix are the right, up and backward (minus the direction) axes, and
+     * the eye as translation. Its inverse is the viewing matrix.
+     * &lt;p&gt;
+     * The up vector does not need to be normalised or perpendicular to the direction. If the eye and the interest
+     * point are the same, the up vector is zero or parallel to the direction, or a norm is too large to be
+     * computed, the matrix is the identity.
+     *
+     * @param name     name of the operation, or null.
+     * @param eye      position (x, y, z) of the object. It is copied.
+     * @param interest point (x, y, z) that is looked at. It is copied.
+     * @param up       up vector (x, y, z). It is copied.
+     * @return the operation.
+     * @throws IllegalArgumentException if an array is null or does not have 3 values, or a value is not finite.
+     */
+    public static TransformOperation lookAt(
+            final String name, final double[] eye, final double[] interest, final double[] up) {
+<span class="fc" id="L238">        checkVector(eye, &quot;eye&quot;);</span>
+<span class="fc" id="L239">        checkVector(interest, &quot;interest&quot;);</span>
+<span class="fc" id="L240">        checkVector(up, &quot;up&quot;);</span>
+<span class="fc" id="L241">        final var values = new double[LOOK_AT_LENGTH];</span>
+<span class="fc" id="L242">        System.arraycopy(eye, 0, values, 0, VECTOR_LENGTH);</span>
+<span class="fc" id="L243">        System.arraycopy(interest, 0, values, VECTOR_LENGTH, VECTOR_LENGTH);</span>
+<span class="fc" id="L244">        System.arraycopy(up, 0, values, 2 * VECTOR_LENGTH, VECTOR_LENGTH);</span>
+<span class="fc" id="L245">        return new TransformOperation(Type.LOOK_AT, name, values);</span>
+    }
+
+    /**
+     * Gets the type of this operation.
+     *
+     * @return type of this operation.
+     */
+    public Type getType() {
+<span class="fc" id="L254">        return type;</span>
+    }
+
+    /**
+     * Gets the name of this operation.
+     *
+     * @return name of this operation, or null if it has none.
+     */
+    public String getName() {
+<span class="fc" id="L263">        return name;</span>
+    }
+
+    /**
+     * Gets the values that define this operation, as they were given:
+     * &lt;ul&gt;
+     * &lt;li&gt;{@link Type#TRANSLATION}: x, y, z.&lt;/li&gt;
+     * &lt;li&gt;{@link Type#AXIS_ROTATION}: x, y, z of the axis and the angle in radians.&lt;/li&gt;
+     * &lt;li&gt;{@link Type#QUATERNION_ROTATION}: a, b, c, d, scalar first.&lt;/li&gt;
+     * &lt;li&gt;{@link Type#SCALE}: x, y, z.&lt;/li&gt;
+     * &lt;li&gt;{@link Type#MATRIX}: 16 values in column-major order.&lt;/li&gt;
+     * &lt;li&gt;{@link Type#SKEW}: the angle in radians, x, y, z of the rotation axis and x, y, z of the translation
+     * axis.&lt;/li&gt;
+     * &lt;li&gt;{@link Type#LOOK_AT}: x, y, z of the eye, of the interest point and of the up vector.&lt;/li&gt;
+     * &lt;/ul&gt;
+     *
+     * @return a copy of the values.
+     */
+    public double[] getValues() {
+<span class="fc" id="L282">        return values.clone();</span>
+    }
+
+    /**
+     * Writes the matrix of this operation, without allocating memory.
+     *
+     * @param result array where the 16 values of the matrix are stored in column-major order.
+     * @param offset position of the matrix in the array.
+     * @throws IllegalArgumentException if the matrix does not fit in the array. Nothing is written in that case.
+     */
+    public void getMatrix(final double[] result, final int offset) {
+<span class="fc" id="L293">        copyMatrix(matrix, result, offset);</span>
+<span class="fc" id="L294">    }</span>
+
+    /**
+     * Gets the number of values that define an operation of a type.
+     *
+     * @param type type of the operation.
+     * @return number of values.
+     */
+    static int getValueCount(final Type type) {
+<span class="fc bfc" id="L303" title="All 5 branches covered.">        return switch (type) {</span>
+<span class="fc" id="L304">            case TRANSLATION, SCALE -&gt; VECTOR_LENGTH;</span>
+<span class="fc" id="L305">            case AXIS_ROTATION, QUATERNION_ROTATION -&gt; ROTATION_LENGTH;</span>
+<span class="fc" id="L306">            case MATRIX -&gt; Transform4x4.MATRIX_LENGTH;</span>
+<span class="fc" id="L307">            case SKEW -&gt; SKEW_LENGTH;</span>
+<span class="fc" id="L308">            case LOOK_AT -&gt; LOOK_AT_LENGTH;</span>
+        };
+    }
+
+    /**
+     * Copies the values that define this operation, without allocating memory.
+     *
+     * @param result array where the values are stored, in the order described in {@link #getValues()}.
+     * @param offset position of the first value in the array.
+     * @throws IndexOutOfBoundsException if the values do not fit in the array. Nothing is written in that case.
+     */
+    void copyValues(final double[] result, final int offset) {
+<span class="fc" id="L320">        System.arraycopy(values, 0, result, offset, values.length);</span>
+<span class="fc" id="L321">    }</span>
+
+    /**
+     * Computes the matrix of an operation from its values, such as interpolated ones, without allocating memory.
+     * &lt;p&gt;
+     * It never fails because of the values: a rotation whose axis or quaternion has a norm that is zero or not
+     * finite is the identity, and so is a skew or a look-at with degenerate axes.
+     * &lt;p&gt;
+     * The skew and the look-at are computed here because {@code Transform4x4} (irurueta-geometry) only composes
+     * translations, rotations and scales.
+     *
+     * @param type         type of the operation.
+     * @param values       array containing the values that define it, in the order described in
+     *                     {@link #getValues()}.
+     * @param offset       position of the first value.
+     * @param result       array where the 16 values of the matrix are stored in column-major order. It must not
+     *                     overlap the values.
+     * @param resultOffset position of the matrix in the result.
+     * @param scratch      working array of at least {@link #SCRATCH_LENGTH} values, whose contents are overwritten.
+     */
+    static void computeMatrix(final Type type, final double[] values, final int offset, final double[] result,
+                              final int resultOffset, final double[] scratch) {
+<span class="fc bfc" id="L343" title="All 4 branches covered.">        switch (type) {</span>
+<span class="fc" id="L344">            case MATRIX -&gt; System.arraycopy(values, offset, result, resultOffset, Transform4x4.MATRIX_LENGTH);</span>
+<span class="fc" id="L345">            case SKEW -&gt; computeSkew(values, offset, result, resultOffset);</span>
+<span class="fc" id="L346">            case LOOK_AT -&gt; computeLookAt(values, offset, result, resultOffset);</span>
+<span class="fc" id="L347">            default -&gt; composeMatrix(type, values, offset, result, resultOffset, scratch);</span>
+        }
+<span class="fc" id="L349">    }</span>
+
+    /**
+     * Copies a 4x4 matrix into an array of the caller. It is shared with {@link NodeTransform}.
+     *
+     * @param source 16 values of the matrix in column-major order.
+     * @param result array where the matrix is copied, keeping the column-major order.
+     * @param offset position of the matrix in the result.
+     * @throws IllegalArgumentException if the matrix does not fit in the result. Nothing is written in that case.
+     */
+    static void copyMatrix(final double[] source, final double[] result, final int offset) {
+<span class="fc bfc" id="L360" title="All 6 branches covered.">        if (result == null || offset &lt; 0 || offset &gt; result.length - Transform4x4.MATRIX_LENGTH) {</span>
+<span class="fc" id="L361">            throw new IllegalArgumentException(&quot;the matrix does not fit in the result at offset &quot; + offset);</span>
+        }
+<span class="fc" id="L363">        System.arraycopy(source, 0, result, offset, Transform4x4.MATRIX_LENGTH);</span>
+<span class="fc" id="L364">    }</span>
+
+    /**
+     * Computes the matrix of a translation, a rotation or a scale.
+     *
+     * @param type         type of the operation.
+     * @param values       array containing the values of the operation.
+     * @param offset       position of the first value.
+     * @param result       array where the matrix is stored.
+     * @param resultOffset position of the matrix in the result.
+     * @param scratch      working array where the translation, the rotation and the scale are stored.
+     */
+    private static void composeMatrix(final Type type, final double[] values, final int offset,
+                                      final double[] result, final int resultOffset, final double[] scratch) {
+        // no translation, identity rotation and unit scale
+<span class="fc" id="L379">        Arrays.fill(scratch, 0, SCRATCH_SCALE, 0.0);</span>
+<span class="fc" id="L380">        scratch[SCRATCH_ROTATION] = 1.0;</span>
+<span class="fc" id="L381">        Arrays.fill(scratch, SCRATCH_SCALE, SCRATCH_SCALE + VECTOR_LENGTH, 1.0);</span>
+
+<span class="fc bfc" id="L383" title="All 4 branches covered.">        switch (type) {</span>
+<span class="fc" id="L384">            case TRANSLATION -&gt; System.arraycopy(values, offset, scratch, 0, VECTOR_LENGTH);</span>
+            case AXIS_ROTATION -&gt; {
+<span class="fc" id="L386">                final var norm = norm(values[offset], values[offset + 1], values[offset + 2]);</span>
+<span class="fc bfc" id="L387" title="All 2 branches covered.">                if (isValidNorm(norm)) {</span>
+<span class="fc" id="L388">                    final var halfAngle = values[offset + VECTOR_LENGTH] / 2.0;</span>
+<span class="fc" id="L389">                    final var factor = Math.sin(halfAngle) / norm;</span>
+<span class="fc" id="L390">                    scratch[SCRATCH_ROTATION] = Math.cos(halfAngle);</span>
+<span class="fc bfc" id="L391" title="All 2 branches covered.">                    for (var i = 0; i &lt; VECTOR_LENGTH; i++) {</span>
+<span class="fc" id="L392">                        scratch[SCRATCH_ROTATION + i + 1] = values[offset + i] * factor;</span>
+                    }
+                }
+<span class="fc" id="L395">            }</span>
+            case QUATERNION_ROTATION -&gt; {
+<span class="fc bfc" id="L397" title="All 2 branches covered.">                if (isValidNorm(quaternionNorm(values, offset))) {</span>
+<span class="fc" id="L398">                    System.arraycopy(values, offset, scratch, SCRATCH_ROTATION, ROTATION_LENGTH);</span>
+                }
+            }
+<span class="fc" id="L401">            default -&gt; System.arraycopy(values, offset, scratch, SCRATCH_SCALE, VECTOR_LENGTH);</span>
+        }
+
+<span class="fc" id="L404">        Transform4x4.compose(scratch, 0, scratch, SCRATCH_ROTATION, scratch, SCRATCH_SCALE, result, resultOffset);</span>
+<span class="fc" id="L405">    }</span>
+
+    /**
+     * Computes the matrix of a skew.
+     *
+     * @param values       array containing the angle, the rotation axis and the translation axis.
+     * @param offset       position of the angle.
+     * @param result       array where the matrix is stored.
+     * @param resultOffset position of the matrix in the result.
+     */
+    private static void computeSkew(final double[] values, final int offset, final double[] result,
+                                    final int resultOffset) {
+<span class="fc" id="L417">        setIdentity(result, resultOffset);</span>
+
+<span class="fc" id="L419">        final var rotation = offset + 1;</span>
+<span class="fc" id="L420">        final var translation = rotation + VECTOR_LENGTH;</span>
+<span class="fc" id="L421">        final var rotationNorm = norm(values[rotation], values[rotation + 1], values[rotation + 2]);</span>
+<span class="fc" id="L422">        final var translationNorm = norm(values[translation], values[translation + 1], values[translation + 2]);</span>
+<span class="fc bfc" id="L423" title="All 4 branches covered.">        if (!isValidNorm(rotationNorm) || !isValidNorm(translationNorm)) {</span>
+<span class="fc" id="L424">            return;</span>
+        }
+
+<span class="fc" id="L427">        final var factor = Math.tan(values[offset]);</span>
+<span class="fc bfc" id="L428" title="All 2 branches covered.">        for (var column = 0; column &lt; VECTOR_LENGTH; column++) {</span>
+<span class="fc" id="L429">            final var scaled = factor * (values[rotation + column] / rotationNorm);</span>
+<span class="fc bfc" id="L430" title="All 2 branches covered.">            for (var row = 0; row &lt; VECTOR_LENGTH; row++) {</span>
+<span class="fc" id="L431">                result[resultOffset + column * MATRIX_SIZE + row] +=</span>
+                        scaled * (values[translation + row] / translationNorm);
+            }
+        }
+<span class="fc" id="L435">    }</span>
+
+    /**
+     * Computes the matrix of a look-at.
+     *
+     * @param values       array containing the eye, the interest point and the up vector.
+     * @param offset       position of the eye.
+     * @param result       array where the matrix is stored.
+     * @param resultOffset position of the matrix in the result.
+     */
+    private static void computeLookAt(final double[] values, final int offset, final double[] result,
+                                      final int resultOffset) {
+<span class="fc" id="L447">        setIdentity(result, resultOffset);</span>
+
+<span class="fc" id="L449">        final var interest = offset + VECTOR_LENGTH;</span>
+<span class="fc" id="L450">        var dx = values[interest] - values[offset];</span>
+<span class="fc" id="L451">        var dy = values[interest + 1] - values[offset + 1];</span>
+<span class="fc" id="L452">        var dz = values[interest + 2] - values[offset + 2];</span>
+<span class="fc" id="L453">        final var directionNorm = norm(dx, dy, dz);</span>
+<span class="fc bfc" id="L454" title="All 2 branches covered.">        if (!isValidNorm(directionNorm)) {</span>
+<span class="fc" id="L455">            return;</span>
+        }
+<span class="fc" id="L457">        dx /= directionNorm;</span>
+<span class="fc" id="L458">        dy /= directionNorm;</span>
+<span class="fc" id="L459">        dz /= directionNorm;</span>
+
+        // right = direction x up
+<span class="fc" id="L462">        final var up = interest + VECTOR_LENGTH;</span>
+<span class="fc" id="L463">        var rx = dy * values[up + 2] - dz * values[up + 1];</span>
+<span class="fc" id="L464">        var ry = dz * values[up] - dx * values[up + 2];</span>
+<span class="fc" id="L465">        var rz = dx * values[up + 1] - dy * values[up];</span>
+<span class="fc" id="L466">        final var rightNorm = norm(rx, ry, rz);</span>
+<span class="fc bfc" id="L467" title="All 2 branches covered.">        if (!isValidNorm(rightNorm)) {</span>
+<span class="fc" id="L468">            return;</span>
+        }
+<span class="fc" id="L470">        rx /= rightNorm;</span>
+<span class="fc" id="L471">        ry /= rightNorm;</span>
+<span class="fc" id="L472">        rz /= rightNorm;</span>
+
+<span class="fc" id="L474">        var column = resultOffset;</span>
+<span class="fc" id="L475">        result[column] = rx;</span>
+<span class="fc" id="L476">        result[column + 1] = ry;</span>
+<span class="fc" id="L477">        result[column + 2] = rz;</span>
+
+        // actual up = right x direction
+<span class="fc" id="L480">        column += MATRIX_SIZE;</span>
+<span class="fc" id="L481">        result[column] = ry * dz - rz * dy;</span>
+<span class="fc" id="L482">        result[column + 1] = rz * dx - rx * dz;</span>
+<span class="fc" id="L483">        result[column + 2] = rx * dy - ry * dx;</span>
+
+<span class="fc" id="L485">        column += MATRIX_SIZE;</span>
+<span class="fc" id="L486">        result[column] = -dx;</span>
+<span class="fc" id="L487">        result[column + 1] = -dy;</span>
+<span class="fc" id="L488">        result[column + 2] = -dz;</span>
+
+<span class="fc" id="L490">        column += MATRIX_SIZE;</span>
+<span class="fc" id="L491">        System.arraycopy(values, offset, result, column, VECTOR_LENGTH);</span>
+<span class="fc" id="L492">    }</span>
+
+    /**
+     * Writes the identity matrix.
+     *
+     * @param result array where the matrix is stored.
+     * @param offset position of the matrix.
+     */
+    private static void setIdentity(final double[] result, final int offset) {
+<span class="fc" id="L501">        Arrays.fill(result, offset, offset + Transform4x4.MATRIX_LENGTH, 0.0);</span>
+<span class="fc bfc" id="L502" title="All 2 branches covered.">        for (var i = 0; i &lt; MATRIX_SIZE; i++) {</span>
+<span class="fc" id="L503">            result[offset + i * MATRIX_SIZE + i] = 1.0;</span>
+        }
+<span class="fc" id="L505">    }</span>
+
+    /**
+     * Checks the axis or the quaternion of a rotation given by the user. A quaternion must be one that can be
+     * normalised. An axis may also be zero, which gives no rotation.
+     *
+     * @param type   type of the operation.
+     * @param values values that define it.
+     * @throws IllegalArgumentException if the operation is a rotation and the norm of its axis is not finite, or
+     *                                  that of its quaternion is zero or not finite.
+     */
+    private static void checkRotationNorm(final Type type, final double[] values) {
+<span class="fc bfc" id="L517" title="All 2 branches covered.">        if (type == Type.AXIS_ROTATION) {</span>
+<span class="fc bfc" id="L518" title="All 2 branches covered.">            if (!Double.isFinite(norm(values[0], values[1], values[2]))) {</span>
+<span class="fc" id="L519">                throw new IllegalArgumentException(&quot;the norm of the axis must be finite&quot;);</span>
+            }
+<span class="fc bfc" id="L521" title="All 2 branches covered.">        } else if (type == Type.QUATERNION_ROTATION) {</span>
+<span class="fc" id="L522">            checkNorm(quaternionNorm(values, 0), &quot;quaternion&quot;);</span>
+        }
+<span class="fc" id="L524">    }</span>
+
+    /**
+     * Checks that a vector given by the user has 3 finite values.
+     *
+     * @param vector vector to check.
+     * @param name   name of the vector, for the message of the exception.
+     * @throws IllegalArgumentException if the vector is null, does not have 3 values or a value is not finite.
+     */
+    private static void checkVector(final double[] vector, final String name) {
+<span class="fc bfc" id="L534" title="All 4 branches covered.">        if (vector == null || vector.length != VECTOR_LENGTH</span>
+<span class="fc bfc" id="L535" title="All 2 branches covered.">                || !Arrays.stream(vector).allMatch(Double::isFinite)) {</span>
+<span class="fc" id="L536">            throw new IllegalArgumentException(name + &quot; must have 3 finite elements&quot;);</span>
+        }
+<span class="fc" id="L538">    }</span>
+
+    /**
+     * Computes the norm of a vector.
+     *
+     * @param x x coordinate.
+     * @param y y coordinate.
+     * @param z z coordinate.
+     * @return the norm.
+     */
+    private static double norm(final double x, final double y, final double z) {
+<span class="fc" id="L549">        return Math.sqrt(x * x + y * y + z * z);</span>
+    }
+
+    /**
+     * Computes the norm of a quaternion.
+     *
+     * @param values array containing the quaternion.
+     * @param offset position of the quaternion.
+     * @return the norm.
+     */
+    private static double quaternionNorm(final double[] values, final int offset) {
+<span class="fc" id="L560">        return Math.sqrt(values[offset] * values[offset] + values[offset + 1] * values[offset + 1]</span>
+                + values[offset + 2] * values[offset + 2]
+                + values[offset + VECTOR_LENGTH] * values[offset + VECTOR_LENGTH]);
+    }
+
+    /**
+     * Indicates whether a norm can be used to normalise.
+     *
+     * @param norm norm to check.
+     * @return true if the norm is finite and not zero.
+     */
+    private static boolean isValidNorm(final double norm) {
+<span class="fc bfc" id="L572" title="All 4 branches covered.">        return norm != 0.0 &amp;&amp; Double.isFinite(norm);</span>
+    }
+
+    /**
+     * Checks that a norm can be used to normalise a rotation.
+     *
+     * @param norm norm to check.
+     * @param what what the norm belongs to, for the message of the exception.
+     * @throws IllegalArgumentException if the norm is zero or not finite.
+     */
+    private static void checkNorm(final double norm, final String what) {
+<span class="fc bfc" id="L583" title="All 2 branches covered.">        if (!isValidNorm(norm)) {</span>
+<span class="fc" id="L584">            throw new IllegalArgumentException(&quot;the norm of the &quot; + what + &quot; must be finite and not zero&quot;);</span>
+        }
+<span class="fc" id="L586">    }</span>
+
+    /**
+     * Type of an operation.
+     * &lt;p&gt;
+     * New values can be added in later versions, so a {@code switch} on this type needs a {@code default}.
+     */
+<span class="fc" id="L593">    public enum Type {</span>
+
+        /**
+         * Translation.
+         */
+<span class="fc" id="L598">        TRANSLATION,</span>
+
+        /**
+         * Rotation around an axis.
+         */
+<span class="fc" id="L603">        AXIS_ROTATION,</span>
+
+        /**
+         * Rotation given as a quaternion.
+         */
+<span class="fc" id="L608">        QUATERNION_ROTATION,</span>
+
+        /**
+         * Scale along the axes.
+         */
+<span class="fc" id="L613">        SCALE,</span>
+
+        /**
+         * Any 4x4 matrix.
+         */
+<span class="fc" id="L618">        MATRIX,</span>
+
+        /**
+         * Shear along an axis proportional to the distance along another one.
+         */
+<span class="fc" id="L623">        SKEW,</span>
+
+        /**
+         * Placement of an object that looks at a point.
+         */
+<span class="fc" id="L628">        LOOK_AT</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

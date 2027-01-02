@@ -1,0 +1,460 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ThreeDSChunkBuilder.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.threeds</a> &gt; <span class="el_source">ThreeDSChunkBuilder.java</span></div><h1>ThreeDSChunkBuilder.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.threeds;
+
+import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.PrimitiveType;
+import com.irurueta.geometry.io.ThreeDSMaterial;
+import com.irurueta.geometry.io.internal.core.ChunkArrays;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * Turns a {@link ThreeDSMesh} into {@link DataChunk} instances.
+ * &lt;p&gt;
+ * Faces are taken material by material, in the order in which each material first appears in the object (faces
+ * without material form a group with a {@code null} material). Inside a material, a corner is a new vertex unless the
+ * same original vertex with exactly the same normal (compared by bits) is already in the chunk. A chunk is closed when
+ * the next face could exceed the maximum number of vertices in a chunk, and the following chunk continues with the
+ * same material. The tables that join vertices are made of primitive arrays that are reused between chunks and
+ * objects, so there is no object per corner, and a chunk never needs more memory than an object of the format (at
+ * most 65535 vertices and faces).
+ */
+public final class ThreeDSChunkBuilder {
+
+    /**
+     * Number of corners of a face.
+     */
+    private static final int CORNERS = 3;
+
+    /**
+     * Number of coordinates of a vertex or a normal.
+     */
+    private static final int COORDS = 3;
+
+    /**
+     * Number of texture coordinates of a vertex.
+     */
+    private static final int TEX_COORDS = 2;
+
+    /**
+     * Read factor denominator: the hash table has at least this many slots for each vertex.
+     */
+    private static final int TABLE_FACTOR = 2;
+
+    /**
+     * Multiplier used to mix hash values.
+     */
+    private static final int HASH_MULTIPLIER = 0x9E3779B1;
+
+    /**
+     * Shift used to fold the high bits of a hash into the low ones.
+     */
+    private static final int HASH_SHIFT = 15;
+
+    /**
+     * Initial number of slots of the hash table.
+     */
+    private static final int MIN_TABLE_SIZE = 16;
+
+    /**
+     * Maximum number of vertices of a chunk.
+     */
+    private final int maxVerticesInChunk;
+
+    /**
+     * Computes the normals of the corners.
+     */
+<span class="fc" id="L82">    private final ThreeDSNormals normals = new ThreeDSNormals();</span>
+
+    /**
+     * Mesh being converted.
+     */
+    private ThreeDSMesh mesh;
+
+    /**
+     * Materials of the file.
+     */
+    private List&lt;ThreeDSMaterial&gt; materials;
+
+    /**
+     * Normals of every corner, three floats per corner.
+     */
+<span class="fc" id="L97">    private float[] cornerNormals = new float[0];</span>
+
+    /**
+     * Slot (order of first appearance) of each material index plus one (index 0 is for faces without material).
+     */
+<span class="fc" id="L102">    private int[] slotOfMaterial = new int[0];</span>
+
+    /**
+     * Material index of each slot, or -1 for none.
+     */
+<span class="fc" id="L107">    private int[] slotMaterial = new int[0];</span>
+
+    /**
+     * End (exclusive) of the faces of each slot in {@link #sortedFaces}.
+     */
+<span class="fc" id="L112">    private int[] slotEnd = new int[0];</span>
+
+    /**
+     * Faces sorted by slot.
+     */
+<span class="fc" id="L117">    private int[] sortedFaces = new int[0];</span>
+
+    /**
+     * Number of slots in use.
+     */
+    private int slotCount;
+
+    /**
+     * Slot being consumed.
+     */
+    private int currentSlot;
+
+    /**
+     * Position of the next face to consume in {@link #sortedFaces}.
+     */
+    private int cursor;
+
+    /**
+     * Hash table of vertices of the chunk: index of the chunk vertex.
+     */
+<span class="fc" id="L137">    private int[] table = new int[0];</span>
+
+    /**
+     * Stamp of the chunk that wrote each slot of the table, so the table needs no clearing.
+     */
+<span class="fc" id="L142">    private int[] tableStamp = new int[0];</span>
+
+    /**
+     * Stamp of the current chunk.
+     */
+    private int stamp;
+
+    /**
+     * Original vertex of each vertex of the chunk.
+     */
+<span class="fc" id="L152">    private int[] originalVertex = new int[0];</span>
+
+    /**
+     * Coordinates of the chunk being built.
+     */
+<span class="fc" id="L157">    private float[] chunkCoords = new float[0];</span>
+
+    /**
+     * Normals of the chunk being built.
+     */
+<span class="fc" id="L162">    private float[] chunkNormals = new float[0];</span>
+
+    /**
+     * Texture coordinates of the chunk being built.
+     */
+<span class="fc" id="L167">    private float[] chunkTexCoords = new float[0];</span>
+
+    /**
+     * Indices of the chunk being built.
+     */
+<span class="fc" id="L172">    private int[] chunkIndices = new int[0];</span>
+
+    /**
+     * Number of vertices of the chunk being built.
+     */
+    private int verticesInChunk;
+
+    /**
+     * Number of indices of the chunk being built.
+     */
+    private int indicesInChunk;
+
+    /**
+     * Constructor.
+     *
+     * @param maxVerticesInChunk maximum number of vertices of a chunk.
+     * @throws IllegalArgumentException if the maximum is not positive.
+     */
+<span class="fc" id="L190">    public ThreeDSChunkBuilder(final int maxVerticesInChunk) {</span>
+<span class="fc bfc" id="L191" title="All 2 branches covered.">        if (maxVerticesInChunk &lt; 1) {</span>
+<span class="fc" id="L192">            throw new IllegalArgumentException(&quot;maxVerticesInChunk must be positive&quot;);</span>
+        }
+<span class="fc" id="L194">        this.maxVerticesInChunk = maxVerticesInChunk;</span>
+<span class="fc" id="L195">    }</span>
+
+    /**
+     * Starts the conversion of a mesh, computing its normals.
+     *
+     * @param newMesh      mesh to convert.
+     * @param newMaterials materials of the file, referred to by the indices of the mesh.
+     */
+    public void start(final ThreeDSMesh newMesh, final List&lt;ThreeDSMaterial&gt; newMaterials) {
+<span class="fc" id="L204">        mesh = newMesh;</span>
+<span class="fc" id="L205">        materials = newMaterials;</span>
+<span class="fc" id="L206">        final var faceCount = newMesh.getFaceCount();</span>
+
+<span class="fc bfc" id="L208" title="All 2 branches covered.">        if (cornerNormals.length &lt; faceCount * CORNERS * COORDS) {</span>
+<span class="fc" id="L209">            cornerNormals = new float[faceCount * CORNERS * COORDS];</span>
+        }
+<span class="fc" id="L211">        normals.compute(newMesh.getCoords(), newMesh.getVertexCount(), newMesh.getFaces(),</span>
+<span class="fc bfc" id="L212" title="All 2 branches covered.">                newMesh.hasGroups() ? newMesh.getGroups() : null, faceCount, cornerNormals);</span>
+
+<span class="fc" id="L214">        sortFacesByMaterial(faceCount);</span>
+<span class="fc" id="L215">        ensureTableSize(Math.max((int) Math.min((long) faceCount * CORNERS, maxVerticesInChunk), CORNERS));</span>
+<span class="fc" id="L216">        cursor = 0;</span>
+<span class="fc" id="L217">        currentSlot = 0;</span>
+<span class="fc" id="L218">    }</span>
+
+    /**
+     * Indicates whether there are more chunks.
+     *
+     * @return true if {@link #next()} can be called.
+     */
+    public boolean hasNext() {
+<span class="fc bfc" id="L226" title="All 4 branches covered.">        return mesh != null &amp;&amp; cursor &lt; mesh.getFaceCount();</span>
+    }
+
+    /**
+     * Builds the next chunk.
+     *
+     * @return next chunk.
+     * @throws GeometryDataException if the chunk is too large.
+     */
+    public DataChunk next() throws GeometryDataException {
+<span class="fc bfc" id="L236" title="All 2 branches covered.">        while (cursor &gt;= slotEnd[currentSlot]) {</span>
+<span class="fc" id="L237">            currentSlot++;</span>
+        }
+<span class="fc" id="L239">        final var end = slotEnd[currentSlot];</span>
+<span class="fc" id="L240">        final var materialIndex = slotMaterial[currentSlot];</span>
+<span class="fc" id="L241">        final var hasTex = mesh.hasTexCoords();</span>
+<span class="fc" id="L242">        final var faces = mesh.getFaces();</span>
+<span class="fc" id="L243">        final var limit = Math.max(maxVerticesInChunk, CORNERS);</span>
+
+<span class="fc" id="L245">        initChunkArrays(hasTex);</span>
+<span class="fc" id="L246">        var minX = Float.MAX_VALUE;</span>
+<span class="fc" id="L247">        var minY = Float.MAX_VALUE;</span>
+<span class="fc" id="L248">        var minZ = Float.MAX_VALUE;</span>
+<span class="fc" id="L249">        var maxX = -Float.MAX_VALUE;</span>
+<span class="fc" id="L250">        var maxY = -Float.MAX_VALUE;</span>
+<span class="fc" id="L251">        var maxZ = -Float.MAX_VALUE;</span>
+
+<span class="fc bfc" id="L253" title="All 4 branches covered.">        while (cursor &lt; end &amp;&amp; verticesInChunk + CORNERS &lt;= limit) {</span>
+<span class="fc" id="L254">            final var face = sortedFaces[cursor++];</span>
+<span class="fc bfc" id="L255" title="All 2 branches covered.">            for (var c = 0; c &lt; CORNERS; c++) {</span>
+<span class="fc" id="L256">                final var original = faces[face * CORNERS + c];</span>
+<span class="fc" id="L257">                final var normalPos = (face * CORNERS + c) * COORDS;</span>
+<span class="fc" id="L258">                final var vertex = findOrAdd(original, normalPos, hasTex, limit);</span>
+<span class="fc" id="L259">                chunkIndices = ensureIndices();</span>
+<span class="fc" id="L260">                chunkIndices[indicesInChunk++] = vertex;</span>
+<span class="fc" id="L261">                final var x = chunkCoords[vertex * COORDS];</span>
+<span class="fc" id="L262">                final var y = chunkCoords[vertex * COORDS + 1];</span>
+<span class="fc" id="L263">                final var z = chunkCoords[vertex * COORDS + 2];</span>
+<span class="fc" id="L264">                minX = Math.min(minX, x);</span>
+<span class="fc" id="L265">                minY = Math.min(minY, y);</span>
+<span class="fc" id="L266">                minZ = Math.min(minZ, z);</span>
+<span class="fc" id="L267">                maxX = Math.max(maxX, x);</span>
+<span class="fc" id="L268">                maxY = Math.max(maxY, y);</span>
+<span class="fc" id="L269">                maxZ = Math.max(maxZ, z);</span>
+            }
+<span class="fc" id="L271">        }</span>
+<span class="fc" id="L272">        final var chunk = new DataChunk();</span>
+<span class="fc" id="L273">        chunk.setVerticesCoordinatesData(Arrays.copyOf(chunkCoords, verticesInChunk * COORDS));</span>
+<span class="fc" id="L274">        chunk.setNormalsData(Arrays.copyOf(chunkNormals, verticesInChunk * COORDS));</span>
+<span class="fc bfc" id="L275" title="All 2 branches covered.">        if (hasTex) {</span>
+<span class="fc" id="L276">            chunk.setTextureCoordinatesData(Arrays.copyOf(chunkTexCoords, verticesInChunk * TEX_COORDS));</span>
+        }
+<span class="fc" id="L278">        chunk.setIndicesData(Arrays.copyOf(chunkIndices, indicesInChunk));</span>
+<span class="fc" id="L279">        chunk.setMinX(minX);</span>
+<span class="fc" id="L280">        chunk.setMinY(minY);</span>
+<span class="fc" id="L281">        chunk.setMinZ(minZ);</span>
+<span class="fc" id="L282">        chunk.setMaxX(maxX);</span>
+<span class="fc" id="L283">        chunk.setMaxY(maxY);</span>
+<span class="fc" id="L284">        chunk.setMaxZ(maxZ);</span>
+<span class="fc bfc" id="L285" title="All 2 branches covered.">        if (materialIndex &gt;= 0) {</span>
+<span class="fc" id="L286">            chunk.setMaterial(materials.get(materialIndex));</span>
+        }
+<span class="fc" id="L288">        chunk.setName(mesh.getName());</span>
+<span class="fc" id="L289">        chunk.setPrimitiveType(PrimitiveType.TRIANGLES);</span>
+<span class="fc" id="L290">        return chunk;</span>
+    }
+
+    /**
+     * Sorts the faces by material, keeping the order of the faces inside a material and the order of first
+     * appearance of the materials.
+     *
+     * @param faceCount number of faces.
+     */
+    private void sortFacesByMaterial(final int faceCount) {
+<span class="fc" id="L300">        final var materialsArray = mesh.getMaterials();</span>
+<span class="fc" id="L301">        final var count = materials.size() + 1;</span>
+<span class="fc bfc" id="L302" title="All 2 branches covered.">        if (slotOfMaterial.length &lt; count) {</span>
+<span class="fc" id="L303">            slotOfMaterial = new int[count];</span>
+        }
+<span class="fc bfc" id="L305" title="All 2 branches covered.">        if (slotMaterial.length &lt; count) {</span>
+<span class="fc" id="L306">            slotMaterial = new int[count];</span>
+<span class="fc" id="L307">            slotEnd = new int[count];</span>
+        }
+<span class="fc bfc" id="L309" title="All 2 branches covered.">        if (sortedFaces.length &lt; faceCount) {</span>
+<span class="fc" id="L310">            sortedFaces = new int[faceCount];</span>
+        }
+<span class="fc" id="L312">        Arrays.fill(slotOfMaterial, 0, count, -1);</span>
+<span class="fc" id="L313">        Arrays.fill(slotEnd, 0, count, 0);</span>
+<span class="fc" id="L314">        slotCount = 0;</span>
+
+        // first pass: assign slots in order of first appearance and count the faces of each one
+<span class="fc bfc" id="L317" title="All 2 branches covered.">        for (var f = 0; f &lt; faceCount; f++) {</span>
+<span class="fc" id="L318">            final var key = materialKey(materialsArray[f]);</span>
+<span class="fc" id="L319">            var slot = slotOfMaterial[key];</span>
+<span class="fc bfc" id="L320" title="All 2 branches covered.">            if (slot &lt; 0) {</span>
+<span class="fc" id="L321">                slot = slotCount++;</span>
+<span class="fc" id="L322">                slotOfMaterial[key] = slot;</span>
+<span class="fc" id="L323">                slotMaterial[slot] = key - 1;</span>
+            }
+<span class="fc" id="L325">            slotEnd[slot]++;</span>
+        }
+        // prefix sums: slotEnd[s] becomes the start of slot s, then the fill advances it to its end
+<span class="fc" id="L328">        var start = 0;</span>
+<span class="fc bfc" id="L329" title="All 2 branches covered.">        for (var s = 0; s &lt; slotCount; s++) {</span>
+<span class="fc" id="L330">            final var size = slotEnd[s];</span>
+<span class="fc" id="L331">            slotEnd[s] = start;</span>
+<span class="fc" id="L332">            start += size;</span>
+        }
+<span class="fc bfc" id="L334" title="All 2 branches covered.">        for (var f = 0; f &lt; faceCount; f++) {</span>
+<span class="fc" id="L335">            sortedFaces[slotEnd[slotOfMaterial[materialKey(materialsArray[f])]]++] = f;</span>
+        }
+<span class="fc" id="L337">    }</span>
+
+    /**
+     * Gets the key of a material index: 0 for none or out of range, index plus one otherwise.
+     *
+     * @param materialIndex material index of a face.
+     * @return key in the range from 0 to the number of materials.
+     */
+    private int materialKey(final int materialIndex) {
+<span class="fc bfc" id="L346" title="All 4 branches covered.">        return materialIndex &gt;= 0 &amp;&amp; materialIndex &lt; materials.size() ? materialIndex + 1 : 0;</span>
+    }
+
+    /**
+     * Makes sure the hash table can hold the given number of vertices.
+     *
+     * @param vertices maximum number of vertices of a chunk.
+     */
+    private void ensureTableSize(final int vertices) {
+<span class="fc" id="L355">        var size = MIN_TABLE_SIZE;</span>
+<span class="fc bfc" id="L356" title="All 2 branches covered.">        while (size &lt; vertices * TABLE_FACTOR) {</span>
+<span class="fc" id="L357">            size &lt;&lt;= 1;</span>
+        }
+<span class="fc bfc" id="L359" title="All 2 branches covered.">        if (table.length &lt; size) {</span>
+<span class="fc" id="L360">            table = new int[size];</span>
+<span class="fc" id="L361">            tableStamp = new int[size];</span>
+<span class="fc" id="L362">            stamp = 0;</span>
+        }
+<span class="fc" id="L364">    }</span>
+
+    /**
+     * Resets the state of the chunk being built.
+     *
+     * @param hasTex true if there are texture coordinates.
+     */
+    private void initChunkArrays(final boolean hasTex) {
+<span class="fc" id="L372">        final var capacity = ChunkArrays.initialCapacity(Math.max(maxVerticesInChunk, CORNERS));</span>
+<span class="fc bfc" id="L373" title="All 2 branches covered.">        if (originalVertex.length &lt; capacity) {</span>
+<span class="fc" id="L374">            originalVertex = new int[capacity];</span>
+<span class="fc" id="L375">            chunkCoords = new float[capacity * COORDS];</span>
+<span class="fc" id="L376">            chunkNormals = new float[capacity * COORDS];</span>
+        }
+        // sized from the current capacity, which is kept (and may have grown) from objects without texture coordinates
+<span class="fc bfc" id="L379" title="All 4 branches covered.">        if (hasTex &amp;&amp; chunkTexCoords.length &lt; originalVertex.length * TEX_COORDS) {</span>
+<span class="fc" id="L380">            chunkTexCoords = new float[originalVertex.length * TEX_COORDS];</span>
+        }
+<span class="fc bfc" id="L382" title="All 2 branches covered.">        if (chunkIndices.length &lt; CORNERS) {</span>
+<span class="fc" id="L383">            chunkIndices = new int[ChunkArrays.initialCapacity(Integer.MAX_VALUE)];</span>
+        }
+<span class="fc" id="L385">        verticesInChunk = 0;</span>
+<span class="fc" id="L386">        indicesInChunk = 0;</span>
+<span class="fc" id="L387">        stamp++;</span>
+<span class="fc" id="L388">    }</span>
+
+    /**
+     * Makes sure the indices array can hold one more index.
+     *
+     * @return indices array.
+     * @throws GeometryDataException if the array is too large.
+     */
+    private int[] ensureIndices() throws GeometryDataException {
+<span class="fc bfc" id="L397" title="All 2 branches covered.">        if (indicesInChunk + 1 &gt; chunkIndices.length) {</span>
+<span class="fc" id="L398">            final var newCapacity = ChunkArrays.grow(chunkIndices.length, (long) indicesInChunk + 1,</span>
+                    ChunkArrays.MAX_ARRAY_LENGTH);
+<span class="fc" id="L400">            return Arrays.copyOf(chunkIndices, newCapacity);</span>
+        }
+<span class="fc" id="L402">        return chunkIndices;</span>
+    }
+
+    /**
+     * Finds the vertex of the chunk with the same original vertex and normal, adding it if it does not exist.
+     *
+     * @param original  original vertex.
+     * @param normalPos position of the normal of the corner in {@link #cornerNormals}.
+     * @param hasTex    true if there are texture coordinates.
+     * @param limit     maximum number of vertices of the chunk.
+     * @return index of the vertex in the chunk.
+     * @throws GeometryDataException if the chunk is too large.
+     */
+    private int findOrAdd(final int original, final int normalPos, final boolean hasTex, final int limit)
+            throws GeometryDataException {
+<span class="fc" id="L417">        final var nx = Float.floatToRawIntBits(cornerNormals[normalPos]);</span>
+<span class="fc" id="L418">        final var ny = Float.floatToRawIntBits(cornerNormals[normalPos + 1]);</span>
+<span class="fc" id="L419">        final var nz = Float.floatToRawIntBits(cornerNormals[normalPos + 2]);</span>
+
+<span class="fc" id="L421">        final var mask = table.length - 1;</span>
+<span class="fc" id="L422">        var hash = original * HASH_MULTIPLIER;</span>
+<span class="fc" id="L423">        hash = (hash ^ nx) * HASH_MULTIPLIER;</span>
+<span class="fc" id="L424">        hash = (hash ^ ny) * HASH_MULTIPLIER;</span>
+<span class="fc" id="L425">        hash = (hash ^ nz) * HASH_MULTIPLIER;</span>
+<span class="fc" id="L426">        var slot = (hash ^ (hash &gt;&gt;&gt; HASH_SHIFT)) &amp; mask;</span>
+<span class="fc bfc" id="L427" title="All 2 branches covered.">        while (tableStamp[slot] == stamp) {</span>
+<span class="fc" id="L428">            final var v = table[slot];</span>
+<span class="fc bfc" id="L429" title="All 2 branches covered.">            if (originalVertex[v] == original</span>
+<span class="fc bfc" id="L430" title="All 2 branches covered.">                    &amp;&amp; Float.floatToRawIntBits(chunkNormals[v * COORDS]) == nx</span>
+<span class="fc bfc" id="L431" title="All 2 branches covered.">                    &amp;&amp; Float.floatToRawIntBits(chunkNormals[v * COORDS + 1]) == ny</span>
+<span class="fc bfc" id="L432" title="All 2 branches covered.">                    &amp;&amp; Float.floatToRawIntBits(chunkNormals[v * COORDS + 2]) == nz) {</span>
+<span class="fc" id="L433">                return v;</span>
+            }
+<span class="fc" id="L435">            slot = (slot + 1) &amp; mask;</span>
+<span class="fc" id="L436">        }</span>
+
+<span class="fc bfc" id="L438" title="All 2 branches covered.">        if (verticesInChunk &gt;= originalVertex.length) {</span>
+<span class="fc" id="L439">            final var newCapacity = ChunkArrays.grow(originalVertex.length, (long) verticesInChunk + 1, limit);</span>
+<span class="fc" id="L440">            originalVertex = Arrays.copyOf(originalVertex, newCapacity);</span>
+<span class="fc" id="L441">            chunkCoords = Arrays.copyOf(chunkCoords, newCapacity * COORDS);</span>
+<span class="fc" id="L442">            chunkNormals = Arrays.copyOf(chunkNormals, newCapacity * COORDS);</span>
+<span class="fc bfc" id="L443" title="All 2 branches covered.">            if (hasTex) {</span>
+<span class="fc" id="L444">                chunkTexCoords = Arrays.copyOf(chunkTexCoords, newCapacity * TEX_COORDS);</span>
+            }
+        }
+<span class="fc" id="L447">        final var v = verticesInChunk++;</span>
+<span class="fc" id="L448">        originalVertex[v] = original;</span>
+<span class="fc" id="L449">        System.arraycopy(mesh.getCoords(), original * COORDS, chunkCoords, v * COORDS, COORDS);</span>
+<span class="fc" id="L450">        System.arraycopy(cornerNormals, normalPos, chunkNormals, v * COORDS, COORDS);</span>
+<span class="fc bfc" id="L451" title="All 2 branches covered.">        if (hasTex) {</span>
+<span class="fc" id="L452">            System.arraycopy(mesh.getTexCoords(), original * TEX_COORDS, chunkTexCoords, v * TEX_COORDS,</span>
+                    TEX_COORDS);
+        }
+<span class="fc" id="L455">        table[slot] = v;</span>
+<span class="fc" id="L456">        tableStamp[slot] = stamp;</span>
+<span class="fc" id="L457">        return v;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

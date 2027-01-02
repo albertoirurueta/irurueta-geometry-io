@@ -1,0 +1,846 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>X3DGeometryData.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.x3d</a> &gt; <span class="el_source">X3DGeometryData.java</span></div><h1>X3DGeometryData.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.x3d;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.internal.core.MeshStager;
+import com.irurueta.geometry.io.internal.core.StagedMesh;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.Arrays;
+
+/**
+ * Data of a geometry node of X3D ({@code IndexedFaceSet}, {@code IndexedLineSet}, {@code PointSet},
+ * {@code TriangleSet} and {@code IndexedTriangleSet}) and the construction of its mesh. The points, normals, texture
+ * coordinates and colors are those of the child nodes ({@code Coordinate}, {@code Normal}, {@code TextureCoordinate},
+ * {@code Color}, {@code ColorRGBA}), which can be shared by several geometries and are not closed here; the indices
+ * belong to the geometry. Everything is kept in temporary files, because the indices can come before or after the
+ * points they refer to (they do in X3D XML, whose attributes have no order).
+ * &lt;p&gt;
+ * The mesh is built into a {@link MeshStager}: polygons are given with all their corners, with one integer for the
+ * position and one for each array that has its own index (normals, texture coordinates and colors that are not per
+ * vertex of the {@code coordIndex}); the stager triangulates them. Corners are given in the order of the file, or the
+ * reverse one when {@code ccw} is false.
+ * &lt;p&gt;
+ * The reason for not using the {@code Point3D} family of irurueta-geometry is that the meshes are millions of
+ * primitives long and the values stay as {@code float}. Instances are not thread safe.
+ */
+final class X3DGeometryData {
+
+    /**
+     * Number of bits of the maximum number of corners of a polygon.
+     */
+    private static final int FACE_CORNERS_SHIFT = 20;
+
+    /**
+     * Number of corners of a triangle.
+     */
+    private static final int TRIANGLE_CORNERS = 3;
+
+    /**
+     * Number of corners that the buffer of a polygon holds at the start.
+     */
+    private static final int INITIAL_CORNERS = 4;
+
+    /**
+     * Maximum number of corners of a polygon.
+     */
+    static final int MAX_FACE_CORNERS = 1 &lt;&lt; FACE_CORNERS_SHIFT;
+
+    /**
+     * Number of components of a position or a normal.
+     */
+    private static final int VECTOR_COMPONENTS = 3;
+
+    /**
+     * Number of components of a texture coordinate.
+     */
+    private static final int TEXTURE_COMPONENTS = 2;
+
+    /**
+     * Number of components of a color with alpha.
+     */
+    private static final int RGBA_COMPONENTS = 4;
+
+    /**
+     * Maximum value of a component of a color in the stager.
+     */
+    private static final float COLOR_SCALE = 255f;
+
+    /**
+     * Key of the groups of primitives: a mesh has one.
+     */
+<span class="fc" id="L86">    private static final Integer KEY = 0;</span>
+
+    /**
+     * Type of geometry.
+     */
+    private final Type type;
+
+    /**
+     * Indices of the positions of the corners ({@code coordIndex} or {@code index}).
+     */
+    private X3DStore coordIndex;
+
+    /**
+     * Indices of the normals.
+     */
+    private X3DStore normalIndex;
+
+    /**
+     * Indices of the texture coordinates.
+     */
+    private X3DStore texCoordIndex;
+
+    /**
+     * Indices of the colors.
+     */
+    private X3DStore colorIndex;
+
+    /**
+     * Positions, 3 floats each.
+     */
+    private X3DStore coordinates;
+
+    /**
+     * Normals, 3 floats each.
+     */
+    private X3DStore normals;
+
+    /**
+     * Texture coordinates, 2 floats each.
+     */
+    private X3DStore textureCoordinates;
+
+    /**
+     * Colors, 3 or 4 floats each.
+     */
+    private X3DStore colors;
+
+    /**
+     * Number of components of the colors.
+     */
+<span class="fc" id="L136">    private int colorComponents = VECTOR_COMPONENTS;</span>
+
+    /**
+     * Value of {@code ccw}.
+     */
+<span class="fc" id="L141">    private boolean ccw = true;</span>
+
+    /**
+     * Value of {@code colorPerVertex}.
+     */
+<span class="fc" id="L146">    private boolean colorPerVertex = true;</span>
+
+    /**
+     * Value of {@code normalPerVertex}.
+     */
+<span class="fc" id="L151">    private boolean normalPerVertex = true;</span>
+
+    /**
+     * Constructor.
+     *
+     * @param type type of geometry.
+     */
+<span class="fc" id="L158">    X3DGeometryData(final Type type) {</span>
+<span class="fc" id="L159">        this.type = type;</span>
+<span class="fc" id="L160">    }</span>
+
+    /**
+     * Gets the store of the indices of a field, creating it if needed.
+     *
+     * @param field name of the field.
+     * @return store, or {@code null} if the geometry has no such field.
+     */
+    X3DStore indexFor(final String field) {
+<span class="pc bpc" id="L169" title="1 of 5 branches missed.">        return switch (field) {</span>
+            case &quot;coordIndex&quot;, &quot;index&quot; -&gt; {
+<span class="fc bfc" id="L171" title="All 2 branches covered.">                coordIndex = coordIndex == null ? new X3DStore() : coordIndex;</span>
+<span class="fc" id="L172">                yield coordIndex;</span>
+            }
+            case &quot;normalIndex&quot; -&gt; {
+<span class="fc bfc" id="L175" title="All 2 branches covered.">                normalIndex = normalIndex == null ? new X3DStore() : normalIndex;</span>
+<span class="fc" id="L176">                yield normalIndex;</span>
+            }
+            case &quot;texCoordIndex&quot; -&gt; {
+<span class="fc bfc" id="L179" title="All 2 branches covered.">                texCoordIndex = texCoordIndex == null ? new X3DStore() : texCoordIndex;</span>
+<span class="fc" id="L180">                yield texCoordIndex;</span>
+            }
+            case &quot;colorIndex&quot; -&gt; {
+<span class="fc bfc" id="L183" title="All 2 branches covered.">                colorIndex = colorIndex == null ? new X3DStore() : colorIndex;</span>
+<span class="fc" id="L184">                yield colorIndex;</span>
+            }
+<span class="nc" id="L186">            default -&gt; null;</span>
+        };
+    }
+
+    /**
+     * Sets a flag.
+     *
+     * @param field name of the field: {@code ccw}, {@code colorPerVertex} or {@code normalPerVertex}.
+     * @param value value.
+     */
+    void setFlag(final String field, final boolean value) {
+<span class="fc bfc" id="L197" title="All 4 branches covered.">        switch (field) {</span>
+<span class="fc" id="L198">            case &quot;ccw&quot; -&gt; ccw = value;</span>
+<span class="fc" id="L199">            case &quot;colorPerVertex&quot; -&gt; colorPerVertex = value;</span>
+<span class="fc" id="L200">            case &quot;normalPerVertex&quot; -&gt; normalPerVertex = value;</span>
+            default -&gt; {
+                // other fields do not matter
+            }
+        }
+<span class="fc" id="L205">    }</span>
+
+    /**
+     * Sets the positions.
+     *
+     * @param store store of the floats, shared and not closed here.
+     */
+    void setCoordinates(final X3DStore store) {
+<span class="fc" id="L213">        this.coordinates = store;</span>
+<span class="fc" id="L214">    }</span>
+
+    /**
+     * Sets the normals.
+     *
+     * @param store store of the floats, shared and not closed here.
+     */
+    void setNormals(final X3DStore store) {
+<span class="fc" id="L222">        this.normals = store;</span>
+<span class="fc" id="L223">    }</span>
+
+    /**
+     * Sets the texture coordinates.
+     *
+     * @param store store of the floats, shared and not closed here.
+     */
+    void setTextureCoordinates(final X3DStore store) {
+<span class="fc" id="L231">        this.textureCoordinates = store;</span>
+<span class="fc" id="L232">    }</span>
+
+    /**
+     * Sets the colors.
+     *
+     * @param store      store of the floats, shared and not closed here.
+     * @param components number of components of each color: 3 or 4.
+     */
+    void setColors(final X3DStore store, final int components) {
+<span class="fc" id="L241">        this.colors = store;</span>
+<span class="fc" id="L242">        this.colorComponents = components;</span>
+<span class="fc" id="L243">    }</span>
+
+    /**
+     * Deletes the indices.
+     */
+    void close() {
+<span class="fc bfc" id="L249" title="All 2 branches covered.">        for (final var store : new X3DStore[]{coordIndex, normalIndex, texCoordIndex, colorIndex}) {</span>
+<span class="fc bfc" id="L250" title="All 2 branches covered.">            if (store != null) {</span>
+<span class="fc" id="L251">                store.close();</span>
+            }
+        }
+<span class="fc" id="L254">    }</span>
+
+    /**
+     * Builds the mesh.
+     *
+     * @param stager stager, which must not have a mesh in progress.
+     * @return the staged mesh, which the caller must close, or {@code null} if the geometry has no primitives.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an index is out of range.
+     */
+    StagedMesh&lt;Integer&gt; build(final MeshStager&lt;Integer&gt; stager) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L265" title="All 2 branches covered.">        final var points = coordinates == null ? 0 : coordinates.getCount() / VECTOR_COMPONENTS;</span>
+<span class="fc bfc" id="L266" title="All 2 branches covered.">        if (points == 0) {</span>
+<span class="fc" id="L267">            return null;</span>
+        }
+<span class="fc bfc" id="L269" title="All 4 branches covered.">        final var hasNormals = type.usesNormals &amp;&amp; hasElements(normals, VECTOR_COMPONENTS);</span>
+<span class="fc bfc" id="L270" title="All 4 branches covered.">        final var hasTexture = type.usesTexture &amp;&amp; hasElements(textureCoordinates, TEXTURE_COMPONENTS);</span>
+<span class="fc" id="L271">        final var hasColors = hasElements(colors, colorComponents);</span>
+<span class="fc bfc" id="L272" title="All 2 branches covered.">        final var faceSet = type == Type.FACE_SET;</span>
+<span class="fc bfc" id="L273" title="All 2 branches covered.">        final var normalMode = !hasNormals ? Mode.NONE</span>
+<span class="fc bfc" id="L274" title="All 4 branches covered.">                : modeOf(normalPerVertex, faceSet &amp;&amp; hasIndices(normalIndex));</span>
+<span class="fc" id="L275">        final var textureMode = textureModeOf(hasTexture, faceSet);</span>
+<span class="fc" id="L276">        final var colorMode = colorModeOf(hasColors, faceSet);</span>
+<span class="fc" id="L277">        var slots = 1;</span>
+<span class="fc bfc" id="L278" title="All 2 branches covered.">        final var normalSlot = normalMode.own ? slots++ : StagedMesh.BY_VERTEX;</span>
+<span class="fc bfc" id="L279" title="All 2 branches covered.">        final var textureSlot = textureMode.own ? slots++ : StagedMesh.BY_VERTEX;</span>
+<span class="fc bfc" id="L280" title="All 2 branches covered.">        final var colorSlot = colorMode.own ? slots++ : StagedMesh.BY_VERTEX;</span>
+<span class="fc" id="L281">        final var layout = new Layout(slots, normalSlot, textureSlot, colorSlot, normalMode, textureMode, colorMode);</span>
+        try {
+<span class="fc" id="L283">            stager.beginMesh(null, slots);</span>
+<span class="fc bfc" id="L284" title="All 2 branches covered.">            if (hasNormals) {</span>
+<span class="fc" id="L285">                stager.useNormals(normalSlot);</span>
+            }
+<span class="fc bfc" id="L287" title="All 2 branches covered.">            if (hasTexture) {</span>
+<span class="fc" id="L288">                stager.useTextureCoordinates(textureSlot);</span>
+            }
+<span class="fc bfc" id="L290" title="All 2 branches covered.">            if (hasColors) {</span>
+<span class="fc" id="L291">                stager.useColors(colorComponents, colorSlot);</span>
+            }
+<span class="fc" id="L293">            replayArrays(stager, hasNormals, hasTexture, hasColors);</span>
+<span class="fc bfc" id="L294" title="All 3 branches covered.">            final var primitives = switch (type) {</span>
+<span class="fc" id="L295">                case POINT_SET -&gt; addPoints(stager, points);</span>
+<span class="fc" id="L296">                case TRIANGLE_SET, INDEXED_TRIANGLE_SET -&gt; addTriangles(stager, layout, points);</span>
+<span class="fc" id="L297">                default -&gt; addIndexed(stager, layout);</span>
+            };
+<span class="fc bfc" id="L299" title="All 2 branches covered.">            if (primitives == 0) {</span>
+<span class="fc" id="L300">                stager.close();</span>
+<span class="fc" id="L301">                return null;</span>
+            }
+<span class="fc" id="L303">            return stager.endMesh();</span>
+<span class="fc" id="L304">        } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L305">            stager.close();</span>
+<span class="fc" id="L306">            throw e;</span>
+        } finally {
+<span class="fc" id="L308">            closeFileAccesses();</span>
+        }
+    }
+
+    /**
+     * Checks whether a store has at least an element.
+     *
+     * @param store      store, or {@code null}.
+     * @param components number of components of an element.
+     * @return true if it has.
+     */
+    private static boolean hasElements(final X3DStore store, final int components) {
+<span class="pc bpc" id="L320" title="1 of 4 branches missed.">        return store != null &amp;&amp; store.getCount() &gt;= components;</span>
+    }
+
+    /**
+     * Checks whether a store of indices has values.
+     *
+     * @param store store, or {@code null}.
+     * @return true if it has.
+     */
+    private static boolean hasIndices(final X3DStore store) {
+<span class="pc bpc" id="L330" title="1 of 4 branches missed.">        return store != null &amp;&amp; store.getCount() &gt; 0;</span>
+    }
+
+    /**
+     * Closes the file accesses of all the stores that were read.
+     */
+    private void closeFileAccesses() {
+<span class="fc" id="L337">        closeFileAccess(coordIndex);</span>
+<span class="fc" id="L338">        closeFileAccess(normalIndex);</span>
+<span class="fc" id="L339">        closeFileAccess(texCoordIndex);</span>
+<span class="fc" id="L340">        closeFileAccess(colorIndex);</span>
+<span class="fc" id="L341">        closeFileAccess(coordinates);</span>
+<span class="fc" id="L342">        closeFileAccess(normals);</span>
+<span class="fc" id="L343">        closeFileAccess(textureCoordinates);</span>
+<span class="fc" id="L344">        closeFileAccess(colors);</span>
+<span class="fc" id="L345">    }</span>
+
+    /**
+     * Closes the file access to a store.
+     *
+     * @param store store, or {@code null}.
+     */
+    private static void closeFileAccess(final X3DStore store) {
+<span class="fc bfc" id="L353" title="All 2 branches covered.">        if (store != null) {</span>
+<span class="fc" id="L354">            store.closeFileAccess();</span>
+        }
+<span class="fc" id="L356">    }</span>
+
+    /**
+     * Copies positions, normals, texture coordinates and colors to the stager.
+     *
+     * @param stager     stager.
+     * @param hasNormals true to copy the normals.
+     * @param hasTexture true to copy the texture coordinates.
+     * @param hasColors  true to copy the colors.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a file is truncated.
+     */
+    private void replayArrays(final MeshStager&lt;Integer&gt; stager, final boolean hasNormals, final boolean hasTexture,
+                              final boolean hasColors) throws IOException, GeometryDataException {
+<span class="fc" id="L370">        forEachElement(coordinates, VECTOR_COMPONENTS,</span>
+<span class="fc" id="L371">                v -&gt; stager.addPosition(v[0], v[1], v[2]));</span>
+<span class="fc bfc" id="L372" title="All 2 branches covered.">        if (hasNormals) {</span>
+<span class="fc" id="L373">            forEachElement(normals, VECTOR_COMPONENTS, v -&gt; stager.addNormal(v[0], v[1], v[2]));</span>
+        }
+<span class="fc bfc" id="L375" title="All 2 branches covered.">        if (hasTexture) {</span>
+<span class="fc" id="L376">            forEachElement(textureCoordinates, TEXTURE_COMPONENTS, v -&gt; stager.addTextureCoordinate(v[0], v[1]));</span>
+        }
+<span class="fc bfc" id="L378" title="All 2 branches covered.">        if (hasColors) {</span>
+<span class="fc bfc" id="L379" title="All 2 branches covered.">            final var alpha = colorComponents == RGBA_COMPONENTS;</span>
+<span class="fc" id="L380">            forEachElement(colors, colorComponents, v -&gt; stager.addColor(toByte(v[0]), toByte(v[1]), toByte(v[2]),</span>
+<span class="fc bfc" id="L381" title="All 2 branches covered.">                    alpha ? toByte(v[VECTOR_COMPONENTS]) : 0));</span>
+        }
+<span class="fc" id="L383">    }</span>
+
+    /**
+     * Calls a consumer for each element of a store of floats.
+     *
+     * @param store      store.
+     * @param components number of components of an element.
+     * @param consumer   consumer, which receives the components of the element in an array that is reused.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is truncated.
+     */
+    private static void forEachElement(final X3DStore store, final int components, final ElementConsumer consumer)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L396">        final var elements = store.getCount() / components;</span>
+<span class="fc" id="L397">        final var perWindow = Math.max(1, X3DStore.WINDOW / components);</span>
+<span class="fc" id="L398">        final var element = new float[components];</span>
+<span class="fc" id="L399">        var done = 0L;</span>
+<span class="fc bfc" id="L400" title="All 2 branches covered.">        while (done &lt; elements) {</span>
+<span class="fc" id="L401">            final var n = (int) Math.min(perWindow, elements - done);</span>
+<span class="fc" id="L402">            final var values = store.readFloats(done * components, n * components);</span>
+<span class="fc bfc" id="L403" title="All 2 branches covered.">            for (var i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L404">                System.arraycopy(values, i * components, element, 0, components);</span>
+<span class="fc" id="L405">                consumer.accept(element);</span>
+            }
+<span class="fc" id="L407">            done += n;</span>
+<span class="fc" id="L408">        }</span>
+<span class="fc" id="L409">    }</span>
+
+    /**
+     * Converts a component of a color to a byte.
+     *
+     * @param value value from 0 to 1.
+     * @return value from 0 to 255.
+     */
+    private static int toByte(final float value) {
+<span class="fc" id="L418">        return Math.round(Math.min(1.0f, Math.max(0.0f, value)) * COLOR_SCALE);</span>
+    }
+
+    /**
+     * Adds the points of a {@code PointSet}.
+     *
+     * @param stager stager.
+     * @param points number of points.
+     * @return number of points added.
+     * @throws IOException if an I/O error occurs.
+     */
+    private long addPoints(final MeshStager&lt;Integer&gt; stager, final long points) throws IOException {
+<span class="fc" id="L430">        final var corner = new int[1];</span>
+<span class="fc bfc" id="L431" title="All 2 branches covered.">        for (var i = 0L; i &lt; points; i++) {</span>
+<span class="fc" id="L432">            corner[0] = (int) i;</span>
+<span class="fc" id="L433">            stager.addPoint(KEY, corner);</span>
+        }
+<span class="fc" id="L435">        return points;</span>
+    }
+
+    /**
+     * Adds the triangles of a {@code TriangleSet} or an {@code IndexedTriangleSet}.
+     *
+     * @param stager stager.
+     * @param layout layout of the corners.
+     * @param points number of points.
+     * @return number of triangles added.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a file is truncated.
+     */
+    private long addTriangles(final MeshStager&lt;Integer&gt; stager, final Layout layout, final long points)
+            throws IOException, GeometryDataException {
+<span class="fc bfc" id="L450" title="All 2 branches covered.">        final var indexed = type == Type.INDEXED_TRIANGLE_SET;</span>
+<span class="fc bfc" id="L451" title="All 2 branches covered.">        final var cursor = new IntCursor(indexed ? coordIndex : null);</span>
+<span class="fc bfc" id="L452" title="All 4 branches covered.">        final var cornerCount = indexed ? (coordIndex == null ? 0 : coordIndex.getCount()) : points;</span>
+<span class="fc" id="L453">        final var triangles = cornerCount / TRIANGLE_CORNERS;</span>
+<span class="fc" id="L454">        final var corners = new int[TRIANGLE_CORNERS * layout.cornerInts];</span>
+<span class="fc bfc" id="L455" title="All 2 branches covered.">        for (var t = 0L; t &lt; triangles; t++) {</span>
+<span class="fc bfc" id="L456" title="All 2 branches covered.">            for (var c = 0; c &lt; TRIANGLE_CORNERS; c++) {</span>
+<span class="fc" id="L457">                final var base = c * layout.cornerInts;</span>
+<span class="fc bfc" id="L458" title="All 2 branches covered.">                corners[base] = indexed ? cursor.next() : (int) (t * TRIANGLE_CORNERS + c);</span>
+<span class="fc bfc" id="L459" title="All 2 branches covered.">                if (layout.normalMode == Mode.FACE) {</span>
+<span class="fc" id="L460">                    corners[base + layout.normalSlot] = (int) t;</span>
+                }
+<span class="fc bfc" id="L462" title="All 2 branches covered.">                if (layout.colorMode == Mode.FACE) {</span>
+<span class="fc" id="L463">                    corners[base + layout.colorSlot] = (int) t;</span>
+                }
+            }
+<span class="fc bfc" id="L466" title="All 2 branches covered.">            if (!ccw) {</span>
+<span class="fc" id="L467">                reverse(corners, TRIANGLE_CORNERS, layout.cornerInts);</span>
+            }
+<span class="fc" id="L469">            stager.addPolygon(KEY, corners, TRIANGLE_CORNERS);</span>
+        }
+<span class="fc" id="L471">        return triangles;</span>
+    }
+
+    /**
+     * Adds the faces of an {@code IndexedFaceSet} or the segments of an {@code IndexedLineSet}.
+     *
+     * @param stager stager.
+     * @param layout layout of the corners.
+     * @return number of primitives added.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a file is truncated or a polygon is too big.
+     */
+    private long addIndexed(final MeshStager&lt;Integer&gt; stager, final Layout layout)
+            throws IOException, GeometryDataException {
+<span class="fc bfc" id="L485" title="All 2 branches covered.">        final var lines = type == Type.LINE_SET;</span>
+<span class="fc" id="L486">        final var coordCursor = new IntCursor(coordIndex);</span>
+<span class="fc" id="L487">        final var normalCursor = new IntCursor(normalIndex);</span>
+<span class="fc" id="L488">        final var textureCursor = new IntCursor(texCoordIndex);</span>
+<span class="fc" id="L489">        final var colorCursor = new IntCursor(colorIndex);</span>
+<span class="fc" id="L490">        var corners = new int[INITIAL_CORNERS * layout.cornerInts];</span>
+<span class="fc" id="L491">        var n = 0;</span>
+<span class="fc" id="L492">        var ordinal = 0L;</span>
+<span class="fc" id="L493">        var added = 0L;</span>
+        while (true) {
+<span class="fc" id="L495">            final var has = coordCursor.hasNext();</span>
+<span class="fc bfc" id="L496" title="All 2 branches covered.">            final var v = has ? coordCursor.next() : -1;</span>
+<span class="fc bfc" id="L497" title="All 2 branches covered.">            if (has) {</span>
+<span class="fc bfc" id="L498" title="All 2 branches covered.">                final var nv = layout.normalMode == Mode.CORNER ? normalCursor.nextOr(v) : v;</span>
+<span class="fc bfc" id="L499" title="All 2 branches covered.">                final var tv = layout.textureMode == Mode.CORNER ? textureCursor.nextOr(v) : v;</span>
+<span class="fc bfc" id="L500" title="All 2 branches covered.">                final var cv = layout.colorMode == Mode.CORNER ? colorCursor.nextOr(v) : v;</span>
+<span class="fc bfc" id="L501" title="All 2 branches covered.">                if (v &gt;= 0) {</span>
+<span class="fc bfc" id="L502" title="All 2 branches covered.">                    if (n &gt;= MAX_FACE_CORNERS) {</span>
+<span class="fc" id="L503">                        throw new GeometryDataException(&quot;A polygon has more than &quot; + MAX_FACE_CORNERS + &quot; corners&quot;);</span>
+                    }
+<span class="fc bfc" id="L505" title="All 2 branches covered.">                    if ((n + 1) * layout.cornerInts &gt; corners.length) {</span>
+<span class="fc" id="L506">                        corners = Arrays.copyOf(corners, corners.length * 2);</span>
+                    }
+<span class="fc" id="L508">                    final var base = n * layout.cornerInts;</span>
+<span class="fc" id="L509">                    corners[base] = v;</span>
+<span class="fc bfc" id="L510" title="All 2 branches covered.">                    if (layout.normalMode == Mode.CORNER) {</span>
+<span class="fc" id="L511">                        corners[base + layout.normalSlot] = nv;</span>
+                    }
+<span class="fc bfc" id="L513" title="All 2 branches covered.">                    if (layout.textureMode == Mode.CORNER) {</span>
+<span class="fc" id="L514">                        corners[base + layout.textureSlot] = tv;</span>
+                    }
+<span class="fc bfc" id="L516" title="All 2 branches covered.">                    if (layout.colorMode == Mode.CORNER) {</span>
+<span class="fc" id="L517">                        corners[base + layout.colorSlot] = cv;</span>
+                    }
+<span class="fc" id="L519">                    n++;</span>
+<span class="fc" id="L520">                    continue;</span>
+                }
+            }
+<span class="fc bfc" id="L523" title="All 2 branches covered.">            if (n &gt; 0) {</span>
+<span class="fc bfc" id="L524" title="All 2 branches covered.">                final var nf = layout.normalMode == Mode.FACE ? normalCursor.nextOr((int) ordinal) : 0;</span>
+<span class="fc bfc" id="L525" title="All 2 branches covered.">                final var cf = layout.colorMode == Mode.FACE ? colorCursor.nextOr((int) ordinal) : 0;</span>
+<span class="fc bfc" id="L526" title="All 2 branches covered.">                for (var i = 0; i &lt; n; i++) {</span>
+<span class="fc bfc" id="L527" title="All 2 branches covered.">                    if (layout.normalMode == Mode.FACE) {</span>
+<span class="fc" id="L528">                        corners[i * layout.cornerInts + layout.normalSlot] = nf;</span>
+                    }
+<span class="fc bfc" id="L530" title="All 2 branches covered.">                    if (layout.colorMode == Mode.FACE) {</span>
+<span class="fc" id="L531">                        corners[i * layout.cornerInts + layout.colorSlot] = cf;</span>
+                    }
+                }
+<span class="fc bfc" id="L534" title="All 2 branches covered.">                added += lines ? addSegments(stager, corners, n, layout.cornerInts)</span>
+<span class="fc" id="L535">                        : addFace(stager, corners, n, layout.cornerInts);</span>
+<span class="fc" id="L536">                ordinal++;</span>
+<span class="fc" id="L537">                n = 0;</span>
+            }
+<span class="fc bfc" id="L539" title="All 2 branches covered.">            if (!has) {</span>
+<span class="fc" id="L540">                return added;</span>
+            }
+<span class="fc" id="L542">        }</span>
+    }
+
+    /**
+     * Gets the mode of the texture coordinates.
+     *
+     * @param hasTexture true if there are texture coordinates.
+     * @param faceSet    true if the geometry is an {@code IndexedFaceSet}.
+     * @return mode.
+     */
+    private Mode textureModeOf(final boolean hasTexture, final boolean faceSet) {
+<span class="fc bfc" id="L553" title="All 2 branches covered.">        if (!hasTexture) {</span>
+<span class="fc" id="L554">            return Mode.NONE;</span>
+        }
+<span class="pc bpc" id="L556" title="1 of 4 branches missed.">        return faceSet &amp;&amp; hasIndices(texCoordIndex) ? Mode.CORNER : Mode.VERTEX;</span>
+    }
+
+    /**
+     * Gets the mode of the colors.
+     *
+     * @param hasColors true if there are colors.
+     * @param faceSet   true if the geometry is an {@code IndexedFaceSet}.
+     * @return mode.
+     */
+    private Mode colorModeOf(final boolean hasColors, final boolean faceSet) {
+<span class="fc bfc" id="L567" title="All 2 branches covered.">        if (!hasColors) {</span>
+<span class="fc" id="L568">            return Mode.NONE;</span>
+        }
+<span class="fc bfc" id="L570" title="All 2 branches covered.">        if (type == Type.POINT_SET) {</span>
+<span class="fc" id="L571">            return Mode.VERTEX;</span>
+        }
+<span class="fc bfc" id="L573" title="All 6 branches covered.">        return modeOf(colorPerVertex, (faceSet || type == Type.LINE_SET) &amp;&amp; hasIndices(colorIndex));</span>
+    }
+
+    /**
+     * Gets the mode of an array of normals or colors.
+     *
+     * @param perVertex  value of the field {@code ...PerVertex}.
+     * @param hasIndices true if the array has indices of its own.
+     * @return mode.
+     */
+    private static Mode modeOf(final boolean perVertex, final boolean hasIndices) {
+<span class="fc bfc" id="L584" title="All 2 branches covered.">        if (!perVertex) {</span>
+<span class="fc" id="L585">            return Mode.FACE;</span>
+        }
+<span class="fc bfc" id="L587" title="All 2 branches covered.">        return hasIndices ? Mode.CORNER : Mode.VERTEX;</span>
+    }
+
+    /**
+     * Adds a polygon.
+     *
+     * @param stager     stager.
+     * @param corners    corners.
+     * @param n          number of corners.
+     * @param cornerInts integers of each corner.
+     * @return 1 if the polygon was added, 0 if it has fewer than 3 corners.
+     * @throws IOException if an I/O error occurs.
+     */
+    private long addFace(final MeshStager&lt;Integer&gt; stager, final int[] corners, final int n, final int cornerInts)
+            throws IOException {
+<span class="fc bfc" id="L602" title="All 2 branches covered.">        if (n &lt; TRIANGLE_CORNERS) {</span>
+<span class="fc" id="L603">            return 0;</span>
+        }
+<span class="fc bfc" id="L605" title="All 2 branches covered.">        if (!ccw) {</span>
+<span class="fc" id="L606">            reverse(corners, n, cornerInts);</span>
+        }
+<span class="fc" id="L608">        stager.addPolygon(KEY, corners, n);</span>
+<span class="fc" id="L609">        return 1;</span>
+    }
+
+    /**
+     * Adds the segments of a polyline.
+     *
+     * @param stager     stager.
+     * @param corners    corners.
+     * @param n          number of corners.
+     * @param cornerInts integers of each corner.
+     * @return number of segments.
+     * @throws IOException if an I/O error occurs.
+     */
+    private long addSegments(final MeshStager&lt;Integer&gt; stager, final int[] corners, final int n,
+                             final int cornerInts) throws IOException {
+<span class="fc" id="L624">        final var segment = new int[2 * cornerInts];</span>
+<span class="fc bfc" id="L625" title="All 2 branches covered.">        for (var i = 0; i + 1 &lt; n; i++) {</span>
+<span class="fc" id="L626">            System.arraycopy(corners, i * cornerInts, segment, 0, 2 * cornerInts);</span>
+<span class="fc" id="L627">            stager.addLine(KEY, segment);</span>
+        }
+<span class="fc" id="L629">        return Math.max(0, n - 1);</span>
+    }
+
+    /**
+     * Reverses the order of the corners of a polygon.
+     *
+     * @param corners    corners.
+     * @param n          number of corners.
+     * @param cornerInts integers of each corner.
+     */
+    private static void reverse(final int[] corners, final int n, final int cornerInts) {
+<span class="fc bfc" id="L640" title="All 2 branches covered.">        for (var i = 0; i &lt; n / 2; i++) {</span>
+<span class="fc bfc" id="L641" title="All 2 branches covered.">            for (var k = 0; k &lt; cornerInts; k++) {</span>
+<span class="fc" id="L642">                final var a = i * cornerInts + k;</span>
+<span class="fc" id="L643">                final var b = (n - 1 - i) * cornerInts + k;</span>
+<span class="fc" id="L644">                final var tmp = corners[a];</span>
+<span class="fc" id="L645">                corners[a] = corners[b];</span>
+<span class="fc" id="L646">                corners[b] = tmp;</span>
+            }
+        }
+<span class="fc" id="L649">    }</span>
+
+    /**
+     * Type of geometry.
+     */
+<span class="fc" id="L654">    enum Type {</span>
+        /**
+         * {@code IndexedFaceSet}.
+         */
+<span class="fc" id="L658">        FACE_SET(true, true),</span>
+        /**
+         * {@code IndexedLineSet}.
+         */
+<span class="fc" id="L662">        LINE_SET(false, false),</span>
+        /**
+         * {@code PointSet}.
+         */
+<span class="fc" id="L666">        POINT_SET(false, false),</span>
+        /**
+         * {@code TriangleSet}.
+         */
+<span class="fc" id="L670">        TRIANGLE_SET(true, true),</span>
+        /**
+         * {@code IndexedTriangleSet}.
+         */
+<span class="fc" id="L674">        INDEXED_TRIANGLE_SET(true, true);</span>
+
+        /**
+         * Indicates whether the normals are used.
+         */
+        private final boolean usesNormals;
+
+        /**
+         * Indicates whether the texture coordinates are used.
+         */
+        private final boolean usesTexture;
+
+        /**
+         * Constructor.
+         *
+         * @param usesNormals true if the normals are used.
+         * @param usesTexture true if the texture coordinates are used.
+         */
+<span class="fc" id="L692">        Type(final boolean usesNormals, final boolean usesTexture) {</span>
+<span class="fc" id="L693">            this.usesNormals = usesNormals;</span>
+<span class="fc" id="L694">            this.usesTexture = usesTexture;</span>
+<span class="fc" id="L695">        }</span>
+    }
+
+    /**
+     * How the elements of an array are indexed.
+     */
+<span class="fc" id="L701">    private enum Mode {</span>
+        /**
+         * The array is not used.
+         */
+<span class="fc" id="L705">        NONE(false),</span>
+        /**
+         * An element for each position (index of the position).
+         */
+<span class="fc" id="L709">        VERTEX(false),</span>
+        /**
+         * An element for each corner, with an index of its own.
+         */
+<span class="fc" id="L713">        CORNER(true),</span>
+        /**
+         * An element for each face, with an index of its own.
+         */
+<span class="fc" id="L717">        FACE(true);</span>
+
+        /**
+         * Indicates whether the array has a slot of its own in the corners.
+         */
+        private final boolean own;
+
+        /**
+         * Constructor.
+         *
+         * @param own true if the array has a slot of its own.
+         */
+<span class="fc" id="L729">        Mode(final boolean own) {</span>
+<span class="fc" id="L730">            this.own = own;</span>
+<span class="fc" id="L731">        }</span>
+    }
+
+    /**
+     * Function of an element of floats.
+     */
+    @FunctionalInterface
+    private interface ElementConsumer {
+
+        /**
+         * Consumes an element.
+         *
+         * @param values components of the element.
+         * @throws IOException if an I/O error occurs.
+         */
+        void accept(float[] values) throws IOException;
+    }
+
+    /**
+     * Layout of the integers of a corner.
+     *
+     * @param cornerInts  number of integers of a corner.
+     * @param normalSlot  slot of the normals.
+     * @param textureSlot slot of the texture coordinates.
+     * @param colorSlot   slot of the colors.
+     * @param normalMode  mode of the normals.
+     * @param textureMode mode of the texture coordinates.
+     * @param colorMode   mode of the colors.
+     */
+<span class="fc" id="L760">    private record Layout(int cornerInts, int normalSlot, int textureSlot, int colorSlot, Mode normalMode,</span>
+                          Mode textureMode, Mode colorMode) {
+    }
+
+    /**
+     * Sequential reader of the integers of a store.
+     */
+    private static final class IntCursor {
+
+        /**
+         * Store, or {@code null}.
+         */
+        private final X3DStore store;
+
+        /**
+         * Number of values.
+         */
+        private final long total;
+
+        /**
+         * Values of the window.
+         */
+<span class="fc" id="L782">        private int[] window = new int[0];</span>
+
+        /**
+         * Index of the next value of the window.
+         */
+        private int index;
+
+        /**
+         * Index in the store of the first value of the window.
+         */
+        private long offset;
+
+        /**
+         * Constructor.
+         *
+         * @param store store, or {@code null} for no values.
+         */
+<span class="fc" id="L799">        private IntCursor(final X3DStore store) {</span>
+<span class="fc" id="L800">            this.store = store;</span>
+<span class="fc bfc" id="L801" title="All 2 branches covered.">            this.total = store == null ? 0 : store.getCount();</span>
+<span class="fc" id="L802">        }</span>
+
+        /**
+         * Checks whether there are more values.
+         *
+         * @return true if there are.
+         */
+        private boolean hasNext() {
+<span class="fc bfc" id="L810" title="All 2 branches covered.">            return offset + index &lt; total;</span>
+        }
+
+        /**
+         * Gets the next value, or a default if there are no more.
+         *
+         * @param other value to return when there are no more.
+         * @return the value.
+         */
+        private int nextOr(final int other) {
+<span class="fc bfc" id="L820" title="All 2 branches covered.">            return hasNext() ? next() : other;</span>
+        }
+
+        /**
+         * Gets the next value.
+         *
+         * @return the value.
+         * @throws UncheckedIOException  if the file cannot be read.
+         * @throws IllegalStateException if the file is truncated.
+         */
+        private int next() {
+            try {
+<span class="fc bfc" id="L832" title="All 2 branches covered.">                if (index &gt;= window.length) {</span>
+<span class="fc" id="L833">                    offset += window.length;</span>
+<span class="fc" id="L834">                    index = 0;</span>
+<span class="fc" id="L835">                    window = store.readInts(offset, (int) Math.min(X3DStore.WINDOW, total - offset));</span>
+                }
+<span class="fc" id="L837">                return window[index++];</span>
+<span class="nc" id="L838">            } catch (final IOException e) {</span>
+<span class="nc" id="L839">                throw new UncheckedIOException(e);</span>
+<span class="nc" id="L840">            } catch (final GeometryDataException e) {</span>
+<span class="nc" id="L841">                throw new IllegalStateException(e);</span>
+            }
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,851 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>COLLADAAnimationParser.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.collada</a> &gt; <span class="el_source">COLLADAAnimationParser.java</span></div><h1>COLLADAAnimationParser.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.collada;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.internal.core.NumberTokenizer;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import javax.xml.stream.XMLStreamException;
+import javax.xml.stream.XMLStreamReader;
+
+/**
+ * Reads the {@code library_animations} and {@code library_animation_clips} of a COLLADA document.
+ * &lt;p&gt;
+ * Reading only checks the syntax of numbers, names and integer attributes. References and accessors are checked when
+ * the keyframes of a channel are obtained with {@link #getKeyframes(Channel)}, so that a wrong channel that animates
+ * something that is not modelled does not make a document fail. It must be called once the whole document has been
+ * read, because a channel can use samplers and sources of any animation.
+ * &lt;p&gt;
+ * Memory is proportional to the size of the document: arrays grow with what is read, whatever the declared counts
+ * are, the data of a source is extracted only once, equal samplers give the same keyframes, and the total size of
+ * the keyframes of all different samplers is limited. Instances of this class are not thread safe.
+ */
+final class COLLADAAnimationParser {
+
+    /**
+     * Maximum depth of nested animations.
+     */
+    static final int MAX_ANIMATION_DEPTH = 256;
+
+    /**
+     * Maximum length of a name of a {@code Name_array}.
+     */
+    static final int MAX_NAME_LENGTH = 256;
+
+    /**
+     * Number of values that keyframes can always have in total, whatever the size of the document.
+     */
+    static final long MIN_KEYFRAME_VALUES = 1_000_000L;
+
+    /**
+     * Number of values that keyframes can have in total for each value read from the document.
+     */
+    static final long KEYFRAME_VALUES_FACTOR = 16L;
+
+    /**
+     * Initial capacity of the arrays that are read.
+     */
+    private static final int INITIAL_CAPACITY = 16;
+
+    /**
+     * Maximum length of an array.
+     */
+    private static final int MAX_ARRAY_LENGTH = Integer.MAX_VALUE - 8;
+
+    /**
+     * Number of values of a parameter of type {@code float3}.
+     */
+    private static final int FLOAT3_SIZE = 3;
+
+    /**
+     * Number of values of a parameter of type {@code float4} or {@code float2x2}.
+     */
+    private static final int FLOAT4_SIZE = 4;
+
+    /**
+     * Number of values of a parameter of type {@code float3x3}.
+     */
+    private static final int FLOAT3X3_SIZE = 9;
+
+    /**
+     * Number of values of a parameter of type {@code float3x4} or {@code float4x3}.
+     */
+    private static final int FLOAT3X4_SIZE = 12;
+
+    /**
+     * Number of values of a parameter of type {@code float4x4}.
+     */
+    private static final int FLOAT4X4_SIZE = 16;
+
+    /**
+     * Name of source elements, and of the attribute that refers to one.
+     */
+    private static final String SOURCE = &quot;source&quot;;
+
+    /**
+     * Name of the attribute with the identifier.
+     */
+    private static final String ID = &quot;id&quot;;
+
+    /**
+     * Name of the attribute with the name.
+     */
+    private static final String NAME = &quot;name&quot;;
+
+    /**
+     * Name of animation elements.
+     */
+    private static final String ANIMATION = &quot;animation&quot;;
+
+    /**
+     * Start of the messages that identify the animation.
+     */
+    private static final String ANIMATION_PREFIX = &quot;animation &quot;;
+
+    /**
+     * Start of the messages about a source.
+     */
+    private static final String SOURCE_PREFIX = &quot;: source &quot;;
+
+    /**
+     * Reader of the document.
+     */
+    private final XMLStreamReader xml;
+
+    /**
+     * Helpers to read elements.
+     */
+    private final COLLADAXml parser;
+
+    /**
+     * Parser of the arrays of names.
+     */
+    private final COLLADASources sourceParser;
+
+    /**
+     * Sources of all animations by identifier.
+     */
+<span class="fc" id="L145">    private final Map&lt;String, Source&gt; sources = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Samplers of all animations by identifier.
+     */
+<span class="fc" id="L150">    private final Map&lt;String, Sampler&gt; samplers = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Animations of the libraries.
+     */
+<span class="fc" id="L155">    private final List&lt;AnimationNode&gt; animations = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * All animations that have an identifier.
+     */
+<span class="fc" id="L160">    private final Map&lt;String, AnimationNode&gt; animationsById = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Clips.
+     */
+<span class="fc" id="L165">    private final List&lt;Clip&gt; clips = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Distinct names that have been read, so that each one is held only once.
+     */
+<span class="fc" id="L170">    private final Map&lt;String, String&gt; names = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Numbers of the sources that have been extracted with their accessor, by identifier of the source.
+     */
+<span class="fc" id="L175">    private final Map&lt;String, double[]&gt; numberData = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Names of the sources that have been extracted with their accessor, by identifier of the source.
+     */
+<span class="fc" id="L180">    private final Map&lt;String, String[]&gt; nameData = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Keyframes of the samplers that have been resolved.
+     */
+<span class="fc" id="L185">    private final Map&lt;Sampler, Keyframes&gt; keyframes = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Number of numbers and names read.
+     */
+    private long valuesRead;
+
+    /**
+     * Total number of values of the resolved keyframes.
+     */
+    private long keyframeValues;
+
+    /**
+     * Constructor.
+     *
+     * @param xml    reader of the document.
+     * @param parser helpers that use the same reader.
+     */
+<span class="fc" id="L203">    COLLADAAnimationParser(final XMLStreamReader xml, final COLLADAXml parser) {</span>
+<span class="fc" id="L204">        this.xml = xml;</span>
+<span class="fc" id="L205">        this.parser = parser;</span>
+<span class="fc" id="L206">        sourceParser = new COLLADASources(xml, parser);</span>
+<span class="fc" id="L207">    }</span>
+
+    /**
+     * Reads a {@code library_animations}. The reader must be at its start tag, and is left at its end tag.
+     *
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if a number or an attribute is malformed, a reference is to another document, a
+     *                               name is too long, or animations are nested too deep.
+     */
+    void readAnimations() throws XMLStreamException, GeometryDataException {
+<span class="fc bfc" id="L217" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L218" title="All 2 branches covered.">            if (ANIMATION.equals(xml.getLocalName())) {</span>
+<span class="fc" id="L219">                animations.add(readAnimation(1));</span>
+            } else {
+<span class="fc" id="L221">                parser.skip();</span>
+            }
+        }
+<span class="fc" id="L224">    }</span>
+
+    /**
+     * Reads a {@code library_animation_clips}. The reader must be at its start tag, and is left at its end tag.
+     *
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the start or end of a clip is not a finite number, or a reference is to
+     *                               another document.
+     */
+    void readClips() throws XMLStreamException, GeometryDataException {
+<span class="fc bfc" id="L234" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L235" title="All 2 branches covered.">            if (&quot;animation_clip&quot;.equals(xml.getLocalName())) {</span>
+<span class="fc" id="L236">                clips.add(readClip());</span>
+            } else {
+<span class="fc" id="L238">                parser.skip();</span>
+            }
+        }
+<span class="fc" id="L241">    }</span>
+
+    /**
+     * Gets the animations of the libraries, each one with its nested animations.
+     *
+     * @return animations, in the order of the document.
+     */
+    List&lt;AnimationNode&gt; getAnimations() {
+<span class="fc" id="L249">        return List.copyOf(animations);</span>
+    }
+
+    /**
+     * Gets the clips.
+     *
+     * @return clips, in the order of the document.
+     */
+    List&lt;Clip&gt; getClips() {
+<span class="fc" id="L258">        return List.copyOf(clips);</span>
+    }
+
+    /**
+     * Gets an animation, at any depth, such as one that a clip instances.
+     *
+     * @param id identifier of the animation.
+     * @return the animation.
+     * @throws GeometryDataException if there is no animation with that identifier.
+     */
+    AnimationNode getAnimation(final String id) throws GeometryDataException {
+<span class="fc" id="L269">        final var result = animationsById.get(id);</span>
+<span class="fc bfc" id="L270" title="All 2 branches covered.">        if (result == null) {</span>
+<span class="fc" id="L271">            throw new GeometryDataException(&quot;There is no animation with id &quot; + id);</span>
+        }
+<span class="fc" id="L273">        return result;</span>
+    }
+
+    /**
+     * Gets the keyframes of the sampler of a channel. Equal samplers give the same instance, and samplers that use
+     * the same source share its array, so arrays must not be modified.
+     * &lt;p&gt;
+     * Numbers of keyframes, tangents and interpolations are not compared, which is done by
+     * {@link COLLADACurveBuilder}.
+     *
+     * @param channel channel.
+     * @return the keyframes.
+     * @throws GeometryDataException if the sampler or a source does not exist, the sampler has no input or output,
+     *                               an accessor is missing or does not fit its array, a source has values of the
+     *                               wrong kind, times or interpolations have more than one value per keyframe, or
+     *                               the keyframes of all samplers are too large for the size of the document.
+     */
+    Keyframes getKeyframes(final Channel channel) throws GeometryDataException {
+<span class="fc" id="L291">        final var label = ANIMATION_PREFIX + channel.animation();</span>
+<span class="fc bfc" id="L292" title="All 2 branches covered.">        final var sampler = channel.sampler() == null ? null : samplers.get(channel.sampler());</span>
+<span class="fc bfc" id="L293" title="All 2 branches covered.">        if (sampler == null) {</span>
+<span class="fc" id="L294">            throw new GeometryDataException(label + &quot;: there is no sampler &quot; + channel.sampler());</span>
+        }
+<span class="fc" id="L296">        var result = keyframes.get(sampler);</span>
+<span class="fc bfc" id="L297" title="All 2 branches covered.">        if (result == null) {</span>
+<span class="fc" id="L298">            result = resolve(label, sampler);</span>
+<span class="fc" id="L299">            keyframes.put(sampler, result);</span>
+        }
+<span class="fc" id="L301">        return result;</span>
+    }
+
+    /**
+     * Reads an {@code animation} with its sources, samplers, channels and nested animations.
+     *
+     * @param depth depth of the animation, which is 1 for those of the library.
+     * @return the animation.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if it is not valid.
+     */
+    private AnimationNode readAnimation(final int depth) throws XMLStreamException, GeometryDataException {
+<span class="fc bfc" id="L313" title="All 2 branches covered.">        if (depth &gt; MAX_ANIMATION_DEPTH) {</span>
+<span class="fc" id="L314">            throw new GeometryDataException(&quot;Animations are nested deeper than &quot; + MAX_ANIMATION_DEPTH);</span>
+        }
+<span class="fc" id="L316">        final var id = xml.getAttributeValue(null, ID);</span>
+<span class="fc" id="L317">        final var name = xml.getAttributeValue(null, NAME);</span>
+<span class="fc" id="L318">        final var label = label(id, name);</span>
+<span class="fc" id="L319">        final var channels = new ArrayList&lt;Channel&gt;();</span>
+<span class="fc" id="L320">        final var children = new ArrayList&lt;AnimationNode&gt;();</span>
+<span class="fc bfc" id="L321" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L322" title="All 5 branches covered.">            switch (xml.getLocalName()) {</span>
+<span class="fc" id="L323">                case ANIMATION -&gt; children.add(readAnimation(depth + 1));</span>
+<span class="fc" id="L324">                case SOURCE -&gt; readSource();</span>
+<span class="fc" id="L325">                case &quot;sampler&quot; -&gt; readSampler();</span>
+<span class="fc" id="L326">                case &quot;channel&quot; -&gt; readChannel(label, channels);</span>
+<span class="fc" id="L327">                default -&gt; parser.skip();</span>
+<span class="fc" id="L328">            }</span>
+        }
+<span class="fc" id="L330">        final var result = new AnimationNode(id, name, channels, children);</span>
+<span class="fc bfc" id="L331" title="All 2 branches covered.">        if (id != null) {</span>
+<span class="fc" id="L332">            animationsById.put(id, result);</span>
+        }
+<span class="fc" id="L334">        return result;</span>
+    }
+
+    /**
+     * Reads a {@code source}. One without identifier cannot be referred to, and is only parsed.
+     *
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if it is not valid.
+     */
+    private void readSource() throws XMLStreamException, GeometryDataException {
+<span class="fc" id="L344">        final var id = xml.getAttributeValue(null, ID);</span>
+<span class="fc" id="L345">        double[] numbers = null;</span>
+<span class="fc" id="L346">        String[] sourceNames = null;</span>
+<span class="fc" id="L347">        Accessor accessor = null;</span>
+<span class="fc bfc" id="L348" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="pc bpc" id="L349" title="1 of 4 branches missed.">            switch (xml.getLocalName()) {</span>
+<span class="fc" id="L350">                case &quot;float_array&quot; -&gt; numbers = readFloatArray();</span>
+<span class="fc" id="L351">                case &quot;Name_array&quot; -&gt; sourceNames = readNameArray();</span>
+<span class="fc" id="L352">                case &quot;technique_common&quot; -&gt; accessor = readTechnique(accessor);</span>
+<span class="nc" id="L353">                default -&gt; parser.skip();</span>
+<span class="fc" id="L354">            }</span>
+        }
+<span class="fc bfc" id="L356" title="All 2 branches covered.">        if (id != null) {</span>
+<span class="fc" id="L357">            sources.put(id, new Source(numbers, sourceNames, accessor));</span>
+        }
+<span class="fc" id="L359">    }</span>
+
+    /**
+     * Reads the numbers of a {@code float_array}.
+     *
+     * @return the numbers.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if a number is malformed.
+     */
+    private double[] readFloatArray() throws XMLStreamException, GeometryDataException {
+<span class="fc" id="L369">        final var sink = new GrowingSink();</span>
+<span class="fc" id="L370">        parser.readText(new NumberTokenizer(sink, false));</span>
+<span class="fc" id="L371">        valuesRead += sink.count;</span>
+<span class="fc" id="L372">        return Arrays.copyOf(sink.values, sink.count);</span>
+    }
+
+    /**
+     * Reads the names of a {@code Name_array}, without holding its whole text.
+     *
+     * @return the names.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if a name is too long.
+     */
+    private String[] readNameArray() throws XMLStreamException, GeometryDataException {
+<span class="fc" id="L383">        final var result = new ArrayList&lt;String&gt;();</span>
+<span class="fc" id="L384">        sourceParser.readNames(name -&gt; result.add(names.computeIfAbsent(name, key -&gt; key)));</span>
+<span class="fc" id="L385">        valuesRead += result.size();</span>
+<span class="fc" id="L386">        return result.toArray(String[]::new);</span>
+    }
+
+    /**
+     * Reads the accessor of a common technique.
+     *
+     * @param current accessor read before, or null.
+     * @return the accessor, or the current one if there is none.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if an attribute is not a non-negative integer.
+     */
+    private Accessor readTechnique(final Accessor current) throws XMLStreamException, GeometryDataException {
+<span class="fc" id="L398">        var result = current;</span>
+<span class="fc bfc" id="L399" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L400" title="All 2 branches covered.">            if (&quot;accessor&quot;.equals(xml.getLocalName())) {</span>
+<span class="fc" id="L401">                result = readAccessor();</span>
+            } else {
+<span class="fc" id="L403">                parser.skip();</span>
+            }
+        }
+<span class="fc" id="L406">        return result;</span>
+    }
+
+    /**
+     * Reads an {@code accessor}.
+     *
+     * @return the accessor.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if an attribute is not a non-negative integer.
+     */
+    private Accessor readAccessor() throws XMLStreamException, GeometryDataException {
+<span class="fc" id="L417">        final var count = parser.intAttribute(&quot;count&quot;, -1);</span>
+<span class="fc" id="L418">        final var offset = parser.intAttribute(&quot;offset&quot;, 0);</span>
+<span class="fc" id="L419">        final var stride = parser.intAttribute(&quot;stride&quot;, 1);</span>
+<span class="fc" id="L420">        var components = 0L;</span>
+<span class="fc bfc" id="L421" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="pc bpc" id="L422" title="1 of 2 branches missed.">            if (&quot;param&quot;.equals(xml.getLocalName())) {</span>
+<span class="fc" id="L423">                components += sizeOf(xml.getAttributeValue(null, &quot;type&quot;));</span>
+            }
+<span class="fc" id="L425">            parser.skip();</span>
+        }
+<span class="fc bfc" id="L427" title="All 2 branches covered.">        return new Accessor(count, offset, stride, components == 0L ? stride : components);</span>
+    }
+
+    /**
+     * Reads a {@code sampler}. One without identifier cannot be referred to.
+     *
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if a reference is to another document.
+     */
+    private void readSampler() throws XMLStreamException, GeometryDataException {
+<span class="fc" id="L437">        final var id = xml.getAttributeValue(null, ID);</span>
+<span class="fc" id="L438">        String input = null;</span>
+<span class="fc" id="L439">        String output = null;</span>
+<span class="fc" id="L440">        String interpolation = null;</span>
+<span class="fc" id="L441">        String inTangent = null;</span>
+<span class="fc" id="L442">        String outTangent = null;</span>
+<span class="fc bfc" id="L443" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L444" title="All 2 branches covered.">            if (&quot;input&quot;.equals(xml.getLocalName())) {</span>
+<span class="fc" id="L445">                final var semantic = xml.getAttributeValue(null, &quot;semantic&quot;);</span>
+<span class="fc" id="L446">                final var source = COLLADAXml.reference(xml.getAttributeValue(null, SOURCE));</span>
+<span class="fc bfc" id="L447" title="All 8 branches covered.">                switch (semantic == null ? &quot;&quot; : semantic) {</span>
+<span class="fc" id="L448">                    case &quot;INPUT&quot; -&gt; input = source;</span>
+<span class="fc" id="L449">                    case &quot;OUTPUT&quot; -&gt; output = source;</span>
+<span class="fc" id="L450">                    case &quot;INTERPOLATION&quot; -&gt; interpolation = source;</span>
+<span class="fc" id="L451">                    case &quot;IN_TANGENT&quot; -&gt; inTangent = source;</span>
+<span class="fc" id="L452">                    case &quot;OUT_TANGENT&quot; -&gt; outTangent = source;</span>
+                    default -&gt; {
+                        // other semantics, such as those of extrapolation, are not used
+                    }
+                }
+            }
+<span class="fc" id="L458">            parser.skip();</span>
+        }
+<span class="fc bfc" id="L460" title="All 2 branches covered.">        if (id != null) {</span>
+<span class="fc" id="L461">            samplers.put(id, new Sampler(input, output, interpolation, inTangent, outTangent));</span>
+        }
+<span class="fc" id="L463">    }</span>
+
+    /**
+     * Reads a {@code channel}. One without target animates nothing and is not kept.
+     *
+     * @param animation label of the animation of the channel.
+     * @param channels  channels of the animation.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the sampler is in another document.
+     */
+    private void readChannel(final String animation, final List&lt;Channel&gt; channels)
+            throws XMLStreamException, GeometryDataException {
+<span class="fc" id="L475">        final var sampler = COLLADAXml.reference(xml.getAttributeValue(null, SOURCE));</span>
+<span class="fc" id="L476">        final var target = xml.getAttributeValue(null, &quot;target&quot;);</span>
+<span class="fc bfc" id="L477" title="All 4 branches covered.">        if (target != null &amp;&amp; !target.isBlank()) {</span>
+<span class="fc" id="L478">            channels.add(new Channel(animation, sampler, target.trim()));</span>
+        }
+<span class="fc" id="L480">        parser.skip();</span>
+<span class="fc" id="L481">    }</span>
+
+    /**
+     * Reads an {@code animation_clip}.
+     *
+     * @return the clip.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if it is not valid.
+     */
+    private Clip readClip() throws XMLStreamException, GeometryDataException {
+<span class="fc" id="L491">        final var name = xml.getAttributeValue(null, NAME);</span>
+<span class="fc" id="L492">        final var id = xml.getAttributeValue(null, ID);</span>
+<span class="fc" id="L493">        final var start = xml.getAttributeValue(null, &quot;start&quot;);</span>
+<span class="fc" id="L494">        final var end = xml.getAttributeValue(null, &quot;end&quot;);</span>
+<span class="fc bfc" id="L495" title="All 2 branches covered.">        final var startTime = start == null ? 0.0 : COLLADAXml.parseDouble(start);</span>
+<span class="fc bfc" id="L496" title="All 2 branches covered.">        final var endTime = end == null ? Double.NaN : COLLADAXml.parseDouble(end);</span>
+<span class="fc" id="L497">        final var instances = new ArrayList&lt;String&gt;();</span>
+<span class="fc bfc" id="L498" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L499" title="All 2 branches covered.">            if (&quot;instance_animation&quot;.equals(xml.getLocalName())) {</span>
+<span class="fc" id="L500">                final var url = COLLADAXml.reference(xml.getAttributeValue(null, &quot;url&quot;));</span>
+<span class="fc bfc" id="L501" title="All 2 branches covered.">                if (url != null) {</span>
+<span class="fc" id="L502">                    instances.add(url);</span>
+                }
+            }
+<span class="fc" id="L505">            parser.skip();</span>
+        }
+<span class="fc bfc" id="L507" title="All 2 branches covered.">        return new Clip(name == null ? id : name, startTime, endTime, instances);</span>
+    }
+
+    /**
+     * Obtains the keyframes of a sampler from its sources.
+     *
+     * @param label   label of the animation, for error messages.
+     * @param sampler sampler.
+     * @return the keyframes.
+     * @throws GeometryDataException if the sources are not valid or keyframes become too large.
+     */
+    private Keyframes resolve(final String label, final Sampler sampler) throws GeometryDataException {
+<span class="fc bfc" id="L519" title="All 4 branches covered.">        if (sampler.input() == null || sampler.output() == null) {</span>
+<span class="fc" id="L520">            throw new GeometryDataException(label + &quot;: a sampler needs INPUT and OUTPUT&quot;);</span>
+        }
+<span class="fc" id="L522">        final var times = numbers(label, sampler.input());</span>
+<span class="fc bfc" id="L523" title="All 2 branches covered.">        if (accessor(label, sampler.input()).components() != 1L) {</span>
+<span class="fc" id="L524">            throw new GeometryDataException(label + SOURCE_PREFIX + sampler.input()</span>
+                    + &quot; must have one time per keyframe&quot;);
+        }
+<span class="fc" id="L527">        final var outputs = numbers(label, sampler.output());</span>
+<span class="fc" id="L528">        final var stride = (int) accessor(label, sampler.output()).components();</span>
+<span class="fc bfc" id="L529" title="All 2 branches covered.">        final var interpolations = sampler.interpolation() == null ? null : names(label, sampler.interpolation());</span>
+<span class="fc" id="L530">        final var inTangents = tangents(label, sampler.inTangent());</span>
+<span class="fc" id="L531">        final var outTangents = tangents(label, sampler.outTangent());</span>
+
+<span class="fc" id="L533">        keyframeValues += (long) times.length + outputs.length</span>
+<span class="fc bfc" id="L534" title="All 2 branches covered.">                + (interpolations == null ? 0 : interpolations.length)</span>
+<span class="fc bfc" id="L535" title="All 2 branches covered.">                + (inTangents == null ? 0 : inTangents.values().length)</span>
+<span class="fc bfc" id="L536" title="All 2 branches covered.">                + (outTangents == null ? 0 : outTangents.values().length);</span>
+<span class="fc bfc" id="L537" title="All 2 branches covered.">        if (keyframeValues &gt; MIN_KEYFRAME_VALUES + KEYFRAME_VALUES_FACTOR * valuesRead) {</span>
+<span class="fc" id="L538">            throw new GeometryDataException(label + &quot;: keyframes of all samplers are too large for the document&quot;);</span>
+        }
+<span class="fc" id="L540">        return new Keyframes(times, outputs, stride, interpolations, inTangents, outTangents);</span>
+    }
+
+    /**
+     * Gets the tangents of a source.
+     *
+     * @param label label of the animation.
+     * @param id    identifier of the source, or null.
+     * @return the tangents, or null if there is no source.
+     * @throws GeometryDataException if the source is not valid.
+     */
+    private COLLADACurveBuilder.Tangents tangents(final String label, final String id) throws GeometryDataException {
+<span class="fc bfc" id="L552" title="All 2 branches covered.">        if (id == null) {</span>
+<span class="fc" id="L553">            return null;</span>
+        }
+<span class="fc" id="L555">        final var values = numbers(label, id);</span>
+<span class="fc" id="L556">        return new COLLADACurveBuilder.Tangents(values, (int) accessor(label, id).components());</span>
+    }
+
+    /**
+     * Gets a source.
+     *
+     * @param label label of the animation.
+     * @param id    identifier of the source.
+     * @return the source.
+     * @throws GeometryDataException if it does not exist.
+     */
+    private Source source(final String label, final String id) throws GeometryDataException {
+<span class="fc" id="L568">        final var result = sources.get(id);</span>
+<span class="fc bfc" id="L569" title="All 2 branches covered.">        if (result == null) {</span>
+<span class="fc" id="L570">            throw new GeometryDataException(label + &quot;: there is no source &quot; + id);</span>
+        }
+<span class="fc" id="L572">        return result;</span>
+    }
+
+    /**
+     * Gets the accessor of a source.
+     *
+     * @param label label of the animation.
+     * @param id    identifier of the source.
+     * @return the accessor.
+     * @throws GeometryDataException if the source or its accessor does not exist.
+     */
+    private Accessor accessor(final String label, final String id) throws GeometryDataException {
+<span class="fc" id="L584">        final var result = source(label, id).accessor();</span>
+<span class="fc bfc" id="L585" title="All 2 branches covered.">        if (result == null) {</span>
+<span class="fc" id="L586">            throw new GeometryDataException(label + SOURCE_PREFIX + id + &quot; has no accessor&quot;);</span>
+        }
+<span class="fc" id="L588">        return result;</span>
+    }
+
+    /**
+     * Gets the numbers that the accessor of a source reads.
+     *
+     * @param label label of the animation.
+     * @param id    identifier of the source.
+     * @return the numbers, which are those of the array if the accessor reads all of them in order.
+     * @throws GeometryDataException if the source is not valid.
+     */
+    private double[] numbers(final String label, final String id) throws GeometryDataException {
+<span class="fc" id="L600">        var result = numberData.get(id);</span>
+<span class="fc bfc" id="L601" title="All 2 branches covered.">        if (result != null) {</span>
+<span class="fc" id="L602">            return result;</span>
+        }
+<span class="fc" id="L604">        final var array = source(label, id).numbers();</span>
+<span class="fc" id="L605">        final var accessor = accessor(label, id);</span>
+<span class="fc bfc" id="L606" title="All 2 branches covered.">        if (array == null) {</span>
+<span class="fc" id="L607">            throw new GeometryDataException(label + SOURCE_PREFIX + id + &quot; has no float_array&quot;);</span>
+        }
+<span class="fc" id="L609">        final var size = check(label, id, accessor, array.length);</span>
+<span class="fc" id="L610">        final var components = (int) accessor.components();</span>
+<span class="pc bpc" id="L611" title="1 of 6 branches missed.">        if (accessor.offset() == 0 &amp;&amp; accessor.stride() == components &amp;&amp; array.length == size) {</span>
+<span class="fc" id="L612">            result = array;</span>
+        } else {
+<span class="fc" id="L614">            result = new double[size];</span>
+<span class="fc bfc" id="L615" title="All 2 branches covered.">            for (var i = 0; i &lt; accessor.count(); i++) {</span>
+<span class="fc" id="L616">                System.arraycopy(array, accessor.offset() + i * accessor.stride(), result, i * components,</span>
+                        components);
+            }
+        }
+<span class="fc" id="L620">        numberData.put(id, result);</span>
+<span class="fc" id="L621">        return result;</span>
+    }
+
+    /**
+     * Gets the names that the accessor of a source reads, one for each element.
+     *
+     * @param label label of the animation.
+     * @param id    identifier of the source.
+     * @return the names.
+     * @throws GeometryDataException if the source is not valid.
+     */
+    private String[] names(final String label, final String id) throws GeometryDataException {
+<span class="fc" id="L633">        var result = nameData.get(id);</span>
+<span class="fc bfc" id="L634" title="All 2 branches covered.">        if (result != null) {</span>
+<span class="fc" id="L635">            return result;</span>
+        }
+<span class="fc" id="L637">        final var array = source(label, id).names();</span>
+<span class="fc" id="L638">        final var accessor = accessor(label, id);</span>
+<span class="fc bfc" id="L639" title="All 2 branches covered.">        if (array == null) {</span>
+<span class="fc" id="L640">            throw new GeometryDataException(label + SOURCE_PREFIX + id + &quot; has no Name_array&quot;);</span>
+        }
+<span class="fc" id="L642">        final var size = check(label, id, accessor, array.length);</span>
+<span class="fc bfc" id="L643" title="All 2 branches covered.">        if (accessor.components() != 1L) {</span>
+<span class="fc" id="L644">            throw new GeometryDataException(label + SOURCE_PREFIX + id + &quot; must have one name per keyframe&quot;);</span>
+        }
+<span class="pc bpc" id="L646" title="1 of 6 branches missed.">        if (accessor.offset() == 0 &amp;&amp; accessor.stride() == 1 &amp;&amp; array.length == size) {</span>
+<span class="fc" id="L647">            result = array;</span>
+        } else {
+<span class="fc" id="L649">            result = new String[size];</span>
+<span class="fc bfc" id="L650" title="All 2 branches covered.">            for (var i = 0; i &lt; size; i++) {</span>
+<span class="fc" id="L651">                result[i] = array[accessor.offset() + i * accessor.stride()];</span>
+            }
+        }
+<span class="fc" id="L654">        nameData.put(id, result);</span>
+<span class="fc" id="L655">        return result;</span>
+    }
+
+    /**
+     * Checks that an accessor fits its array.
+     *
+     * @param label    label of the animation.
+     * @param id       identifier of the source.
+     * @param accessor accessor.
+     * @param length   length of the array.
+     * @return number of values the accessor reads.
+     * @throws GeometryDataException if it does not fit.
+     */
+    private static int check(final String label, final String id, final Accessor accessor, final int length)
+            throws GeometryDataException {
+<span class="fc" id="L670">        final var count = accessor.count();</span>
+<span class="fc" id="L671">        final var stride = accessor.stride();</span>
+<span class="fc" id="L672">        final var components = accessor.components();</span>
+<span class="fc bfc" id="L673" title="All 8 branches covered.">        if (count &lt; 0 || stride &lt; 1 || components &gt; stride</span>
+<span class="fc bfc" id="L674" title="All 2 branches covered.">                || (count &gt; 0 &amp;&amp; accessor.offset() + (count - 1L) * stride + components &gt; length)) {</span>
+<span class="fc" id="L675">            throw new GeometryDataException(label + SOURCE_PREFIX + id + &quot; has a wrong accessor: count &quot; + count</span>
+<span class="fc" id="L676">                    + &quot;, offset &quot; + accessor.offset() + &quot;, stride &quot; + stride + &quot;, values per element &quot; + components</span>
+                    + &quot;, array length &quot; + length);
+        }
+        // not greater than the length of the array, because components is not greater than stride
+<span class="fc" id="L680">        return (int) (count * components);</span>
+    }
+
+    /**
+     * Gets the number of values of a parameter of an accessor.
+     *
+     * @param type type of the parameter, or null.
+     * @return number of values.
+     */
+    private static int sizeOf(final String type) {
+<span class="fc bfc" id="L690" title="All 9 branches covered.">        return switch (type == null ? &quot;&quot; : type) {</span>
+<span class="fc" id="L691">            case &quot;float2&quot; -&gt; 2;</span>
+<span class="fc" id="L692">            case &quot;float3&quot; -&gt; FLOAT3_SIZE;</span>
+<span class="fc" id="L693">            case &quot;float4&quot;, &quot;float2x2&quot; -&gt; FLOAT4_SIZE;</span>
+<span class="fc" id="L694">            case &quot;float3x3&quot; -&gt; FLOAT3X3_SIZE;</span>
+<span class="fc" id="L695">            case &quot;float3x4&quot;, &quot;float4x3&quot; -&gt; FLOAT3X4_SIZE;</span>
+<span class="fc" id="L696">            case &quot;float4x4&quot; -&gt; FLOAT4X4_SIZE;</span>
+<span class="fc" id="L697">            default -&gt; 1;</span>
+        };
+    }
+
+    /**
+     * Gets the text that identifies an animation in messages.
+     *
+     * @param id   identifier, or null.
+     * @param name name, or null.
+     * @return identifier, or else name.
+     */
+    private static String label(final String id, final String name) {
+<span class="fc bfc" id="L709" title="All 2 branches covered.">        if (id != null) {</span>
+<span class="fc" id="L710">            return id;</span>
+        }
+<span class="fc bfc" id="L712" title="All 2 branches covered.">        return name != null ? name : &quot;without id&quot;;</span>
+    }
+
+    /**
+     * An animation of the tree.
+     *
+     * @param id         identifier, or null.
+     * @param name       name, or null.
+     * @param channels   its own channels.
+     * @param animations nested animations.
+     */
+    record AnimationNode(String id, String name, List&lt;Channel&gt; channels, List&lt;AnimationNode&gt; animations) {
+
+        /**
+         * Copies the lists.
+         */
+<span class="fc" id="L728">        AnimationNode {</span>
+<span class="fc" id="L729">            channels = List.copyOf(channels);</span>
+<span class="fc" id="L730">            animations = List.copyOf(animations);</span>
+<span class="fc" id="L731">        }</span>
+    }
+
+    /**
+     * A channel of an animation.
+     *
+     * @param animation identifier of its animation, or else its name, for messages.
+     * @param sampler   identifier of the sampler, or null.
+     * @param target    target of the channel, as in the document.
+     */
+<span class="fc" id="L741">    record Channel(String animation, String sampler, String target) {</span>
+    }
+
+    /**
+     * A clip.
+     *
+     * @param name       name, or else identifier, or null.
+     * @param start      start time in seconds, 0 if it is not given.
+     * @param end        end time in seconds, or NaN if it is not given. It can be lower than the start.
+     * @param animations identifiers of the instanced animations.
+     */
+    record Clip(String name, double start, double end, List&lt;String&gt; animations) {
+
+        /**
+         * Copies the list.
+         */
+<span class="fc" id="L757">        Clip {</span>
+<span class="fc" id="L758">            animations = List.copyOf(animations);</span>
+<span class="fc" id="L759">        }</span>
+    }
+
+    /**
+     * Keyframes of a sampler, as {@link COLLADACurveBuilder#build} takes them. Arrays are shared and not copied.
+     *
+     * @param times          times of the keyframes in seconds.
+     * @param outputs        values of the keyframes, {@code stride} for each one.
+     * @param stride         number of values of each keyframe.
+     * @param interpolations name of the interpolation of each keyframe, or null.
+     * @param inTangents     incoming tangents, or null.
+     * @param outTangents    outgoing tangents, or null.
+     */
+<span class="fc" id="L772">    record Keyframes(double[] times, double[] outputs, int stride, String[] interpolations,</span>
+                     COLLADACurveBuilder.Tangents inTangents, COLLADACurveBuilder.Tangents outTangents) {
+    }
+
+    /**
+     * Collects numbers in an array that grows with them.
+     */
+<span class="fc" id="L779">    private static final class GrowingSink implements NumberTokenizer.Sink {</span>
+
+        /**
+         * Values.
+         */
+<span class="fc" id="L784">        private double[] values = new double[INITIAL_CAPACITY];</span>
+
+        /**
+         * Number of values received.
+         */
+        private int count;
+
+        @Override
+        public void onLong(final long value) throws GeometryDataException {
+<span class="fc" id="L793">            add(value);</span>
+<span class="fc" id="L794">        }</span>
+
+        @Override
+        public void onDouble(final double value) throws GeometryDataException {
+<span class="fc" id="L798">            add(value);</span>
+<span class="fc" id="L799">        }</span>
+
+        /**
+         * Adds a value.
+         *
+         * @param value value.
+         * @throws GeometryDataException if there are too many values for an array.
+         */
+        private void add(final double value) throws GeometryDataException {
+<span class="fc bfc" id="L808" title="All 2 branches covered.">            if (count == values.length) {</span>
+<span class="pc bpc" id="L809" title="1 of 2 branches missed.">                if (count == MAX_ARRAY_LENGTH) {</span>
+<span class="nc" id="L810">                    throw new GeometryDataException(&quot;Too many numbers in an array of an animation&quot;);</span>
+                }
+<span class="fc" id="L812">                values = Arrays.copyOf(values, (int) Math.min(MAX_ARRAY_LENGTH, 2L * count));</span>
+            }
+<span class="fc" id="L814">            values[count++] = value;</span>
+<span class="fc" id="L815">        }</span>
+    }
+
+    /**
+     * A source of data of samplers.
+     *
+     * @param numbers  numbers of its {@code float_array}, or null.
+     * @param names    names of its {@code Name_array}, or null.
+     * @param accessor its accessor, or null.
+     */
+<span class="fc" id="L825">    private record Source(double[] numbers, String[] names, Accessor accessor) {</span>
+    }
+
+    /**
+     * An accessor of a source.
+     *
+     * @param count      number of elements, or -1 if it is not given.
+     * @param offset     index of the first value.
+     * @param stride     number of values from an element to the next.
+     * @param components number of values of each element.
+     */
+<span class="fc" id="L836">    private record Accessor(int count, int offset, int stride, long components) {</span>
+    }
+
+    /**
+     * Identifiers of the sources of a sampler, each of which can be null.
+     *
+     * @param input         times.
+     * @param output        values.
+     * @param interpolation interpolations.
+     * @param inTangent     incoming tangents.
+     * @param outTangent    outgoing tangents.
+     */
+<span class="fc" id="L848">    private record Sampler(String input, String output, String interpolation, String inTangent, String outTangent) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

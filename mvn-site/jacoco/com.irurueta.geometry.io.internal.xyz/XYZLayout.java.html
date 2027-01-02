@@ -1,0 +1,582 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>XYZLayout.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.xyz</a> &gt; <span class="el_source">XYZLayout.java</span></div><h1>XYZLayout.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2025 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.xyz;
+
+import com.irurueta.geometry.io.XYZColumn;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * Columns of an XYZ / PTS / ASC / TXT text file: each one is an {@link XYZColumn} or the name of an attribute.
+ * Besides holding the columns, it detects them from sample lines, reads them from a line of names and tokenizes
+ * lines without regular expressions.
+ * Local implementation because no irurueta dependency covers text parsing.
+ */
+public final class XYZLayout {
+
+    /**
+     * Maximum number of data lines examined to detect the columns.
+     */
+    public static final int MAX_SAMPLE_LINES = 64;
+
+    /**
+     * Prefix of the name of the attributes of the columns that have no meaning.
+     */
+    static final String SCALAR_PREFIX = &quot;scalar_&quot;;
+
+    /**
+     * Prefix of a line comment.
+     */
+    private static final String COMMENT_HASH = &quot;#&quot;;
+
+    /**
+     * Prefix of a line comment, also allowed before a line of names.
+     */
+    private static final String COMMENT_SLASHES = &quot;//&quot;;
+
+    /**
+     * Maximum value of a colour component.
+     */
+    private static final int MAX_COLOR = 255;
+
+    /**
+     * Maximum number of digits of a colour component.
+     */
+    private static final int MAX_COLOR_DIGITS = 3;
+
+    /**
+     * Maximum ASCII code.
+     */
+    private static final int MAX_ASCII = 127;
+
+    /**
+     * Number of columns of a plain XYZ record, which is also the index of the first optional column.
+     */
+    private static final int COLUMNS_XYZ = 3;
+
+    /**
+     * Number of columns of the layout {@code x y z intensity}.
+     */
+    private static final int COLUMNS_INTENSITY = 4;
+
+    /**
+     * Number of columns of the layouts with colours or normals.
+     */
+    private static final int COLUMNS_SIX = 6;
+
+    /**
+     * Number of columns of the PTS layout.
+     */
+    private static final int COLUMNS_PTS = 7;
+
+    /**
+     * Number of columns with colours and normals.
+     */
+    private static final int COLUMNS_NINE = 9;
+
+    /**
+     * Number of columns with intensity, colours and normals.
+     */
+    private static final int COLUMNS_TEN = 10;
+
+    /**
+     * Column of each position, {@code null} when the position is an attribute.
+     */
+    private final XYZColumn[] columns;
+
+    /**
+     * Name of the attribute of each position, {@code null} when the position is an {@link XYZColumn}.
+     */
+    private final String[] attributeNames;
+
+    /**
+     * Constructor.
+     *
+     * @param columns        column of each position or {@code null} for an attribute.
+     * @param attributeNames name of each position that is an attribute.
+     * @throws IllegalArgumentException if the layout is not valid.
+     */
+<span class="fc" id="L116">    private XYZLayout(final XYZColumn[] columns, final String[] attributeNames) {</span>
+<span class="fc" id="L117">        validate(columns, attributeNames);</span>
+<span class="fc" id="L118">        this.columns = columns;</span>
+<span class="fc" id="L119">        this.attributeNames = attributeNames;</span>
+<span class="fc" id="L120">    }</span>
+
+    /**
+     * Creates a layout from explicit columns.
+     *
+     * @param columns columns of the file, in order.
+     * @return the layout.
+     * @throws IllegalArgumentException if a column is {@code null} or the layout is not valid.
+     */
+    public static XYZLayout of(final XYZColumn... columns) {
+<span class="fc bfc" id="L130" title="All 2 branches covered.">        if (columns == null) {</span>
+<span class="fc" id="L131">            throw new IllegalArgumentException(&quot;columns must not be null&quot;);</span>
+        }
+<span class="fc" id="L133">        return new XYZLayout(columns.clone(), new String[columns.length]);</span>
+    }
+
+    /**
+     * Detects the columns from the sample lines. A line of names before the data sets them. Otherwise they come
+     * from the number of columns of the first data line, and from the first {@link #MAX_SAMPLE_LINES} data lines to
+     * tell whole colours from decimal normals.
+     *
+     * @param lines      sample lines of the file.
+     * @param separators ASCII separators or {@code null} for the automatic ones.
+     * @return the layout.
+     * @throws IllegalArgumentException if there is no data line or it has less than 3 columns.
+     */
+    public static XYZLayout detect(final List&lt;String&gt; lines, final String separators) {
+<span class="fc" id="L147">        final var data = new ArrayList&lt;List&lt;String&gt;&gt;();</span>
+<span class="fc bfc" id="L148" title="All 2 branches covered.">        for (final var line : lines) {</span>
+<span class="fc bfc" id="L149" title="All 4 branches covered.">            if (data.isEmpty() &amp;&amp; isNamesLine(line, separators)) {</span>
+<span class="fc" id="L150">                return fromNames(line, separators);</span>
+            }
+<span class="fc bfc" id="L152" title="All 2 branches covered.">            if (isData(line, separators)) {</span>
+<span class="fc" id="L153">                data.add(split(line, separators));</span>
+<span class="fc bfc" id="L154" title="All 2 branches covered.">                if (data.size() &gt;= MAX_SAMPLE_LINES) {</span>
+<span class="fc" id="L155">                    break;</span>
+                }
+            }
+<span class="fc" id="L158">        }</span>
+<span class="fc bfc" id="L159" title="All 2 branches covered.">        if (data.isEmpty()) {</span>
+<span class="fc" id="L160">            throw new IllegalArgumentException(&quot;no data lines&quot;);</span>
+        }
+<span class="fc" id="L162">        final var count = data.getFirst().size();</span>
+<span class="fc bfc" id="L163" title="All 7 branches covered.">        return switch (count) {</span>
+<span class="fc" id="L164">            case COLUMNS_XYZ -&gt; of(XYZColumn.X, XYZColumn.Y, XYZColumn.Z);</span>
+<span class="fc" id="L165">            case COLUMNS_INTENSITY -&gt; of(XYZColumn.X, XYZColumn.Y, XYZColumn.Z, XYZColumn.INTENSITY);</span>
+<span class="fc bfc" id="L166" title="All 2 branches covered.">            case COLUMNS_SIX -&gt; isWhole(data, COLUMNS_XYZ) ? of(XYZColumn.X, XYZColumn.Y, XYZColumn.Z, XYZColumn.RED,</span>
+<span class="fc" id="L167">                    XYZColumn.GREEN, XYZColumn.BLUE) : of(XYZColumn.X, XYZColumn.Y, XYZColumn.Z, XYZColumn.NORMAL_X,</span>
+                    XYZColumn.NORMAL_Y, XYZColumn.NORMAL_Z);
+<span class="fc" id="L169">            case COLUMNS_PTS -&gt; of(XYZColumn.X, XYZColumn.Y, XYZColumn.Z, XYZColumn.INTENSITY, XYZColumn.RED,</span>
+                    XYZColumn.GREEN, XYZColumn.BLUE);
+<span class="fc bfc" id="L171" title="All 2 branches covered.">            case COLUMNS_NINE -&gt; isWhole(data, COLUMNS_XYZ) ? of(XYZColumn.X, XYZColumn.Y, XYZColumn.Z, XYZColumn.RED,</span>
+                    XYZColumn.GREEN, XYZColumn.BLUE, XYZColumn.NORMAL_X, XYZColumn.NORMAL_Y, XYZColumn.NORMAL_Z)
+<span class="fc" id="L173">                    : of(XYZColumn.X, XYZColumn.Y, XYZColumn.Z, XYZColumn.NORMAL_X, XYZColumn.NORMAL_Y,</span>
+                    XYZColumn.NORMAL_Z, XYZColumn.RED, XYZColumn.GREEN, XYZColumn.BLUE);
+<span class="fc" id="L175">            case COLUMNS_TEN -&gt; of(XYZColumn.X, XYZColumn.Y, XYZColumn.Z, XYZColumn.INTENSITY, XYZColumn.RED,</span>
+                    XYZColumn.GREEN, XYZColumn.BLUE, XYZColumn.NORMAL_X, XYZColumn.NORMAL_Y, XYZColumn.NORMAL_Z);
+<span class="fc" id="L177">            default -&gt; scalars(count);</span>
+        };
+    }
+
+    /**
+     * Splits a line into tokens. Runs of separators count as one and leading or trailing ones are ignored.
+     *
+     * @param line       line to split.
+     * @param separators ASCII separator characters, or {@code null} for the automatic ones (space, tab, comma and
+     *                   semicolon).
+     * @return the tokens.
+     */
+    public static List&lt;String&gt; split(final String line, final String separators) {
+<span class="fc" id="L190">        final var result = new ArrayList&lt;String&gt;();</span>
+<span class="fc" id="L191">        final var length = line.length();</span>
+<span class="fc" id="L192">        var start = -1;</span>
+<span class="fc bfc" id="L193" title="All 2 branches covered.">        for (var i = 0; i &lt; length; i++) {</span>
+<span class="fc bfc" id="L194" title="All 2 branches covered.">            if (isSeparator(line.charAt(i), separators)) {</span>
+<span class="fc bfc" id="L195" title="All 2 branches covered.">                if (start &gt;= 0) {</span>
+<span class="fc" id="L196">                    result.add(line.substring(start, i));</span>
+<span class="fc" id="L197">                    start = -1;</span>
+                }
+<span class="fc bfc" id="L199" title="All 2 branches covered.">            } else if (start &lt; 0) {</span>
+<span class="fc" id="L200">                start = i;</span>
+            }
+        }
+<span class="fc bfc" id="L203" title="All 2 branches covered.">        if (start &gt;= 0) {</span>
+<span class="fc" id="L204">            result.add(line.substring(start));</span>
+        }
+<span class="fc" id="L206">        return result;</span>
+    }
+
+    /**
+     * Checks that every separator is an ASCII character.
+     *
+     * @param separators separators to check, {@code null} meaning automatic.
+     * @throws IllegalArgumentException if the set is empty or a separator is not ASCII.
+     */
+    public static void checkSeparators(final String separators) {
+<span class="fc bfc" id="L216" title="All 2 branches covered.">        if (separators == null) {</span>
+<span class="fc" id="L217">            return;</span>
+        }
+<span class="fc bfc" id="L219" title="All 2 branches covered.">        if (separators.isEmpty()) {</span>
+<span class="fc" id="L220">            throw new IllegalArgumentException(&quot;separators must not be empty&quot;);</span>
+        }
+<span class="fc bfc" id="L222" title="All 2 branches covered.">        for (var i = 0; i &lt; separators.length(); i++) {</span>
+<span class="fc bfc" id="L223" title="All 2 branches covered.">            if (separators.charAt(i) &gt; MAX_ASCII) {</span>
+<span class="fc" id="L224">                throw new IllegalArgumentException(&quot;separators must be ASCII&quot;);</span>
+            }
+        }
+<span class="fc" id="L227">    }</span>
+
+    /**
+     * Indicates whether a line is a comment: it starts with {@code #} or {@code //} and is not a line of names.
+     *
+     * @param line       line to check.
+     * @param separators ASCII separators or {@code null} for the automatic ones.
+     * @return true if it is a comment.
+     */
+    public static boolean isComment(final String line, final String separators) {
+<span class="fc" id="L237">        final var trimmed = line.stripLeading();</span>
+<span class="fc bfc" id="L238" title="All 4 branches covered.">        return (trimmed.startsWith(COMMENT_HASH) || trimmed.startsWith(COMMENT_SLASHES))</span>
+<span class="fc bfc" id="L239" title="All 2 branches covered.">                &amp;&amp; !isNamesLine(line, separators);</span>
+    }
+
+    /**
+     * Indicates whether a line is the point count of a PTS file: a single whole number.
+     *
+     * @param line       line to check.
+     * @param separators ASCII separators or {@code null} for the automatic ones.
+     * @return true if it is a point count.
+     */
+    public static boolean isPointCount(final String line, final String separators) {
+<span class="fc" id="L250">        final var tokens = split(line, separators);</span>
+<span class="fc bfc" id="L251" title="All 4 branches covered.">        return tokens.size() == 1 &amp;&amp; isDigits(tokens.getFirst());</span>
+    }
+
+    /**
+     * Indicates whether a line holds names of columns: at least 3 tokens, none of them a number, with {@code x},
+     * {@code y} and {@code z} among them, optionally after {@code //}.
+     *
+     * @param line       line to check.
+     * @param separators ASCII separators or {@code null} for the automatic ones.
+     * @return true if it is a line of names.
+     */
+    public static boolean isNamesLine(final String line, final String separators) {
+<span class="fc" id="L263">        final var tokens = split(stripNamesPrefix(line), separators);</span>
+<span class="fc bfc" id="L264" title="All 2 branches covered.">        if (tokens.size() &lt; COLUMNS_XYZ) {</span>
+<span class="fc" id="L265">            return false;</span>
+        }
+<span class="fc" id="L267">        final Set&lt;XYZColumn&gt; found = EnumSet.noneOf(XYZColumn.class);</span>
+<span class="fc bfc" id="L268" title="All 2 branches covered.">        for (final var token : tokens) {</span>
+<span class="fc bfc" id="L269" title="All 2 branches covered.">            if (isNumber(token)) {</span>
+<span class="fc" id="L270">                return false;</span>
+            }
+<span class="fc" id="L272">            final var column = columnOfName(token);</span>
+<span class="fc bfc" id="L273" title="All 2 branches covered.">            if (column != null) {</span>
+<span class="fc" id="L274">                found.add(column);</span>
+            }
+<span class="fc" id="L276">        }</span>
+<span class="pc bpc" id="L277" title="1 of 6 branches missed.">        return found.contains(XYZColumn.X) &amp;&amp; found.contains(XYZColumn.Y) &amp;&amp; found.contains(XYZColumn.Z);</span>
+    }
+
+    /**
+     * Gets the number of columns.
+     *
+     * @return number of columns.
+     */
+    public int size() {
+<span class="fc" id="L286">        return columns.length;</span>
+    }
+
+    /**
+     * Gets the column of a position.
+     *
+     * @param index position.
+     * @return the column, or {@code null} when the position is an attribute.
+     */
+    public XYZColumn column(final int index) {
+<span class="fc" id="L296">        return columns[index];</span>
+    }
+
+    /**
+     * Gets the attribute name of a position.
+     *
+     * @param index position.
+     * @return the name, or {@code null} when the position is an {@link XYZColumn}.
+     */
+    public String attributeName(final int index) {
+<span class="fc" id="L306">        return attributeNames[index];</span>
+    }
+
+    /**
+     * Indicates whether the layout has normals.
+     *
+     * @return true if it has normals.
+     */
+    public boolean hasNormals() {
+<span class="fc bfc" id="L315" title="All 2 branches covered.">        return indexOf(XYZColumn.NORMAL_X) &gt;= 0;</span>
+    }
+
+    /**
+     * Indicates whether the layout has colours.
+     *
+     * @return true if it has colours.
+     */
+    public boolean hasColors() {
+<span class="fc bfc" id="L324" title="All 2 branches covered.">        return indexOf(XYZColumn.RED) &gt;= 0;</span>
+    }
+
+    /**
+     * Creates a layout where each position is either a column or an attribute.
+     *
+     * @param columns        column of each position, {@code null} when it is an attribute.
+     * @param attributeNames name of each position that is an attribute, {@code null} for the others.
+     * @return the layout.
+     * @throws IllegalArgumentException if the arrays differ in length, a position is neither or both, or the
+     *                                  layout is not valid.
+     */
+    static XYZLayout ofColumns(final XYZColumn[] columns, final String[] attributeNames) {
+<span class="pc bpc" id="L337" title="1 of 6 branches missed.">        if (columns == null || attributeNames == null || columns.length != attributeNames.length) {</span>
+<span class="fc" id="L338">            throw new IllegalArgumentException(&quot;columns and attributeNames must have the same length&quot;);</span>
+        }
+<span class="fc" id="L340">        return new XYZLayout(columns.clone(), attributeNames.clone());</span>
+    }
+
+    /**
+     * Creates a layout from a line of names, such as {@code X,Y,Z,R,G,B} or {@code // x y z intensity}.
+     * Names are case-insensitive: {@code x y z}, {@code r/red}, {@code g/green}, {@code b/blue},
+     * {@code nx/normal_x} (and y, z) and {@code i/intensity}. Any other name is an attribute with that name.
+     *
+     * @param line       line of names, optionally after {@code //}.
+     * @param separators ASCII separators or {@code null} for the automatic ones.
+     * @return the layout.
+     * @throws IllegalArgumentException if the line has no names or the layout is not valid.
+     */
+    static XYZLayout fromNames(final String line, final String separators) {
+<span class="fc" id="L354">        final var tokens = split(stripNamesPrefix(line), separators);</span>
+<span class="fc" id="L355">        final var count = tokens.size();</span>
+<span class="fc bfc" id="L356" title="All 2 branches covered.">        if (count == 0) {</span>
+<span class="fc" id="L357">            throw new IllegalArgumentException(&quot;line has no names&quot;);</span>
+        }
+<span class="fc" id="L359">        final var columns = new XYZColumn[count];</span>
+<span class="fc" id="L360">        final var names = new String[count];</span>
+<span class="fc bfc" id="L361" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L362">            final var token = tokens.get(i);</span>
+<span class="fc" id="L363">            columns[i] = columnOfName(token);</span>
+<span class="fc bfc" id="L364" title="All 2 branches covered.">            if (columns[i] == null) {</span>
+<span class="fc" id="L365">                names[i] = token;</span>
+            }
+        }
+<span class="fc" id="L368">        return new XYZLayout(columns, names);</span>
+    }
+
+    /**
+     * Gets the position of a column.
+     *
+     * @param column column to look for.
+     * @return the position or -1 when it is not in the layout.
+     */
+    int indexOf(final XYZColumn column) {
+<span class="fc bfc" id="L378" title="All 2 branches covered.">        for (var i = 0; i &lt; columns.length; i++) {</span>
+<span class="fc bfc" id="L379" title="All 2 branches covered.">            if (columns[i] == column) {</span>
+<span class="fc" id="L380">                return i;</span>
+            }
+        }
+<span class="fc" id="L383">        return -1;</span>
+    }
+
+    /**
+     * Creates the layout {@code x y z} followed by attributes named {@code scalar_&lt;n&gt;}.
+     *
+     * @param count total number of columns.
+     * @return the layout.
+     * @throws IllegalArgumentException if there are less than 3 columns.
+     */
+    private static XYZLayout scalars(final int count) {
+<span class="fc bfc" id="L394" title="All 2 branches covered.">        if (count &lt; COLUMNS_XYZ) {</span>
+<span class="fc" id="L395">            throw new IllegalArgumentException(&quot;at least 3 columns are required&quot;);</span>
+        }
+<span class="fc" id="L397">        final var columns = new XYZColumn[count];</span>
+<span class="fc" id="L398">        final var names = new String[count];</span>
+<span class="fc" id="L399">        columns[0] = XYZColumn.X;</span>
+<span class="fc" id="L400">        columns[1] = XYZColumn.Y;</span>
+<span class="fc" id="L401">        columns[2] = XYZColumn.Z;</span>
+<span class="fc bfc" id="L402" title="All 2 branches covered.">        for (var i = COLUMNS_XYZ; i &lt; count; i++) {</span>
+<span class="fc" id="L403">            names[i] = SCALAR_PREFIX + (i - COLUMNS_XYZ);</span>
+        }
+<span class="fc" id="L405">        return new XYZLayout(columns, names);</span>
+    }
+
+    /**
+     * Validates the layout.
+     *
+     * @param columns        column of each position.
+     * @param attributeNames attribute name of each position.
+     * @throws IllegalArgumentException if the layout is not valid.
+     */
+    private static void validate(final XYZColumn[] columns, final String[] attributeNames) {
+<span class="fc" id="L416">        final Set&lt;XYZColumn&gt; found = EnumSet.noneOf(XYZColumn.class);</span>
+<span class="fc" id="L417">        final var names = new HashSet&lt;String&gt;();</span>
+<span class="fc bfc" id="L418" title="All 2 branches covered.">        for (var i = 0; i &lt; columns.length; i++) {</span>
+<span class="fc" id="L419">            final var column = columns[i];</span>
+<span class="fc" id="L420">            final var name = attributeNames[i];</span>
+<span class="fc bfc" id="L421" title="All 6 branches covered.">            if ((column == null) == (name == null)) {</span>
+<span class="fc" id="L422">                throw new IllegalArgumentException(&quot;position &quot; + i + &quot; must be a column or an attribute&quot;);</span>
+            }
+<span class="fc bfc" id="L424" title="All 2 branches covered.">            if (column == null) {</span>
+<span class="fc bfc" id="L425" title="All 4 branches covered.">                if (name.isBlank() || !names.add(name)) {</span>
+<span class="fc" id="L426">                    throw new IllegalArgumentException(&quot;invalid or repeated attribute name at position &quot; + i);</span>
+                }
+<span class="fc bfc" id="L428" title="All 4 branches covered.">            } else if (column != XYZColumn.SKIP &amp;&amp; !found.add(column)) {</span>
+<span class="fc" id="L429">                throw new IllegalArgumentException(&quot;repeated column &quot; + column);</span>
+            }
+        }
+<span class="fc bfc" id="L432" title="All 2 branches covered.">        if (!found.containsAll(EnumSet.of(XYZColumn.X, XYZColumn.Y, XYZColumn.Z))) {</span>
+<span class="fc" id="L433">            throw new IllegalArgumentException(&quot;X, Y and Z columns are required&quot;);</span>
+        }
+<span class="fc" id="L435">        checkAllOrNone(found, XYZColumn.NORMAL_X, XYZColumn.NORMAL_Y, XYZColumn.NORMAL_Z);</span>
+<span class="fc" id="L436">        checkAllOrNone(found, XYZColumn.RED, XYZColumn.GREEN, XYZColumn.BLUE);</span>
+<span class="fc" id="L437">    }</span>
+
+    /**
+     * Checks that a group of columns is complete or absent.
+     *
+     * @param found columns of the layout.
+     * @param group columns of the group.
+     * @throws IllegalArgumentException if only part of the group is present.
+     */
+    private static void checkAllOrNone(final Set&lt;XYZColumn&gt; found, final XYZColumn... group) {
+<span class="fc" id="L447">        var count = 0;</span>
+<span class="fc bfc" id="L448" title="All 2 branches covered.">        for (final var column : group) {</span>
+<span class="fc bfc" id="L449" title="All 2 branches covered.">            if (found.contains(column)) {</span>
+<span class="fc" id="L450">                count++;</span>
+            }
+        }
+<span class="fc bfc" id="L453" title="All 4 branches covered.">        if (count != 0 &amp;&amp; count != group.length) {</span>
+<span class="fc" id="L454">            throw new IllegalArgumentException(&quot;incomplete group of columns: &quot; + group[0]);</span>
+        }
+<span class="fc" id="L456">    }</span>
+
+    /**
+     * Removes the optional {@code //} or {@code #} that precedes a line of names.
+     *
+     * @param line line.
+     * @return the line without the prefix.
+     */
+    private static String stripNamesPrefix(final String line) {
+<span class="fc" id="L465">        final var trimmed = line.stripLeading();</span>
+<span class="fc bfc" id="L466" title="All 2 branches covered.">        if (trimmed.startsWith(COMMENT_SLASHES)) {</span>
+<span class="fc" id="L467">            return trimmed.substring(COMMENT_SLASHES.length());</span>
+        }
+<span class="fc bfc" id="L469" title="All 2 branches covered.">        return trimmed.startsWith(COMMENT_HASH) ? trimmed.substring(COMMENT_HASH.length()) : trimmed;</span>
+    }
+
+    /**
+     * Gets the column of a name.
+     *
+     * @param name name, in any case.
+     * @return the column or {@code null} for an attribute.
+     */
+    private static XYZColumn columnOfName(final String name) {
+<span class="fc bfc" id="L479" title="All 11 branches covered.">        return switch (name.toLowerCase(Locale.ROOT)) {</span>
+<span class="fc" id="L480">            case &quot;x&quot; -&gt; XYZColumn.X;</span>
+<span class="fc" id="L481">            case &quot;y&quot; -&gt; XYZColumn.Y;</span>
+<span class="fc" id="L482">            case &quot;z&quot; -&gt; XYZColumn.Z;</span>
+<span class="fc" id="L483">            case &quot;r&quot;, &quot;red&quot; -&gt; XYZColumn.RED;</span>
+<span class="fc" id="L484">            case &quot;g&quot;, &quot;green&quot; -&gt; XYZColumn.GREEN;</span>
+<span class="fc" id="L485">            case &quot;b&quot;, &quot;blue&quot; -&gt; XYZColumn.BLUE;</span>
+<span class="fc" id="L486">            case &quot;nx&quot;, &quot;normal_x&quot; -&gt; XYZColumn.NORMAL_X;</span>
+<span class="fc" id="L487">            case &quot;ny&quot;, &quot;normal_y&quot; -&gt; XYZColumn.NORMAL_Y;</span>
+<span class="fc" id="L488">            case &quot;nz&quot;, &quot;normal_z&quot; -&gt; XYZColumn.NORMAL_Z;</span>
+<span class="fc" id="L489">            case &quot;i&quot;, &quot;intensity&quot; -&gt; XYZColumn.INTENSITY;</span>
+<span class="fc" id="L490">            default -&gt; null;</span>
+        };
+    }
+
+    /**
+     * Indicates whether a line is a data line.
+     *
+     * @param line       line.
+     * @param separators separators.
+     * @return true if it is not blank, a comment, a point count or a line of names.
+     */
+    private static boolean isData(final String line, final String separators) {
+<span class="fc bfc" id="L502" title="All 6 branches covered.">        return !line.isBlank() &amp;&amp; !isComment(line, separators) &amp;&amp; !isPointCount(line, separators)</span>
+<span class="fc bfc" id="L503" title="All 2 branches covered.">                &amp;&amp; !isNamesLine(line, separators);</span>
+    }
+
+    /**
+     * Indicates whether three values starting at a position are whole colours in every line.
+     *
+     * @param data  tokens of the data lines.
+     * @param start position of the first value.
+     * @return true if all are whole numbers from 0 to 255.
+     */
+    private static boolean isWhole(final List&lt;List&lt;String&gt;&gt; data, final int start) {
+<span class="fc bfc" id="L514" title="All 2 branches covered.">        for (final var tokens : data) {</span>
+<span class="fc bfc" id="L515" title="All 4 branches covered.">            for (var i = start; i &lt; start + COLUMNS_XYZ &amp;&amp; i &lt; tokens.size(); i++) {</span>
+<span class="fc bfc" id="L516" title="All 2 branches covered.">                if (!isWholeColor(tokens.get(i))) {</span>
+<span class="fc" id="L517">                    return false;</span>
+                }
+            }
+<span class="fc" id="L520">        }</span>
+<span class="fc" id="L521">        return true;</span>
+    }
+
+    /**
+     * Indicates whether a token is a whole number from 0 to 255.
+     *
+     * @param token token.
+     * @return true if it is.
+     */
+    private static boolean isWholeColor(final String token) {
+<span class="fc bfc" id="L531" title="All 6 branches covered.">        return token.length() &lt;= MAX_COLOR_DIGITS &amp;&amp; isDigits(token) &amp;&amp; Integer.parseInt(token) &lt;= MAX_COLOR;</span>
+    }
+
+    /**
+     * Indicates whether a token is made only of decimal digits.
+     *
+     * @param token token.
+     * @return true if it is not empty and has only digits.
+     */
+    private static boolean isDigits(final String token) {
+<span class="pc bpc" id="L541" title="1 of 2 branches missed.">        if (token.isEmpty()) {</span>
+<span class="nc" id="L542">            return false;</span>
+        }
+<span class="fc bfc" id="L544" title="All 2 branches covered.">        for (var i = 0; i &lt; token.length(); i++) {</span>
+<span class="fc" id="L545">            final var c = token.charAt(i);</span>
+<span class="fc bfc" id="L546" title="All 4 branches covered.">            if (c &lt; '0' || c &gt; '9') {</span>
+<span class="fc" id="L547">                return false;</span>
+            }
+        }
+<span class="fc" id="L550">        return true;</span>
+    }
+
+    /**
+     * Indicates whether a token is a number.
+     *
+     * @param token token.
+     * @return true if it parses as a double.
+     */
+    private static boolean isNumber(final String token) {
+        try {
+<span class="fc" id="L561">            Double.parseDouble(token);</span>
+<span class="fc" id="L562">            return true;</span>
+<span class="fc" id="L563">        } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L564">            return false;</span>
+        }
+    }
+
+    /**
+     * Indicates whether a character is a separator.
+     *
+     * @param c          character.
+     * @param separators separators or {@code null} for the automatic ones.
+     * @return true if it is a separator.
+     */
+    private static boolean isSeparator(final char c, final String separators) {
+<span class="fc bfc" id="L576" title="All 2 branches covered.">        if (separators == null) {</span>
+<span class="fc bfc" id="L577" title="All 8 branches covered.">            return c == ' ' || c == '\t' || c == ',' || c == ';';</span>
+        }
+<span class="fc bfc" id="L579" title="All 2 branches covered.">        return separators.indexOf(c) &gt;= 0;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

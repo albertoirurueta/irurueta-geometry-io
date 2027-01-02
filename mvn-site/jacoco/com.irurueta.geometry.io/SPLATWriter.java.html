@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SPLATWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">SPLATWriter.java</span></div><h1>SPLATWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.io.internal.splat.GaussianSplats;
+import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+
+/**
+ * Writes Gaussian splats to {@code .splat} files (the format of antimatter15/splat): raw records of 32 bytes in
+ * little endian, see {@link SPLATReader}.
+ * &lt;p&gt;
+ * Splats are written in the order of the source. Other tools sort them by decreasing size and opacity, which only
+ * helps progressive viewers to draw the important ones first, and does not change the splats, so this writer does not
+ * sort (a sort would need all the splats in memory). Attributes follow the 3DGS PLY convention (see
+ * {@link AbstractSplatWriter}); a source without them, such as a mesh or a point cloud, gives opaque round splats.
+ * &lt;p&gt;
+ * The format has no spherical harmonics: {@code f_rest_*} attributes are lost and reported. The colour is
+ * {@code 0.5 + C0 * f_dc} as a byte, the alpha is the sigmoid of the opacity as a byte, the scales are linear
+ * ({@code exp}), and the quaternion is normalised and each component is {@code q * 128 + 128}, clamped to a byte
+ * (so a component of 1 is written as 255).
+ */
+public class SPLATWriter extends AbstractSplatWriter {
+
+    /**
+     * Number of splats written in each block.
+     */
+    private static final int BLOCK_SPLATS = 4096;
+
+    /**
+     * Number of coordinates, scales and colour channels of a splat.
+     */
+    private static final int AXES = 3;
+
+    /**
+     * Number of components of a quaternion.
+     */
+    private static final int QUATERNION = 4;
+
+    /**
+     * Constructor to write into a file.
+     *
+     * @param reader reader to read a 3D file.
+     * @param file   file where the splats are written.
+     */
+    public SPLATWriter(final GeometryReader reader, final File file) {
+<span class="fc" id="L63">        super(reader, file);</span>
+<span class="fc" id="L64">    }</span>
+
+    /**
+     * Constructor to write into a file.
+     *
+     * @param reader   reader to read a 3D file.
+     * @param file     file where the splats are written.
+     * @param listener listener to be notified of progress changes or when writing starts or finishes.
+     */
+    public SPLATWriter(final GeometryReader reader, final File file, final GeometryWriterListener listener) {
+<span class="fc" id="L74">        super(reader, file, listener);</span>
+<span class="fc" id="L75">    }</span>
+
+    /**
+     * Constructor to write into a stream, which is flushed but not closed.
+     *
+     * @param reader reader to read a 3D file.
+     * @param stream stream where the splats are written.
+     */
+    public SPLATWriter(final GeometryReader reader, final OutputStream stream) {
+<span class="fc" id="L84">        super(reader, stream);</span>
+<span class="fc" id="L85">    }</span>
+
+    /**
+     * Constructor to write into a stream, which is flushed but not closed.
+     *
+     * @param reader   reader to read a 3D file.
+     * @param stream   stream where the splats are written.
+     * @param listener listener to be notified of progress changes or when writing starts or finishes.
+     */
+    public SPLATWriter(final GeometryReader reader, final OutputStream stream,
+                       final GeometryWriterListener listener) {
+<span class="fc" id="L96">        super(reader, stream, listener);</span>
+<span class="fc" id="L97">    }</span>
+
+    /**
+     * Writes the header: this format has none.
+     *
+     * @param out     output.
+     * @param summary summary of the source.
+     */
+    @Override
+    protected void writeHeader(final OutputStream out, final Summary summary) {
+        // no header
+<span class="fc" id="L108">    }</span>
+
+    /**
+     * Writes the splats of a chunk.
+     *
+     * @param out     output.
+     * @param summary summary of the source.
+     * @param chunk   chunk with every attribute of the summary.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    protected void writePoints(final OutputStream out, final Summary summary, final DataChunk chunk)
+            throws IOException {
+<span class="fc" id="L121">        final var splat = new Splat(summary, getDefaultScale());</span>
+<span class="fc" id="L122">        splat.bind(chunk);</span>
+<span class="fc" id="L123">        final var total = splat.getCount();</span>
+<span class="fc" id="L124">        final var origin = getOrigin();</span>
+<span class="fc" id="L125">        final var q = new float[QUATERNION];</span>
+<span class="fc" id="L126">        final var buffer = ByteBuffer.allocate(Math.min(total, BLOCK_SPLATS) * SPLATReader.RECORD_BYTES)</span>
+<span class="fc" id="L127">                .order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc bfc" id="L128" title="All 2 branches covered.">        for (var start = 0; start &lt; total; start += BLOCK_SPLATS) {</span>
+<span class="fc" id="L129">            final var end = Math.min(total, start + BLOCK_SPLATS);</span>
+<span class="fc" id="L130">            buffer.clear();</span>
+<span class="fc bfc" id="L131" title="All 2 branches covered.">            for (var i = start; i &lt; end; i++) {</span>
+<span class="fc bfc" id="L132" title="All 2 branches covered.">                for (var axis = 0; axis &lt; AXES; axis++) {</span>
+<span class="fc" id="L133">                    buffer.putFloat((float) (splat.getPosition(i, axis) + origin[axis]));</span>
+                }
+<span class="fc bfc" id="L135" title="All 2 branches covered.">                for (var axis = 0; axis &lt; AXES; axis++) {</span>
+<span class="fc" id="L136">                    buffer.putFloat(GaussianSplats.logToScale(splat.getScale(i, axis)));</span>
+                }
+<span class="fc bfc" id="L138" title="All 2 branches covered.">                for (var channel = 0; channel &lt; AXES; channel++) {</span>
+<span class="fc" id="L139">                    buffer.put((byte) GaussianSplats.dcToSplatColor(splat.getDc(i, channel)));</span>
+                }
+<span class="fc" id="L141">                buffer.put((byte) GaussianSplats.logitToAlpha(splat.getOpacity(i)));</span>
+<span class="fc bfc" id="L142" title="All 2 branches covered.">                for (var c = 0; c &lt; QUATERNION; c++) {</span>
+<span class="fc" id="L143">                    q[c] = splat.getRotation(i, c);</span>
+                }
+<span class="fc" id="L145">                GaussianSplats.normalize(q);</span>
+<span class="fc bfc" id="L146" title="All 2 branches covered.">                for (var c = 0; c &lt; QUATERNION; c++) {</span>
+<span class="fc" id="L147">                    buffer.put((byte) GaussianSplats.componentToSplatRotation(q[c]));</span>
+                }
+            }
+<span class="fc" id="L150">            out.write(buffer.array(), 0, buffer.position());</span>
+        }
+<span class="fc" id="L152">    }</span>
+
+    /**
+     * Finishes the output.
+     *
+     * @param out     output.
+     * @param summary summary of the source.
+     * @throws IOException if an I/O error occurs.
+     */
+    @Override
+    protected void writeEnd(final OutputStream out, final Summary summary) throws IOException {
+<span class="fc" id="L163">        out.flush();</span>
+<span class="fc" id="L164">    }</span>
+
+    /**
+     * Indicates that this format has no harmonics.
+     *
+     * @return false.
+     */
+    @Override
+    boolean holdsHarmonics() {
+<span class="fc" id="L173">        return false;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

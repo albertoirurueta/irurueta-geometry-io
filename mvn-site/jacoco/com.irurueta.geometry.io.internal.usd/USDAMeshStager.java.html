@@ -1,0 +1,638 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>USDAMeshStager.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.usd</a> &gt; <span class="el_source">USDAMeshStager.java</span></div><h1>USDAMeshStager.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.usd;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.PrimitiveType;
+import com.irurueta.geometry.io.internal.core.ChunkArrays;
+import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import com.irurueta.geometry.io.internal.core.MeshStager;
+import com.irurueta.geometry.io.internal.core.StagedGather;
+import com.irurueta.geometry.io.internal.core.StagedMesh;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+
+/**
+ * Stages again, as polygons, lines and points, a prim of a {@link USDAModel} that has a
+ * {@linkplain USDAModel.Primitive#topology() general topology}, or that is deformed, so that its chunks can be built
+ * from a {@link StagedMesh} whose groups have the path of their material as key.
+ * &lt;p&gt;
+ * Each corner of a primitive has the index of its point, then the number of the corner if a {@code faceVarying} array
+ * has no indices, then the number of the face or segment if a {@code uniform} array has none, and then one index for
+ * each indexed {@code faceVarying} or {@code uniform} array. The arrays of the layer are borrowed, not copied, except
+ * the indexed {@code vertex} ones, which are written once with one element for each point. Constant arrays use
+ * {@link StagedMesh#CONSTANT}.
+ * &lt;p&gt;
+ * The faces of left-handed meshes are made right-handed: the first corner stays and the others are reversed, with all
+ * their indices. Normals are not changed. Faces with fewer than 3 corners are skipped, but their corners are counted.
+ * &lt;p&gt;
+ * The counts and the indices are read in parallel through windows of bounded size, so memory depends on the size of the
+ * largest face and not on the size of the mesh.
+ */
+public final class USDAMeshStager {
+
+    /**
+     * Number of integers, and of points of an expanded array, that are read at once.
+     */
+    private static final int BLOCK = 8192;
+
+    /**
+     * Shift that gives the limit of the memory of the blocks of primitives of each type, in integers.
+     */
+    private static final int BUFFER_SHIFT = 22;
+
+    /**
+     * Limit of the memory of the blocks of primitives of each type, in integers.
+     */
+    private static final long MAX_BUFFERED_INTS = 1L &lt;&lt; BUFFER_SHIFT;
+
+    /**
+     * Number of corners of the smallest face that has triangles.
+     */
+    private static final int MIN_FACE_CORNERS = 3;
+
+    /**
+     * Number of points of a segment.
+     */
+    private static final int SEGMENT_POINTS = 2;
+
+    /**
+     * Staging of the layer.
+     */
+    private final ChunkStaging staging;
+
+    /**
+     * Prim that is staged.
+     */
+    private final USDAModel.Primitive primitive;
+
+    /**
+     * Topology of the prim.
+     */
+    private final USDAModel.Topology topology;
+
+    /**
+     * Arrays of the prim but its points.
+     */
+    private final List&lt;Field&gt; fields;
+
+    /**
+     * What gives each integer of a corner after the index of the point.
+     */
+<span class="fc" id="L97">    private final List&lt;Source&gt; sources = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Constructor.
+     *
+     * @param model     model of the layer.
+     * @param primitive prim of the model.
+     */
+<span class="fc" id="L105">    private USDAMeshStager(final USDAModel model, final USDAModel.Primitive primitive) {</span>
+<span class="fc" id="L106">        staging = model.getStaging();</span>
+<span class="fc" id="L107">        this.primitive = primitive;</span>
+<span class="fc bfc" id="L108" title="All 2 branches covered.">        topology = primitive.topology() != null ? primitive.topology() : directTopologyOf(primitive);</span>
+<span class="fc" id="L109">        fields = fieldsOf(primitive);</span>
+<span class="fc" id="L110">    }</span>
+
+    /**
+     * Stages a prim.
+     * &lt;p&gt;
+     * The returned mesh borrows arrays of the staging of the model, so the model must stay open while the mesh is read.
+     * Closing the mesh deletes its temporary files and not the one of the model. No other temporary file remains, and
+     * none if this method fails. The file access of the staging of the model is closed when this method returns.
+     *
+     * @param model     model of the layer.
+     * @param primitive prim of the model with a general topology.
+     * @return mesh named as the prim, which the caller must close. The key of each group is the path of its material,
+     * or {@code null}. It has no groups if the prim is a mesh without faces of 3 or more corners.
+     * @throws IllegalArgumentException if the prim has no general topology.
+     * @throws IOException              if an I/O error occurs.
+     * @throws GeometryDataException    if a corner needs too many indices, a point, corner or face cannot be numbered
+     *                                  with an {@code int}, a face has too many corners, or the data is not valid. The
+     *                                  message tells the path of the prim.
+     */
+    public static StagedMesh&lt;String&gt; stage(final USDAModel model, final USDAModel.Primitive primitive)
+            throws IOException, GeometryDataException {
+<span class="fc bfc" id="L131" title="All 2 branches covered.">        if (primitive.topology() == null) {</span>
+<span class="fc" id="L132">            throw new IllegalArgumentException(&quot;the prim has no general topology: &quot; + primitive.path());</span>
+        }
+<span class="fc" id="L134">        return stageAny(model, primitive);</span>
+    }
+
+    /**
+     * Stages a prim, whether it has a general topology or not, as a deformed prim needs: its chunks can only be built
+     * from a {@link StagedMesh}. Apart from that it behaves as {@link #stage(USDAModel, USDAModel.Primitive)}.
+     *
+     * @param model     model of the layer.
+     * @param primitive prim of the model.
+     * @return mesh named as the prim, which the caller must close.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the prim cannot be staged. The message tells the path of the prim.
+     */
+    public static StagedMesh&lt;String&gt; stageAny(final USDAModel model, final USDAModel.Primitive primitive)
+            throws IOException, GeometryDataException {
+        try {
+<span class="fc" id="L150">            return new USDAMeshStager(model, primitive).run();</span>
+<span class="fc" id="L151">        } catch (final GeometryDataException e) {</span>
+<span class="fc" id="L152">            throw new GeometryDataException(&quot;Prim &quot; + primitive.path() + &quot;: &quot; + e.getMessage(), e);</span>
+        }
+    }
+
+    /**
+     * Stages the prim.
+     *
+     * @return the mesh.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the prim cannot be staged.
+     */
+    private StagedMesh&lt;String&gt; run() throws IOException, GeometryDataException {
+<span class="fc" id="L164">        final var slots = assignSlots();</span>
+<span class="fc" id="L165">        final var cornerInts = sources.size() + 1;</span>
+<span class="fc" id="L166">        checkLimits(cornerInts);</span>
+<span class="fc" id="L167">        try (var stager = new MeshStager&lt;String&gt;(MAX_BUFFERED_INTS)) {</span>
+<span class="fc" id="L168">            final var points = primitive.points();</span>
+<span class="fc" id="L169">            stager.beginMesh(primitive.name(), cornerInts, staging, points.offset(), points.elements());</span>
+            try {
+<span class="fc" id="L171">                staging.openFileAccess();</span>
+<span class="fc bfc" id="L172" title="All 2 branches covered.">                for (var i = 0; i &lt; slots.length; i++) {</span>
+<span class="fc" id="L173">                    declare(stager, fields.get(i), slots[i]);</span>
+                }
+<span class="fc" id="L175">                stagePrimitives(stager, cornerInts);</span>
+            } finally {
+<span class="fc" id="L177">                staging.closeFileAccess();</span>
+            }
+<span class="fc" id="L179">            return stager.endMesh();</span>
+        }
+    }
+
+    /**
+     * Gives to each array the integer of a corner that is its index, and fills {@link #sources}.
+     *
+     * @return slot of each array of {@link #fields}.
+     */
+    private int[] assignSlots() {
+<span class="fc" id="L189">        final var result = new int[fields.size()];</span>
+        // slots shared by the arrays without indices; 0 while there is none
+<span class="fc" id="L191">        var cornerSlot = 0;</span>
+<span class="fc" id="L192">        var faceSlot = 0;</span>
+<span class="fc bfc" id="L193" title="All 2 branches covered.">        for (var i = 0; i &lt; result.length; i++) {</span>
+<span class="fc" id="L194">            final var array = fields.get(i).array();</span>
+<span class="fc" id="L195">            final var indices = array.indices();</span>
+<span class="fc bfc" id="L196" title="All 2 branches covered.">            final var perFace = array.interpolation() == USDAModel.Interpolation.UNIFORM;</span>
+<span class="fc bfc" id="L197" title="All 2 branches covered.">            if (array.constant()) {</span>
+<span class="fc" id="L198">                result[i] = StagedMesh.CONSTANT;</span>
+<span class="fc bfc" id="L199" title="All 2 branches covered.">            } else if (array.interpolation() == USDAModel.Interpolation.VERTEX) {</span>
+<span class="fc" id="L200">                result[i] = StagedMesh.BY_VERTEX;</span>
+<span class="fc bfc" id="L201" title="All 2 branches covered.">            } else if (indices != null) {</span>
+<span class="fc" id="L202">                sources.add(new Source(perFace, new IntWindow(indices.offset(), indices.count())));</span>
+<span class="fc" id="L203">                result[i] = sources.size();</span>
+            } else {
+<span class="fc bfc" id="L205" title="All 2 branches covered.">                var slot = perFace ? faceSlot : cornerSlot;</span>
+<span class="fc bfc" id="L206" title="All 2 branches covered.">                if (slot == 0) {</span>
+<span class="fc" id="L207">                    sources.add(new Source(perFace, null));</span>
+<span class="fc" id="L208">                    slot = sources.size();</span>
+                }
+<span class="fc bfc" id="L210" title="All 2 branches covered.">                if (perFace) {</span>
+<span class="fc" id="L211">                    faceSlot = slot;</span>
+                } else {
+<span class="fc" id="L213">                    cornerSlot = slot;</span>
+                }
+<span class="fc" id="L215">                result[i] = slot;</span>
+            }
+        }
+<span class="fc" id="L218">        return result;</span>
+    }
+
+    /**
+     * Checks that the integers of the corners can be staged.
+     *
+     * @param cornerInts number of integers of each corner.
+     * @throws GeometryDataException if there are too many, or a number does not fit in an {@code int}.
+     */
+    private void checkLimits(final int cornerInts) throws GeometryDataException {
+<span class="fc bfc" id="L228" title="All 2 branches covered.">        if (cornerInts &gt; MeshStager.MAX_CORNER_INTS) {</span>
+<span class="fc" id="L229">            throw new GeometryDataException(&quot;Each corner needs &quot; + cornerInts + &quot; indices and the limit is &quot;</span>
+                    + MeshStager.MAX_CORNER_INTS);
+        }
+<span class="fc bfc" id="L232" title="All 2 branches covered.">        if (primitive.type() != PrimitiveType.TRIANGLES) {</span>
+<span class="fc" id="L233">            checkNumbers(topology.corners(), &quot;points&quot;);</span>
+        }
+<span class="fc bfc" id="L235" title="All 2 branches covered.">        for (final var source : sources) {</span>
+<span class="fc bfc" id="L236" title="All 2 branches covered.">            if (source.indices() == null) {</span>
+<span class="fc bfc" id="L237" title="All 2 branches covered.">                checkNumbers(source.perFace() ? topology.faces() : topology.corners(),</span>
+<span class="fc bfc" id="L238" title="All 2 branches covered.">                        source.perFace() ? &quot;faces&quot; : &quot;corners&quot;);</span>
+            }
+<span class="fc" id="L240">        }</span>
+<span class="fc" id="L241">    }</span>
+
+    /**
+     * Declares an array of the prim in the stager.
+     *
+     * @param stager stager.
+     * @param field  array.
+     * @param slot   integer of a corner that is its index.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data cannot be read.
+     */
+    private void declare(final MeshStager&lt;String&gt; stager, final Field field, final int slot)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L254">        final var array = field.array();</span>
+<span class="fc bfc" id="L255" title="All 4 branches covered.">        if (slot == StagedMesh.BY_VERTEX &amp;&amp; array.indices() != null) {</span>
+<span class="fc" id="L256">            expand(stager, field);</span>
+<span class="fc" id="L257">            return;</span>
+        }
+<span class="fc" id="L259">        final var offset = array.offset();</span>
+<span class="fc" id="L260">        final var count = array.elements();</span>
+<span class="fc bfc" id="L261" title="All 6 branches covered.">        switch (field.kind()) {</span>
+<span class="fc" id="L262">            case NORMALS -&gt; stager.borrowNormals(staging, offset, count, slot);</span>
+<span class="fc" id="L263">            case TEXTURE_COORDINATES -&gt; stager.borrowTextureCoordinates(staging, offset, count, slot);</span>
+<span class="fc" id="L264">            case SECOND_TEXTURE_COORDINATES -&gt; stager.borrowSecondTextureCoordinates(staging, offset, count, slot);</span>
+<span class="fc" id="L265">            case COLORS -&gt; stager.borrowFloatColors(staging, offset, count, slot);</span>
+<span class="fc" id="L266">            case OPACITIES -&gt; stager.borrowOpacities(staging, offset, count, slot);</span>
+<span class="fc" id="L267">            default -&gt; stager.borrowAttribute(field.name(), array.components(), staging, offset, count, slot);</span>
+        }
+<span class="fc" id="L269">    }</span>
+
+    /**
+     * Writes an indexed array of one element for each point without its indices, a block of points at a time.
+     *
+     * @param stager stager.
+     * @param field  array.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data cannot be read.
+     */
+    private void expand(final MeshStager&lt;String&gt; stager, final Field field)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L281">        final var array = field.array();</span>
+<span class="fc" id="L282">        final var components = array.components();</span>
+<span class="fc bfc" id="L283" title="All 6 branches covered.">        switch (field.kind()) {</span>
+<span class="fc" id="L284">            case NORMALS -&gt; stager.useNormals(StagedMesh.BY_VERTEX);</span>
+<span class="fc" id="L285">            case TEXTURE_COORDINATES -&gt; stager.useTextureCoordinates(StagedMesh.BY_VERTEX);</span>
+<span class="fc" id="L286">            case SECOND_TEXTURE_COORDINATES -&gt; stager.useSecondTextureCoordinates(StagedMesh.BY_VERTEX);</span>
+<span class="fc" id="L287">            case COLORS -&gt; stager.useFloatColors(StagedMesh.BY_VERTEX);</span>
+<span class="fc" id="L288">            case OPACITIES -&gt; stager.useOpacities(StagedMesh.BY_VERTEX);</span>
+<span class="fc" id="L289">            default -&gt; stager.useAttribute(field.name(), components, StagedMesh.BY_VERTEX);</span>
+        }
+<span class="fc" id="L291">        final var indices = array.indices();</span>
+<span class="fc" id="L292">        final var values = new float[BLOCK * components];</span>
+<span class="fc" id="L293">        final var element = new float[components];</span>
+<span class="fc" id="L294">        var done = 0L;</span>
+<span class="fc bfc" id="L295" title="All 2 branches covered.">        while (done &lt; indices.count()) {</span>
+<span class="fc" id="L296">            final var n = (int) Math.min(BLOCK, indices.count() - done);</span>
+<span class="fc" id="L297">            final var elements = staging.readInts(indices.offset() + done * Integer.BYTES, Integer.BYTES, n);</span>
+<span class="fc" id="L298">            StagedGather.gather(array.offset(), elements, n, components * Float.BYTES, components,</span>
+<span class="fc" id="L299">                    staging::readFloats, values);</span>
+<span class="fc bfc" id="L300" title="All 2 branches covered.">            for (var i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L301">                System.arraycopy(values, i * components, element, 0, components);</span>
+<span class="fc" id="L302">                add(stager, field, element);</span>
+            }
+<span class="fc" id="L304">            done += n;</span>
+<span class="fc" id="L305">        }</span>
+<span class="fc" id="L306">    }</span>
+
+    /**
+     * Stages the faces, segments or points of the prim.
+     *
+     * @param stager     stager.
+     * @param cornerInts number of integers of each corner.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data cannot be read, or a face has too many corners.
+     */
+    private void stagePrimitives(final MeshStager&lt;String&gt; stager, final int cornerInts)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L318">        final var type = primitive.type();</span>
+<span class="fc bfc" id="L319" title="All 2 branches covered.">        final var mesh = type == PrimitiveType.TRIANGLES;</span>
+        // a mesh without general topology has no counts: all its faces are triangles
+<span class="fc bfc" id="L321" title="All 4 branches covered.">        final var counts = mesh &amp;&amp; topology.countsOffset() &gt;= 0</span>
+<span class="fc" id="L322">                ? new IntWindow(topology.countsOffset(), topology.faces()) : null;</span>
+<span class="fc bfc" id="L323" title="All 2 branches covered.">        final var points = mesh ? new IntWindow(primitive.indices().offset(), primitive.indices().count()) : null;</span>
+<span class="fc bfc" id="L324" title="All 2 branches covered.">        final var primitives = type == PrimitiveType.POINTS ? topology.corners() : topology.faces();</span>
+<span class="fc" id="L325">        final var faceValues = new int[sources.size()];</span>
+<span class="fc" id="L326">        var corners = new int[SEGMENT_POINTS * cornerInts];</span>
+<span class="fc" id="L327">        var corner = 0L;</span>
+<span class="fc" id="L328">        try (var subsets = subsets()) {</span>
+<span class="fc bfc" id="L329" title="All 2 branches covered.">            for (var face = 0L; face &lt; primitives; face++) {</span>
+<span class="fc bfc" id="L330" title="All 3 branches covered.">                final var count = switch (type) {</span>
+<span class="fc bfc" id="L331" title="All 2 branches covered.">                    case TRIANGLES -&gt; counts != null ? counts.next() : MIN_FACE_CORNERS;</span>
+<span class="fc" id="L332">                    case LINES -&gt; SEGMENT_POINTS;</span>
+<span class="fc" id="L333">                    case POINTS -&gt; 1;</span>
+                };
+<span class="fc bfc" id="L335" title="All 2 branches covered.">                for (var s = 0; s &lt; faceValues.length; s++) {</span>
+<span class="fc" id="L336">                    final var source = sources.get(s);</span>
+<span class="fc bfc" id="L337" title="All 2 branches covered.">                    if (source.perFace()) {</span>
+<span class="fc" id="L338">                        faceValues[s] = source.value(face);</span>
+                    }
+                }
+<span class="fc bfc" id="L341" title="All 4 branches covered.">                if (mesh &amp;&amp; count &lt; MIN_FACE_CORNERS) {</span>
+<span class="fc" id="L342">                    skipFace(points, count);</span>
+<span class="fc" id="L343">                    corner += count;</span>
+<span class="fc" id="L344">                    continue;</span>
+                }
+<span class="fc" id="L346">                final var length = (long) count * cornerInts;</span>
+<span class="fc bfc" id="L347" title="All 2 branches covered.">                if (length &gt; corners.length) {</span>
+<span class="fc" id="L348">                    corners = new int[checkLength(length)];</span>
+                }
+<span class="fc bfc" id="L350" title="All 2 branches covered.">                for (var k = 0; k &lt; count; k++) {</span>
+<span class="fc bfc" id="L351" title="All 4 branches covered.">                    final var reversed = topology.leftHanded() &amp;&amp; k &gt; 0;</span>
+<span class="fc bfc" id="L352" title="All 2 branches covered.">                    final var at = (reversed ? count - k : k) * cornerInts;</span>
+<span class="fc bfc" id="L353" title="All 2 branches covered.">                    corners[at] = mesh ? points.next() : (int) corner;</span>
+<span class="fc bfc" id="L354" title="All 2 branches covered.">                    for (var s = 0; s &lt; faceValues.length; s++) {</span>
+<span class="fc" id="L355">                        final var source = sources.get(s);</span>
+<span class="fc bfc" id="L356" title="All 2 branches covered.">                        corners[at + s + 1] = source.perFace() ? faceValues[s] : source.value(corner);</span>
+                    }
+<span class="fc" id="L358">                    corner++;</span>
+                }
+<span class="fc" id="L360">                final var subset = subsets.subsetOf(face);</span>
+<span class="fc bfc" id="L361" title="All 2 branches covered.">                final var material = subset == USDAFaceSubsets.NONE</span>
+<span class="fc" id="L362">                        ? primitive.materialPath() : topology.subsets().get(subset).materialPath();</span>
+<span class="fc bfc" id="L363" title="All 3 branches covered.">                switch (type) {</span>
+<span class="fc" id="L364">                    case TRIANGLES -&gt; stager.addPolygon(material, corners, count);</span>
+<span class="fc" id="L365">                    case LINES -&gt; stager.addLine(material, corners);</span>
+<span class="fc" id="L366">                    default -&gt; stager.addPoint(material, corners);</span>
+                }
+            }
+        }
+<span class="fc" id="L370">    }</span>
+
+    /**
+     * Creates what gives the subset of each face.
+     *
+     * @return the subsets of the faces.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the indices of the subsets cannot be read.
+     */
+    private USDAFaceSubsets subsets() throws IOException, GeometryDataException {
+<span class="fc" id="L380">        final var list = topology.subsets().stream()</span>
+<span class="fc" id="L381">                .map(subset -&gt; new USDAFaceSubsets.Subset(subset.offset(), subset.count(), subset.ascending()))</span>
+<span class="fc" id="L382">                .toList();</span>
+<span class="fc" id="L383">        return new USDAFaceSubsets(staging, list);</span>
+    }
+
+    /**
+     * Passes over the indices of the corners of a face that has no triangles.
+     *
+     * @param points indices of the points of the corners.
+     * @param count  number of corners.
+     */
+    private void skipFace(final IntWindow points, final int count) {
+<span class="fc" id="L393">        points.skip(count);</span>
+<span class="fc bfc" id="L394" title="All 2 branches covered.">        for (final var source : sources) {</span>
+<span class="fc bfc" id="L395" title="All 4 branches covered.">            if (!source.perFace() &amp;&amp; source.indices() != null) {</span>
+<span class="fc" id="L396">                source.indices().skip(count);</span>
+            }
+<span class="fc" id="L398">        }</span>
+<span class="fc" id="L399">    }</span>
+
+    /**
+     * Adds an element of an expanded array.
+     *
+     * @param stager stager.
+     * @param field  array.
+     * @param values values of the element.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static void add(final MeshStager&lt;String&gt; stager, final Field field, final float[] values)
+            throws IOException {
+<span class="fc bfc" id="L411" title="All 6 branches covered.">        switch (field.kind()) {</span>
+<span class="fc" id="L412">            case NORMALS -&gt; stager.addNormal(values[0], values[1], values[2]);</span>
+<span class="fc" id="L413">            case TEXTURE_COORDINATES -&gt; stager.addTextureCoordinate(values[0], values[1]);</span>
+<span class="fc" id="L414">            case SECOND_TEXTURE_COORDINATES -&gt; stager.addSecondTextureCoordinate(values[0], values[1]);</span>
+<span class="fc" id="L415">            case COLORS -&gt; stager.addFloatColor(values[0], values[1], values[2]);</span>
+<span class="fc" id="L416">            case OPACITIES -&gt; stager.addOpacity(values[0]);</span>
+<span class="fc" id="L417">            default -&gt; stager.addAttribute(field.name(), values);</span>
+        }
+<span class="fc" id="L419">    }</span>
+
+    /**
+     * Describes the topology of a prim whose arrays can be turned into chunks directly: a mesh of right-handed
+     * triangles, segments or points, without subsets.
+     *
+     * @param primitive prim without general topology.
+     * @return its topology, without counts.
+     */
+    private static USDAModel.Topology directTopologyOf(final USDAModel.Primitive primitive) {
+<span class="fc" id="L429">        final var vertices = primitive.vertexCount();</span>
+<span class="fc bfc" id="L430" title="All 3 branches covered.">        return switch (primitive.type()) {</span>
+            case TRIANGLES -&gt; {
+<span class="pc bpc" id="L432" title="1 of 2 branches missed.">                final var corners = primitive.indices() != null ? primitive.indices().count() : 0;</span>
+<span class="fc" id="L433">                final var faces = corners / MIN_FACE_CORNERS;</span>
+<span class="fc" id="L434">                yield new USDAModel.Topology(-1, faces, corners, faces, false, List.of());</span>
+            }
+<span class="fc" id="L436">            case LINES -&gt; new USDAModel.Topology(-1, vertices / SEGMENT_POINTS, vertices, 0, false, List.of());</span>
+<span class="fc" id="L437">            case POINTS -&gt; new USDAModel.Topology(-1, 0, vertices, 0, false, List.of());</span>
+        };
+    }
+
+    /**
+     * Gets the arrays of a prim but its points. Of extra attributes with the same name, only the last one is kept.
+     *
+     * @param primitive prim.
+     * @return the arrays that the prim has.
+     */
+    private static List&lt;Field&gt; fieldsOf(final USDAModel.Primitive primitive) {
+<span class="fc" id="L448">        final var result = new ArrayList&lt;Field&gt;();</span>
+<span class="fc" id="L449">        addField(result, Kind.NORMALS, null, primitive.normals());</span>
+<span class="fc" id="L450">        addField(result, Kind.TEXTURE_COORDINATES, null, primitive.textureCoordinates());</span>
+<span class="fc" id="L451">        addField(result, Kind.SECOND_TEXTURE_COORDINATES, null, primitive.secondTextureCoordinates());</span>
+<span class="fc" id="L452">        addField(result, Kind.COLORS, null, primitive.colors());</span>
+<span class="fc" id="L453">        addField(result, Kind.OPACITIES, null, primitive.opacities());</span>
+<span class="fc" id="L454">        final var attributes = new LinkedHashMap&lt;String, USDAModel.StagedArray&gt;();</span>
+<span class="fc bfc" id="L455" title="All 2 branches covered.">        for (final var attribute : primitive.attributes()) {</span>
+<span class="fc" id="L456">            attributes.put(attribute.name(), attribute.array());</span>
+<span class="fc" id="L457">        }</span>
+<span class="fc" id="L458">        attributes.forEach((name, array) -&gt; addField(result, Kind.ATTRIBUTE, name, array));</span>
+<span class="fc" id="L459">        return result;</span>
+    }
+
+    /**
+     * Adds an array to a list if the prim has it.
+     *
+     * @param fields list.
+     * @param kind   kind of array.
+     * @param name   name of an extra attribute, or null.
+     * @param array  array, or null.
+     */
+    private static void addField(final List&lt;Field&gt; fields, final Kind kind, final String name,
+                                 final USDAModel.StagedArray array) {
+<span class="fc bfc" id="L472" title="All 2 branches covered.">        if (array != null) {</span>
+<span class="fc" id="L473">            fields.add(new Field(kind, name, array));</span>
+        }
+<span class="fc" id="L475">    }</span>
+
+    /**
+     * Checks that the elements of something can be numbered with an {@code int}.
+     *
+     * @param count number of elements.
+     * @param what  what is counted.
+     * @throws GeometryDataException if they cannot.
+     */
+    private static void checkNumbers(final long count, final String what) throws GeometryDataException {
+<span class="fc bfc" id="L485" title="All 2 branches covered.">        if (count - 1 &gt; Integer.MAX_VALUE) {</span>
+<span class="fc" id="L486">            throw new GeometryDataException(&quot;There are &quot; + count + &quot; &quot; + what + &quot;, which cannot be numbered&quot;);</span>
+        }
+<span class="fc" id="L488">    }</span>
+
+    /**
+     * Checks that the indices of the corners of a face fit in an array.
+     *
+     * @param length number of indices.
+     * @return the number as an {@code int}.
+     * @throws GeometryDataException if they do not fit.
+     */
+    private static int checkLength(final long length) throws GeometryDataException {
+<span class="pc bpc" id="L498" title="1 of 2 branches missed.">        if (length &gt; ChunkArrays.MAX_ARRAY_LENGTH) {</span>
+<span class="nc" id="L499">            throw new GeometryDataException(&quot;A face has too many corners&quot;);</span>
+        }
+<span class="fc" id="L501">        return (int) length;</span>
+    }
+
+    /**
+     * Kind of array of a prim.
+     */
+<span class="fc" id="L507">    private enum Kind {</span>
+
+        /**
+         * Normals.
+         */
+<span class="fc" id="L512">        NORMALS,</span>
+
+        /**
+         * First set of texture coordinates.
+         */
+<span class="fc" id="L517">        TEXTURE_COORDINATES,</span>
+
+        /**
+         * Second set of texture coordinates.
+         */
+<span class="fc" id="L522">        SECOND_TEXTURE_COORDINATES,</span>
+
+        /**
+         * Colors.
+         */
+<span class="fc" id="L527">        COLORS,</span>
+
+        /**
+         * Opacities.
+         */
+<span class="fc" id="L532">        OPACITIES,</span>
+
+        /**
+         * Extra attribute.
+         */
+<span class="fc" id="L537">        ATTRIBUTE</span>
+    }
+
+    /**
+     * Array of a prim.
+     *
+     * @param kind  kind of array.
+     * @param name  name of an extra attribute, or null.
+     * @param array position of its values.
+     */
+<span class="fc" id="L547">    private record Field(Kind kind, String name, USDAModel.StagedArray array) {</span>
+    }
+
+    /**
+     * What gives one of the integers of the corners.
+     *
+     * @param perFace true if it has one value for each face or segment, false if it has one for each corner.
+     * @param indices indices of an indexed array, or null if the integer is the number of the face or corner.
+     */
+<span class="fc" id="L556">    private record Source(boolean perFace, IntWindow indices) {</span>
+
+        /**
+         * Gets the next value.
+         *
+         * @param number number of the face or corner.
+         * @return the value.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the indices cannot be read.
+         */
+        int value(final long number) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L567" title="All 2 branches covered.">            return indices != null ? indices.next() : (int) number;</span>
+        }
+    }
+
+    /**
+     * Sequential reader of staged integers through a window. The file access of the staging must be open.
+     */
+    private final class IntWindow {
+
+        /**
+         * Position of the first value, in bytes.
+         */
+        private final long offset;
+
+        /**
+         * Number of values.
+         */
+        private final long count;
+
+        /**
+         * Number of values before the next one.
+         */
+        private long position;
+
+        /**
+         * Values of the window.
+         */
+<span class="fc" id="L594">        private int[] window = {};</span>
+
+        /**
+         * Number of the value that is first in the window.
+         */
+        private long start;
+
+        /**
+         * Constructor.
+         *
+         * @param offset position of the first value, in bytes.
+         * @param count  number of values.
+         */
+<span class="fc" id="L607">        private IntWindow(final long offset, final long count) {</span>
+<span class="fc" id="L608">            this.offset = offset;</span>
+<span class="fc" id="L609">            this.count = count;</span>
+<span class="fc" id="L610">        }</span>
+
+        /**
+         * Reads the next value.
+         *
+         * @return the value.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the staging ends before the value.
+         */
+        private int next() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L620" title="All 2 branches covered.">            if (position - start &gt;= window.length) {</span>
+<span class="fc" id="L621">                start = position;</span>
+<span class="fc" id="L622">                final var n = (int) Math.min(BLOCK, count - position);</span>
+<span class="fc" id="L623">                window = staging.readInts(offset + position * Integer.BYTES, Integer.BYTES, n);</span>
+            }
+<span class="fc" id="L625">            return window[(int) (position++ - start)];</span>
+        }
+
+        /**
+         * Passes over some values.
+         *
+         * @param values number of values.
+         */
+        private void skip(final long values) {
+<span class="fc" id="L634">            position += values;</span>
+<span class="fc" id="L635">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

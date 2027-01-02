@@ -1,0 +1,223 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>StagedScene.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">StagedScene.java</span></div><h1>StagedScene.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2025 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.Scene;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.function.Function;
+
+/**
+ * Scene staged by a reader of {@code AbstractStagedReader}: the meshes that have been staged in temporary files, and
+ * the instances of them that the chunks come from, each one with the transform of its node. A mesh can have several
+ * instances. Instances own the meshes: {@link #close()} deletes their temporary files. An instance can have a
+ * {@link StagedDeformation}, whose files, and any other file that no instance mesh owns, are given to the scene with
+ * {@link #own(ChunkStaging)} or {@link #own(StagedMesh)} so that they are deleted too.
+ * &lt;p&gt;
+ * A scene whose hierarchy is kept also has a {@link Scene}, and its instances refer to a node of it.
+ */
+<span class="fc" id="L35">public final class StagedScene implements AutoCloseable {</span>
+
+    /**
+     * Node index of an instance that does not refer to a node.
+     */
+    private static final int NO_NODE = -1;
+
+    /**
+     * Instances of meshes, in the order in which their chunks are returned.
+     */
+<span class="fc" id="L45">    private final List&lt;Instance&lt;?&gt;&gt; instances = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Materials that declare a diffuse texture by file name.
+     */
+<span class="fc" id="L50">    private final List&lt;Material&gt; textureMaterials = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Stagings owned by the scene that are not part of the mesh of an instance.
+     */
+<span class="fc" id="L55">    private final List&lt;ChunkStaging&gt; ownedStagings = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Meshes owned by the scene that need no instance.
+     */
+<span class="fc" id="L60">    private final List&lt;StagedMesh&lt;?&gt;&gt; ownedMeshes = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Hierarchy of the nodes that the instances refer to, or null if it is not kept.
+     */
+    private Scene scene;
+
+    /**
+     * Deletes the temporary files of all the meshes of instances and those that the scene owns, each one once. It can
+     * be called any number of times.
+     */
+    @Override
+    public void close() {
+<span class="fc" id="L73">        final var closed = new IdentityHashMap&lt;Object, Boolean&gt;();</span>
+<span class="fc bfc" id="L74" title="All 2 branches covered.">        for (final var instance : instances) {</span>
+<span class="fc bfc" id="L75" title="All 2 branches covered.">            if (closed.put(instance.mesh(), Boolean.TRUE) == null) {</span>
+<span class="fc" id="L76">                instance.mesh().close();</span>
+            }
+<span class="fc" id="L78">        }</span>
+<span class="fc bfc" id="L79" title="All 2 branches covered.">        for (final var mesh : ownedMeshes) {</span>
+<span class="fc bfc" id="L80" title="All 2 branches covered.">            if (closed.put(mesh, Boolean.TRUE) == null) {</span>
+<span class="fc" id="L81">                mesh.close();</span>
+            }
+<span class="fc" id="L83">        }</span>
+<span class="fc bfc" id="L84" title="All 2 branches covered.">        for (final var staging : ownedStagings) {</span>
+<span class="fc bfc" id="L85" title="All 2 branches covered.">            if (closed.put(staging, Boolean.TRUE) == null) {</span>
+<span class="fc" id="L86">                staging.close();</span>
+            }
+<span class="fc" id="L88">        }</span>
+<span class="fc" id="L89">    }</span>
+
+    /**
+     * Adds an instance of a mesh.
+     *
+     * @param mesh      staged mesh. It can be shared by several instances.
+     * @param transform 16 values of a global matrix in column-major order, or {@code null} if it is the identity.
+     * @param name      name of the chunks, or {@code null} to keep the name of the mesh.
+     * @param materials gives the material of the key of each group of the mesh, or {@code null} if it has none.
+     * @param &lt;K&gt;       type of the keys of the groups.
+     */
+    public &lt;K&gt; void add(final StagedMesh&lt;K&gt; mesh, final double[] transform, final String name,
+                 final Function&lt;K, Material&gt; materials) {
+<span class="fc" id="L102">        add(mesh, transform, name, materials, NO_NODE);</span>
+<span class="fc" id="L103">    }</span>
+
+    /**
+     * Adds an instance of a mesh that belongs to a node of the hierarchy, which must be set with
+     * {@link #setScene(Scene)} before the chunks are built.
+     *
+     * @param mesh      staged mesh. It can be shared by several instances.
+     * @param transform 16 values of a matrix in column-major order that is applied to the data of the mesh, or
+     *                  {@code null} if it is the identity. With a node it is not the global matrix of the node, but the
+     *                  one from the space of the mesh to that of the node, such as the bind shape of a skin.
+     * @param name      name of the chunks, or {@code null} to keep the name of the mesh.
+     * @param materials gives the material of the key of each group of the mesh, or {@code null} if it has none.
+     * @param node      index of the node in the scene, or -1 if the instance does not belong to a node, in which case
+     *                  the transform is the global matrix of the instance.
+     * @param &lt;K&gt;       type of the keys of the groups.
+     */
+    public &lt;K&gt; void add(final StagedMesh&lt;K&gt; mesh, final double[] transform, final String name,
+                        final Function&lt;K, Material&gt; materials, final int node) {
+<span class="fc" id="L121">        add(mesh, transform, name, materials, node, null);</span>
+<span class="fc" id="L122">    }</span>
+
+    /**
+     * Adds an instance of a mesh that is deformed by a skin, morph targets or both. The files of the deformation are
+     * not owned by the scene unless they are given to it.
+     *
+     * @param mesh        staged mesh. It can be shared by several instances.
+     * @param transform   matrix in column-major order that is applied to the data of the mesh, or {@code null} if it is
+     *                    the identity.
+     * @param name        name of the chunks, or {@code null} to keep the name of the mesh.
+     * @param materials   gives the material of the key of each group of the mesh, or {@code null} if it has none.
+     * @param node        index of the node in the scene, or -1 if the instance does not belong to a node.
+     * @param deformation what deforms the instance, or {@code null} if nothing does.
+     * @param &lt;K&gt;         type of the keys of the groups.
+     */
+    public &lt;K&gt; void add(final StagedMesh&lt;K&gt; mesh, final double[] transform, final String name,
+                        final Function&lt;K, Material&gt; materials, final int node, final StagedDeformation deformation) {
+<span class="fc" id="L139">        instances.add(new Instance&lt;&gt;(mesh, transform, name, materials, node, deformation));</span>
+<span class="fc" id="L140">    }</span>
+
+    /**
+     * Makes the scene own a staging that is not part of the mesh of an instance, so that {@link #close()} deletes it.
+     *
+     * @param staging staging.
+     */
+    public void own(final ChunkStaging staging) {
+<span class="fc" id="L148">        ownedStagings.add(staging);</span>
+<span class="fc" id="L149">    }</span>
+
+    /**
+     * Makes the scene own a mesh that needs no instance, so that {@link #close()} deletes its files.
+     *
+     * @param mesh mesh.
+     */
+    public void own(final StagedMesh&lt;?&gt; mesh) {
+<span class="fc" id="L157">        ownedMeshes.add(mesh);</span>
+<span class="fc" id="L158">    }</span>
+
+    /**
+     * Gets the hierarchy of the nodes that the instances refer to.
+     *
+     * @return scene, or null if the hierarchy is not kept.
+     */
+    public Scene getScene() {
+<span class="fc" id="L166">        return scene;</span>
+    }
+
+    /**
+     * Sets the hierarchy of the nodes that the instances refer to.
+     *
+     * @param scene scene, or null if the hierarchy is not kept.
+     */
+    public void setScene(final Scene scene) {
+<span class="fc" id="L175">        this.scene = scene;</span>
+<span class="fc" id="L176">    }</span>
+
+    /**
+     * Registers a material that has a diffuse texture declared by file name.
+     *
+     * @param material material.
+     */
+    public void addTextureMaterial(final Material material) {
+<span class="fc bfc" id="L184" title="All 2 branches covered.">        if (!textureMaterials.contains(material)) {</span>
+<span class="fc" id="L185">            textureMaterials.add(material);</span>
+        }
+<span class="fc" id="L187">    }</span>
+
+    /**
+     * Gets the instances.
+     *
+     * @return instances, not modifiable.
+     */
+    public List&lt;Instance&lt;?&gt;&gt; getInstances() {
+<span class="fc" id="L195">        return Collections.unmodifiableList(instances);</span>
+    }
+
+    /**
+     * Gets the materials that declare a diffuse texture by file name.
+     *
+     * @return materials, not modifiable.
+     */
+    public List&lt;Material&gt; getTextureMaterials() {
+<span class="fc" id="L204">        return Collections.unmodifiableList(textureMaterials);</span>
+    }
+
+    /**
+     * Instance of a mesh.
+     *
+     * @param mesh      staged mesh.
+     * @param transform matrix in column-major order that is applied to the data, or {@code null} for the identity. It
+     *                  is the global matrix of the instance if it has no node.
+     * @param name      name of the chunks, or {@code null} to keep the one of the mesh.
+     * @param materials gives the material of the key of each group, or {@code null}.
+     * @param node      index of the node in the scene, or -1 if there is none.
+     * @param deformation what deforms the instance, or {@code null}.
+     * @param &lt;K&gt;       type of the keys of the groups.
+     */
+<span class="fc" id="L219">    public record Instance&lt;K&gt;(StagedMesh&lt;K&gt; mesh, double[] transform, String name, Function&lt;K, Material&gt; materials,</span>
+                              int node, StagedDeformation deformation) {
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

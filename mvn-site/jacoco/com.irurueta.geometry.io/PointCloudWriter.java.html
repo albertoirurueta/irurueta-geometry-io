@@ -1,0 +1,853 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PointCloudWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">PointCloudWriter.java</span></div><h1>PointCloudWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.io.internal.binary.BinaryV3Writer;
+import com.irurueta.geometry.io.internal.core.ChunkChecks;
+import com.irurueta.geometry.io.internal.core.GeometryFeatures;
+import com.irurueta.geometry.io.internal.core.SRGBColors;
+import com.irurueta.geometry.io.internal.core.StagedWriting;
+import java.io.File;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.ByteOrder;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.EnumSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Base class of the writers of point cloud formats (XYZ, PCD, E57 and LAS).
+ * &lt;p&gt;
+ * Point cloud formats hold points, and optionally normals, colors and attributes, but no faces. Only the vertices of
+ * a mesh are written (also those that no face uses) and the features that the format cannot hold, such as
+ * {@link GeometryFeature#TRIANGLES} or {@link GeometryFeature#LINES}, are reported through
+ * {@link #getLostFeatures()}. Transforms of chunks are applied. Float colors are written as 8-bit sRGB colors when a
+ * chunk has no other colors (and {@link GeometryFeature#FLOAT_COLORS} is reported as lost).
+ * &lt;p&gt;
+ * The headers of these formats need the number of points and their bounds before the points, and a source is read
+ * only once. As {@link PLYWriter} does, writing has two steps: the source is staged in a temporary binary (version 3)
+ * file made of the data that the format holds, and then the subclass writes its header from a {@link Summary} and
+ * each staged chunk. The temporary file needs about the size of the points and is deleted when writing ends, also
+ * after a failure. A partly written output file is deleted too.
+ * &lt;p&gt;
+ * Coordinates of chunks are relative to the origin of their source (see {@link PointCloudReader}). Writers add an
+ * origin back: the one set with {@link #setOrigin(double, double, double)}, otherwise the one of the source when it
+ * is a {@link PointCloudReader}, otherwise zeros. Chunks that lack data that other chunks have get 0 in normals and
+ * attributes, and white in colors.
+ */
+public abstract class PointCloudWriter extends GeometryWriter {
+
+    /**
+     * Features that every point cloud format holds.
+     */
+<span class="fc" id="L59">    private static final Set&lt;GeometryFeature&gt; ALWAYS_HELD = Collections.unmodifiableSet(EnumSet.of(</span>
+            GeometryFeature.POINTS, GeometryFeature.TRANSFORMS, GeometryFeature.VERTEX_COLORS));
+
+    /**
+     * Prefix of the temporary file.
+     */
+    private static final String TEMPORARY_PREFIX = &quot;pointcloud-staging-&quot;;
+
+    /**
+     * Number of values of a position or a normal.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * Number of color components without alpha.
+     */
+    private static final int RGB = 3;
+
+    /**
+     * Number of color components with alpha.
+     */
+    private static final int RGBA = 4;
+
+    /**
+     * Maximum value of an 8-bit color component.
+     */
+    private static final short MAX_LEVEL = 255;
+
+    /**
+     * File where the points are written, or null when they are written to a stream.
+     */
+    private final File file;
+
+    /**
+     * Folder of the temporary file, or null to use the default one.
+     */
+    private File temporaryFolder;
+
+    /**
+     * Indicates whether the origin has been set.
+     */
+    private boolean originSet;
+
+    /**
+     * X coordinate of the origin that has been set.
+     */
+    private double originX;
+
+    /**
+     * Y coordinate of the origin that has been set.
+     */
+    private double originY;
+
+    /**
+     * Z coordinate of the origin that has been set.
+     */
+    private double originZ;
+
+    /**
+     * Constructor to write into a file.
+     *
+     * @param reader reader to read a 3D file.
+     * @param file   file where the points are written.
+     */
+    protected PointCloudWriter(final GeometryReader reader, final File file) {
+<span class="fc" id="L124">        super(reader, null);</span>
+<span class="fc" id="L125">        this.file = file;</span>
+<span class="fc" id="L126">    }</span>
+
+    /**
+     * Constructor to write into a file.
+     *
+     * @param reader   reader to read a 3D file.
+     * @param file     file where the points are written.
+     * @param listener listener to be notified of progress changes or when writing starts or finishes.
+     */
+    protected PointCloudWriter(final GeometryReader reader, final File file, final GeometryWriterListener listener) {
+<span class="fc" id="L136">        super(reader, null, listener);</span>
+<span class="fc" id="L137">        this.file = file;</span>
+<span class="fc" id="L138">    }</span>
+
+    /**
+     * Constructor to write into a stream, which is flushed but not closed.
+     *
+     * @param reader reader to read a 3D file.
+     * @param stream stream where the points are written.
+     */
+    protected PointCloudWriter(final GeometryReader reader, final OutputStream stream) {
+<span class="fc" id="L147">        super(reader, stream);</span>
+<span class="fc" id="L148">        file = null;</span>
+<span class="fc" id="L149">    }</span>
+
+    /**
+     * Constructor to write into a stream, which is flushed but not closed.
+     *
+     * @param reader   reader to read a 3D file.
+     * @param stream   stream where the points are written.
+     * @param listener listener to be notified of progress changes or when writing starts or finishes.
+     */
+    protected PointCloudWriter(final GeometryReader reader, final OutputStream stream,
+            final GeometryWriterListener listener) {
+<span class="fc" id="L160">        super(reader, stream, listener);</span>
+<span class="fc" id="L161">        file = null;</span>
+<span class="fc" id="L162">    }</span>
+
+    /**
+     * Gets the file where the points are written.
+     *
+     * @return output file, or null if the points are written to a stream.
+     */
+    public File getFile() {
+<span class="fc" id="L170">        return file;</span>
+    }
+
+    /**
+     * Indicates if this writer is ready because a reader and an output have been provided.
+     *
+     * @return true if ready, false otherwise.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc bfc" id="L180" title="All 6 branches covered.">        return reader != null &amp;&amp; (file != null || stream != null);</span>
+    }
+
+    /**
+     * Gets the folder of the temporary file that stages the points.
+     *
+     * @return temporary folder, or null (default) to use the folder of the output file or, when writing to a stream,
+     * the temporary folder of the system.
+     */
+    public File getTemporaryFolder() {
+<span class="fc" id="L190">        return temporaryFolder;</span>
+    }
+
+    /**
+     * Sets the folder of the temporary file that stages the points, which needs about the size of the points.
+     *
+     * @param temporaryFolder temporary folder, or null to use the folder of the output file or, when writing to a
+     *                        stream, the temporary folder of the system.
+     * @throws LockedException if this writer is locked because it is processing a file.
+     */
+    public void setTemporaryFolder(final File temporaryFolder) throws LockedException {
+<span class="fc bfc" id="L201" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L202">            throw new LockedException();</span>
+        }
+<span class="fc" id="L204">        this.temporaryFolder = temporaryFolder;</span>
+<span class="fc" id="L205">    }</span>
+
+    /**
+     * Sets the origin that is added back to the coordinates of chunks, instead of the one of the source.
+     *
+     * @param x X coordinate of the origin.
+     * @param y Y coordinate of the origin.
+     * @param z Z coordinate of the origin.
+     * @throws LockedException          if this writer is locked because it is processing a file.
+     * @throws IllegalArgumentException if any value is not finite.
+     */
+    public void setOrigin(final double x, final double y, final double z) throws LockedException {
+<span class="fc bfc" id="L217" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L218">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L220" title="All 6 branches covered.">        if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) {</span>
+<span class="fc" id="L221">            throw new IllegalArgumentException(&quot;origin must be finite&quot;);</span>
+        }
+<span class="fc" id="L223">        originX = x;</span>
+<span class="fc" id="L224">        originY = y;</span>
+<span class="fc" id="L225">        originZ = z;</span>
+<span class="fc" id="L226">        originSet = true;</span>
+<span class="fc" id="L227">    }</span>
+
+    /**
+     * Clears the origin that has been set, so that the one of the source is used again.
+     *
+     * @throws LockedException if this writer is locked because it is processing a file.
+     */
+    public void clearOrigin() throws LockedException {
+<span class="fc bfc" id="L235" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L236">            throw new LockedException();</span>
+        }
+<span class="fc" id="L238">        originX = 0.0;</span>
+<span class="fc" id="L239">        originY = 0.0;</span>
+<span class="fc" id="L240">        originZ = 0.0;</span>
+<span class="fc" id="L241">        originSet = false;</span>
+<span class="fc" id="L242">    }</span>
+
+    /**
+     * Indicates whether the origin has been set with {@link #setOrigin(double, double, double)}.
+     *
+     * @return true if the origin has been set, false if the one of the source is used.
+     */
+    public boolean isOriginSet() {
+<span class="fc" id="L250">        return originSet;</span>
+    }
+
+    /**
+     * Gets the origin that is added back to the coordinates of chunks: the one that has been set, otherwise the one of
+     * a {@link PointCloudReader} source (known after its first chunk), otherwise zeros.
+     *
+     * @return a copy of the origin as an array with X, Y and Z.
+     */
+    public double[] getOrigin() {
+<span class="fc bfc" id="L260" title="All 2 branches covered.">        if (originSet) {</span>
+<span class="fc" id="L261">            return new double[]{originX, originY, originZ};</span>
+        }
+<span class="fc bfc" id="L263" title="All 2 branches covered.">        if (reader instanceof final PointCloudReader source) {</span>
+<span class="fc" id="L264">            return source.getOrigin();</span>
+        }
+<span class="fc" id="L266">        return new double[XYZ];</span>
+    }
+
+    /**
+     * Reads the points and writes them.
+     *
+     * @throws GeometryDataException if reading fails, writing fails or a lost feature is found and this writer is
+     *                               strict.
+     * @throws IOException           if an I/O error occurs, or the output file is the file read by the reader.
+     * @throws NotReadyException     if a reader or an output has not been provided.
+     * @throws LockedException       if this writer is locked processing a file.
+     */
+    @Override
+    public void write() throws GeometryDataException, IOException, NotReadyException, LockedException {
+<span class="fc" id="L280">        checkCanWrite();</span>
+<span class="fc bfc" id="L281" title="All 4 branches covered.">        if (file != null &amp;&amp; isReaderFile(file)) {</span>
+<span class="fc" id="L282">            throw new IOException(&quot;The output file is the file read by the reader&quot;);</span>
+        }
+<span class="fc" id="L284">        runWriting(() -&gt; StagedWriting.run(file, stream, temporaryFolder, TEMPORARY_PREFIX, this::stage,</span>
+                this::writeFile));
+<span class="fc" id="L286">    }</span>
+
+    /**
+     * Gets the features, besides points, transforms and vertex colors, that the format holds: normals, alpha of
+     * colors and extra attributes. The others are reported as lost when a chunk has them.
+     *
+     * @return features that the format holds.
+     */
+    protected abstract Set&lt;GeometryFeature&gt; getHeldFeatures();
+
+    /**
+     * Indicates whether the format holds an extra attribute. It is only called when {@link #getHeldFeatures()}
+     * contains {@link GeometryFeature#EXTRA_ATTRIBUTES}.
+     *
+     * @param name name of the attribute.
+     * @return true if the attribute is held, false if it is lost.
+     */
+    protected abstract boolean holdsAttribute(String name);
+
+    /**
+     * Writes the header of the output.
+     *
+     * @param out     output.
+     * @param summary totals found while staging the points.
+     * @throws GeometryDataException if the points cannot be written in this format.
+     * @throws IOException           if an I/O error occurs.
+     */
+    protected abstract void writeHeader(OutputStream out, Summary summary) throws GeometryDataException, IOException;
+
+    /**
+     * Writes the points of a staged chunk. Its coordinates are relative to the origin of the summary, and it has
+     * normals when {@link Summary#hasNormals()}, colors (with alpha when {@link Summary#hasAlpha()}, otherwise
+     * without it) when {@link Summary#hasColors()}, and every attribute of {@link Summary#getAttributes()} in the
+     * same order and with the same number of components.
+     *
+     * @param out     output.
+     * @param summary totals found while staging the points.
+     * @param chunk   chunk of points whose missing data have been completed.
+     * @throws GeometryDataException if the points cannot be written in this format.
+     * @throws IOException           if an I/O error occurs.
+     */
+    protected abstract void writePoints(OutputStream out, Summary summary, DataChunk chunk)
+            throws GeometryDataException, IOException;
+
+    /**
+     * Writes the end of the output, after all the points.
+     *
+     * @param out     output.
+     * @param summary totals found while staging the points.
+     * @throws GeometryDataException if the output cannot be finished.
+     * @throws IOException           if an I/O error occurs.
+     */
+    protected abstract void writeEnd(OutputStream out, Summary summary) throws GeometryDataException, IOException;
+
+    /**
+     * Point clouds have no textures, so there is nothing to process.
+     *
+     * @param texture     reference to texture.
+     * @param textureFile file where texture is temporarily copied.
+     */
+    @Override
+    protected void processTextureFile(final Texture texture, final File textureFile) {
+        // no action: textures are lost
+<span class="fc" id="L349">    }</span>
+
+    /**
+     * Converts the float colors of a chunk into 8-bit sRGB colors.
+     *
+     * @param chunk chunk with float colors.
+     * @return colors with the same number of components, or null if the chunk has no float colors.
+     */
+    static short[] colorsOfFloats(final DataChunk chunk) {
+<span class="fc" id="L358">        final var floats = chunk.getFloatColorData();</span>
+<span class="fc bfc" id="L359" title="All 2 branches covered.">        if (floats == null) {</span>
+<span class="fc" id="L360">            return null;</span>
+        }
+<span class="fc" id="L362">        final var components = chunk.getColorComponents();</span>
+<span class="fc" id="L363">        final var result = new short[floats.length];</span>
+<span class="fc bfc" id="L364" title="All 2 branches covered.">        for (var i = 0; i &lt; floats.length; i++) {</span>
+<span class="fc bfc" id="L365" title="All 4 branches covered.">            final var isAlpha = components == RGBA &amp;&amp; i % RGBA == RGBA - 1;</span>
+<span class="fc bfc" id="L366" title="All 2 branches covered.">            result[i] = isAlpha ? toLevel(floats[i]) : SRGBColors.toSrgb(floats[i]);</span>
+        }
+<span class="fc" id="L368">        return result;</span>
+    }
+
+    /**
+     * Indicates whether any alpha component of colors with 4 components is not fully opaque.
+     *
+     * @param colors colors with 4 components.
+     * @return true if any alpha is not 255.
+     */
+    static boolean hasTransparency(final short[] colors) {
+<span class="fc bfc" id="L378" title="All 2 branches covered.">        for (var i = RGBA - 1; i &lt; colors.length; i += RGBA) {</span>
+<span class="fc bfc" id="L379" title="All 2 branches covered.">            if (colors[i] != MAX_LEVEL) {</span>
+<span class="fc" id="L380">                return true;</span>
+            }
+        }
+<span class="fc" id="L383">        return false;</span>
+    }
+
+    /**
+     * Gets colors with 3 or 4 components from colors with any number of them: colors with fewer than 3 components are
+     * grey, and the alpha is 255 when it is required but missing.
+     *
+     * @param colors     colors.
+     * @param components number of components of the colors.
+     * @param required   number of components required, 3 or 4.
+     * @return colors with the required number of components.
+     */
+    static short[] reduceColors(final short[] colors, final int components, final int required) {
+<span class="fc bfc" id="L396" title="All 2 branches covered.">        if (components == required) {</span>
+<span class="fc" id="L397">            return colors;</span>
+        }
+<span class="fc" id="L399">        final var count = colors.length / components;</span>
+<span class="fc" id="L400">        final var result = new short[count * required];</span>
+<span class="fc bfc" id="L401" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L402">            final var source = i * components;</span>
+<span class="fc" id="L403">            final var target = i * required;</span>
+<span class="fc bfc" id="L404" title="All 2 branches covered.">            for (var c = 0; c &lt; RGB; c++) {</span>
+<span class="pc bpc" id="L405" title="1 of 2 branches missed.">                result[target + c] = colors[source + (components &gt;= RGB ? c : 0)];</span>
+            }
+<span class="fc bfc" id="L407" title="All 2 branches covered.">            if (required == RGBA) {</span>
+<span class="pc bpc" id="L408" title="1 of 2 branches missed.">                result[target + RGB] = components == RGBA ? colors[source + RGB] : MAX_LEVEL;</span>
+            }
+        }
+<span class="fc" id="L411">        return result;</span>
+    }
+
+    /**
+     * Gets the values of an attribute with a number of components, padded with zeros.
+     *
+     * @param attribute  attribute of the chunk, or null if the chunk lacks it.
+     * @param count      number of vertices.
+     * @param components number of components required.
+     * @return values with the required number of components.
+     */
+    static float[] completeAttribute(final VertexAttribute attribute, final int count, final int components) {
+<span class="fc bfc" id="L423" title="All 2 branches covered.">        if (attribute == null) {</span>
+<span class="fc" id="L424">            return new float[count * components];</span>
+        }
+<span class="fc bfc" id="L426" title="All 2 branches covered.">        if (attribute.getComponents() == components) {</span>
+<span class="fc" id="L427">            return attribute.getValues();</span>
+        }
+<span class="fc" id="L429">        final var source = attribute.getComponents();</span>
+<span class="fc" id="L430">        final var values = attribute.getValues();</span>
+<span class="fc" id="L431">        final var result = new float[count * components];</span>
+<span class="fc bfc" id="L432" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L433">            System.arraycopy(values, i * source, result, i * components, source);</span>
+        }
+<span class="fc" id="L435">        return result;</span>
+    }
+
+    /**
+     * First step: reports lost features, applies transforms and stores what the format holds in the temporary file.
+     *
+     * @param staged temporary file.
+     * @return totals and data found.
+     * @throws GeometryIOException   if reading fails or a feature is lost in strict mode.
+     * @throws IOException           if an I/O error occurs.
+     * @throws NotReadyException     if the reader is not ready.
+     * @throws NotAvailableException if a chunk is not available.
+     */
+    private Summary stage(final File staged) throws GeometryIOException, IOException, NotReadyException,
+            NotAvailableException {
+<span class="fc" id="L450">        final var summary = new Summary();</span>
+<span class="fc" id="L451">        var first = true;</span>
+<span class="fc" id="L452">        try (var writer = new BinaryV3Writer(staged, ByteOrder.LITTLE_ENDIAN, false)) {</span>
+<span class="fc" id="L453">            final var iter = readChunks();</span>
+<span class="fc bfc" id="L454" title="All 2 branches covered.">            while (iter.hasNext()) {</span>
+<span class="fc" id="L455">                final var chunk = iter.next();</span>
+<span class="fc bfc" id="L456" title="All 2 branches covered.">                if (listener != null) {</span>
+<span class="fc" id="L457">                    listener.onChunkAvailable(this, chunk);</span>
+                }
+
+<span class="fc" id="L460">                throwPendingLoss();</span>
+<span class="fc" id="L461">                final var vertexCount = ChunkChecks.check(chunk);</span>
+<span class="fc" id="L462">                reportLostFeatures(chunk);</span>
+<span class="fc bfc" id="L463" title="All 2 branches covered.">                if (first) {</span>
+                    // readers resolve their origin when they return their first chunk
+<span class="fc" id="L465">                    summary.setOrigin(getOrigin());</span>
+<span class="fc" id="L466">                    first = false;</span>
+                }
+<span class="fc bfc" id="L468" title="All 2 branches covered.">                if (vertexCount &gt; 0) {</span>
+<span class="fc" id="L469">                    final var applied = chunk.withTransformApplied();</span>
+<span class="fc" id="L470">                    writer.writeChunk(reduce(applied, vertexCount, summary));</span>
+                }
+<span class="fc" id="L472">            }</span>
+<span class="fc" id="L473">            writer.finish();</span>
+        }
+
+<span class="fc bfc" id="L476" title="All 2 branches covered.">        if (first) {</span>
+<span class="fc bfc" id="L477" title="All 2 branches covered.">            summary.setOrigin(originSet ? getOrigin() : new double[XYZ]);</span>
+        }
+<span class="fc" id="L479">        return summary;</span>
+    }
+
+    /**
+     * Reports the features of a chunk that the format cannot hold.
+     *
+     * @param chunk chunk to be inspected.
+     * @throws LostDataException if a feature is lost in strict mode.
+     */
+    private void reportLostFeatures(final DataChunk chunk) throws LostDataException {
+<span class="fc" id="L489">        final var held = getHeldFeatures();</span>
+<span class="fc bfc" id="L490" title="All 2 branches covered.">        for (final var feature : GeometryFeatures.of(chunk)) {</span>
+<span class="fc bfc" id="L491" title="All 2 branches covered.">            if (ALWAYS_HELD.contains(feature)) {</span>
+<span class="fc" id="L492">                continue;</span>
+            }
+<span class="fc bfc" id="L494" title="All 4 branches covered.">            if (feature == GeometryFeature.EXTRA_ATTRIBUTES &amp;&amp; held.contains(feature)) {</span>
+<span class="fc bfc" id="L495" title="All 2 branches covered.">                for (final var attribute : chunk.getVertexAttributes()) {</span>
+<span class="fc bfc" id="L496" title="All 2 branches covered.">                    if (!holdsAttribute(attribute.getName())) {</span>
+<span class="fc" id="L497">                        reportLost(feature);</span>
+                    }
+<span class="fc" id="L499">                }</span>
+<span class="fc bfc" id="L500" title="All 2 branches covered.">            } else if (!held.contains(feature)) {</span>
+<span class="fc" id="L501">                reportLost(feature);</span>
+            }
+<span class="fc" id="L503">        }</span>
+<span class="fc" id="L504">    }</span>
+
+    /**
+     * Gets a chunk of points made only of the data that the format holds, and adds it to the summary.
+     *
+     * @param chunk       chunk with its transform applied.
+     * @param vertexCount number of vertices of the chunk.
+     * @param summary     summary to be updated.
+     * @return reduced chunk, which shares the arrays of the chunk when possible.
+     * @throws LostDataException if the alpha of float colors is lost in strict mode.
+     */
+    private DataChunk reduce(final DataChunk chunk, final int vertexCount, final Summary summary)
+            throws LostDataException {
+<span class="fc" id="L517">        final var held = getHeldFeatures();</span>
+<span class="fc" id="L518">        final var result = new DataChunk();</span>
+<span class="fc" id="L519">        final var coords = chunk.getVerticesCoordinatesData();</span>
+<span class="fc" id="L520">        result.setVerticesCoordinatesData(coords);</span>
+<span class="fc" id="L521">        result.setPrimitiveType(PrimitiveType.POINTS);</span>
+<span class="fc" id="L522">        summary.addBounds(coords, result);</span>
+
+<span class="fc bfc" id="L524" title="All 4 branches covered.">        if (held.contains(GeometryFeature.NORMALS) &amp;&amp; chunk.isNormalsDataAvailable()) {</span>
+<span class="fc" id="L525">            result.setNormalsData(chunk.getNormalsData());</span>
+        }
+
+<span class="fc" id="L528">        var alpha = false;</span>
+<span class="fc" id="L529">        final var components = chunk.getColorComponents();</span>
+<span class="fc bfc" id="L530" title="All 2 branches covered.">        final var colors = chunk.isColorDataAvailable() ? chunk.getColorData() : colorsOfFloats(chunk);</span>
+<span class="fc bfc" id="L531" title="All 2 branches covered.">        if (colors != null) {</span>
+<span class="fc bfc" id="L532" title="All 4 branches covered.">            final var alphaFound = components == RGBA &amp;&amp; hasTransparency(colors);</span>
+<span class="fc bfc" id="L533" title="All 4 branches covered.">            if (alphaFound &amp;&amp; !held.contains(GeometryFeature.COLOR_ALPHA)) {</span>
+<span class="fc" id="L534">                reportLost(GeometryFeature.COLOR_ALPHA);</span>
+            }
+<span class="fc bfc" id="L536" title="All 4 branches covered.">            alpha = alphaFound &amp;&amp; held.contains(GeometryFeature.COLOR_ALPHA);</span>
+<span class="fc bfc" id="L537" title="All 2 branches covered.">            final var reduced = reduceColors(colors, components, alpha ? RGBA : RGB);</span>
+<span class="fc bfc" id="L538" title="All 2 branches covered.">            result.setColorComponents(alpha ? RGBA : RGB);</span>
+<span class="fc" id="L539">            result.setColorData(reduced);</span>
+        }
+
+<span class="fc bfc" id="L542" title="All 2 branches covered.">        if (held.contains(GeometryFeature.EXTRA_ATTRIBUTES)) {</span>
+<span class="fc bfc" id="L543" title="All 2 branches covered.">            for (final var attribute : chunk.getVertexAttributes()) {</span>
+<span class="fc bfc" id="L544" title="All 2 branches covered.">                if (holdsAttribute(attribute.getName())) {</span>
+<span class="fc" id="L545">                    result.addVertexAttribute(attribute);</span>
+                }
+<span class="fc" id="L547">            }</span>
+        }
+
+<span class="fc" id="L550">        summary.add(vertexCount, result, alpha);</span>
+<span class="fc" id="L551">        return result;</span>
+    }
+
+    /**
+     * Converts a linear component from 0 to 1 into an 8-bit one; a value that is not finite is 0.
+     *
+     * @param value component.
+     * @return value from 0 to 255.
+     */
+    private static short toLevel(final float value) {
+<span class="pc bpc" id="L561" title="1 of 2 branches missed.">        if (!Float.isFinite(value)) {</span>
+<span class="nc" id="L562">            return 0;</span>
+        }
+<span class="fc" id="L564">        return (short) Math.round(Math.min(Math.max(value, 0.0f), 1.0f) * MAX_LEVEL);</span>
+    }
+
+    /**
+     * Second step: writes the header, then the points read from the temporary file, and then the end.
+     *
+     * @param out     output.
+     * @param staged  temporary file.
+     * @param summary totals and data found.
+     * @throws GeometryIOException   if reading the temporary file or writing fails.
+     * @throws IOException           if an I/O error occurs.
+     * @throws NotReadyException     if the reader is not ready.
+     * @throws NotAvailableException if a chunk is not available.
+     */
+    private void writeFile(final OutputStream out, final File staged, final Summary summary)
+            throws GeometryIOException, IOException, NotReadyException, NotAvailableException {
+<span class="fc" id="L580">        writeHeader(out, summary);</span>
+<span class="fc" id="L581">        try (var stagedReader = new BinaryReader(staged)) {</span>
+<span class="fc" id="L582">            stagedReader.setMaxVerticesInChunk(GeometryReader.UNLIMITED_VERTICES);</span>
+<span class="fc" id="L583">            final var iter = stagedReader.read();</span>
+<span class="fc" id="L584">            var written = 0L;</span>
+<span class="fc bfc" id="L585" title="All 2 branches covered.">            while (iter.hasNext()) {</span>
+<span class="fc" id="L586">                final var chunk = complete(iter.next(), summary);</span>
+<span class="fc" id="L587">                writePoints(out, summary, chunk);</span>
+<span class="fc" id="L588">                written += chunk.getVerticesCoordinatesData().length / XYZ;</span>
+<span class="pc bpc" id="L589" title="1 of 4 branches missed.">                if (listener != null &amp;&amp; summary.pointCount &gt; 0) {</span>
+<span class="fc" id="L590">                    listener.onWriteProgressChange(this, (float) written / summary.pointCount);</span>
+                }
+<span class="fc" id="L592">            }</span>
+        }
+<span class="fc" id="L594">        writeEnd(out, summary);</span>
+<span class="fc" id="L595">    }</span>
+
+    /**
+     * Completes a staged chunk with the data that other chunks have: zeros in normals and attributes, and white
+     * colors, with alpha as the summary says.
+     *
+     * @param chunk   staged chunk.
+     * @param summary totals and data found.
+     * @return completed chunk.
+     */
+    private static DataChunk complete(final DataChunk chunk, final Summary summary) {
+<span class="fc" id="L606">        final var coords = chunk.getVerticesCoordinatesData();</span>
+<span class="fc" id="L607">        final var count = coords.length / XYZ;</span>
+<span class="fc" id="L608">        final var result = new DataChunk();</span>
+<span class="fc" id="L609">        result.setVerticesCoordinatesData(coords);</span>
+<span class="fc" id="L610">        result.setPrimitiveType(PrimitiveType.POINTS);</span>
+
+<span class="fc bfc" id="L612" title="All 2 branches covered.">        if (summary.normals) {</span>
+<span class="fc bfc" id="L613" title="All 2 branches covered.">            result.setNormalsData(chunk.isNormalsDataAvailable() ? chunk.getNormalsData() : new float[coords.length]);</span>
+        }
+
+<span class="fc bfc" id="L616" title="All 2 branches covered.">        if (summary.colors) {</span>
+<span class="fc bfc" id="L617" title="All 2 branches covered.">            final var required = summary.alpha ? RGBA : RGB;</span>
+            final short[] colors;
+<span class="fc bfc" id="L619" title="All 2 branches covered.">            if (chunk.isColorDataAvailable()) {</span>
+<span class="fc" id="L620">                colors = reduceColors(chunk.getColorData(), chunk.getColorComponents(), required);</span>
+            } else {
+<span class="fc" id="L622">                colors = new short[count * required];</span>
+<span class="fc" id="L623">                Arrays.fill(colors, MAX_LEVEL);</span>
+            }
+<span class="fc" id="L625">            result.setColorComponents(required);</span>
+<span class="fc" id="L626">            result.setColorData(colors);</span>
+        }
+
+<span class="fc bfc" id="L629" title="All 2 branches covered.">        for (final var entry : summary.attributes.entrySet()) {</span>
+<span class="fc" id="L630">            final var components = entry.getValue();</span>
+<span class="fc" id="L631">            final var existing = chunk.getVertexAttribute(entry.getKey());</span>
+<span class="fc" id="L632">            result.addVertexAttribute(new VertexAttribute(entry.getKey(), components,</span>
+<span class="fc" id="L633">                    completeAttribute(existing, count, components)));</span>
+<span class="fc" id="L634">        }</span>
+<span class="fc" id="L635">        return result;</span>
+    }
+
+    /**
+     * Totals and data found while staging the points. The coordinates of staged chunks are relative to the origin,
+     * while the bounds already have it added.
+     */
+    protected static final class Summary {
+
+        /**
+         * Number of points.
+         */
+        private long pointCount;
+
+        /**
+         * Origin that is added back to the coordinates.
+         */
+<span class="fc" id="L652">        private double[] origin = new double[XYZ];</span>
+
+        /**
+         * Minimum coordinates with the origin added.
+         */
+<span class="fc" id="L657">        private final double[] min = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY};</span>
+
+        /**
+         * Maximum coordinates with the origin added.
+         */
+<span class="fc" id="L662">        private final double[] max = {Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY};</span>
+
+        /**
+         * True if any chunk has normals.
+         */
+        private boolean normals;
+
+        /**
+         * True if any chunk has colors.
+         */
+        private boolean colors;
+
+        /**
+         * True if any chunk has colors with alpha.
+         */
+        private boolean alpha;
+
+        /**
+         * Number of components of each attribute, by name, in order of appearance.
+         */
+<span class="fc" id="L682">        private final Map&lt;String, Integer&gt; attributes = new LinkedHashMap&lt;&gt;();</span>
+
+        /**
+         * Constructor.
+         */
+<span class="fc" id="L687">        private Summary() {</span>
+<span class="fc" id="L688">        }</span>
+
+        /**
+         * Gets the number of points.
+         *
+         * @return number of points.
+         */
+        public long getPointCount() {
+<span class="fc" id="L696">            return pointCount;</span>
+        }
+
+        /**
+         * Gets the origin that is added back to the coordinates of chunks.
+         *
+         * @return a copy of the origin as an array with X, Y and Z.
+         */
+        public double[] getOrigin() {
+<span class="fc" id="L705">            return origin.clone();</span>
+        }
+
+        /**
+         * Gets the minimum X coordinate of the points, with the origin added.
+         *
+         * @return minimum X, or 0 if there are no points.
+         */
+        public double getMinX() {
+<span class="fc bfc" id="L714" title="All 2 branches covered.">            return pointCount &gt; 0 ? min[0] : 0.0;</span>
+        }
+
+        /**
+         * Gets the minimum Y coordinate of the points, with the origin added.
+         *
+         * @return minimum Y, or 0 if there are no points.
+         */
+        public double getMinY() {
+<span class="fc bfc" id="L723" title="All 2 branches covered.">            return pointCount &gt; 0 ? min[1] : 0.0;</span>
+        }
+
+        /**
+         * Gets the minimum Z coordinate of the points, with the origin added.
+         *
+         * @return minimum Z, or 0 if there are no points.
+         */
+        public double getMinZ() {
+<span class="fc bfc" id="L732" title="All 2 branches covered.">            return pointCount &gt; 0 ? min[2] : 0.0;</span>
+        }
+
+        /**
+         * Gets the maximum X coordinate of the points, with the origin added.
+         *
+         * @return maximum X, or 0 if there are no points.
+         */
+        public double getMaxX() {
+<span class="fc bfc" id="L741" title="All 2 branches covered.">            return pointCount &gt; 0 ? max[0] : 0.0;</span>
+        }
+
+        /**
+         * Gets the maximum Y coordinate of the points, with the origin added.
+         *
+         * @return maximum Y, or 0 if there are no points.
+         */
+        public double getMaxY() {
+<span class="fc bfc" id="L750" title="All 2 branches covered.">            return pointCount &gt; 0 ? max[1] : 0.0;</span>
+        }
+
+        /**
+         * Gets the maximum Z coordinate of the points, with the origin added.
+         *
+         * @return maximum Z, or 0 if there are no points.
+         */
+        public double getMaxZ() {
+<span class="fc bfc" id="L759" title="All 2 branches covered.">            return pointCount &gt; 0 ? max[2] : 0.0;</span>
+        }
+
+        /**
+         * Indicates whether any chunk has normals.
+         *
+         * @return true if the points have normals.
+         */
+        public boolean hasNormals() {
+<span class="fc" id="L768">            return normals;</span>
+        }
+
+        /**
+         * Indicates whether any chunk has colors.
+         *
+         * @return true if the points have colors.
+         */
+        public boolean hasColors() {
+<span class="fc" id="L777">            return colors;</span>
+        }
+
+        /**
+         * Indicates whether any chunk has colors with alpha.
+         *
+         * @return true if colors have 4 components.
+         */
+        public boolean hasAlpha() {
+<span class="fc" id="L786">            return alpha;</span>
+        }
+
+        /**
+         * Gets the number of components of each attribute that the format holds, by name, in order of appearance.
+         *
+         * @return unmodifiable map from the name of an attribute to its number of components.
+         */
+        public Map&lt;String, Integer&gt; getAttributes() {
+<span class="fc" id="L795">            return Collections.unmodifiableMap(attributes);</span>
+        }
+
+        /**
+         * Sets the origin.
+         *
+         * @param newOrigin origin as an array with X, Y and Z.
+         */
+        private void setOrigin(final double[] newOrigin) {
+<span class="fc" id="L804">            origin = newOrigin.clone();</span>
+<span class="fc" id="L805">        }</span>
+
+        /**
+         * Accumulates the bounds of the coordinates of a chunk, and sets them (without the origin) in the chunk.
+         *
+         * @param coords coordinates of the chunk.
+         * @param chunk  chunk whose bounds are set.
+         */
+        private void addBounds(final float[] coords, final DataChunk chunk) {
+<span class="fc" id="L814">            final var localMin = new float[XYZ];</span>
+<span class="fc" id="L815">            final var localMax = new float[XYZ];</span>
+<span class="fc" id="L816">            Arrays.fill(localMin, Float.POSITIVE_INFINITY);</span>
+<span class="fc" id="L817">            Arrays.fill(localMax, Float.NEGATIVE_INFINITY);</span>
+<span class="fc bfc" id="L818" title="All 2 branches covered.">            for (var i = 0; i &lt; coords.length; i++) {</span>
+<span class="fc" id="L819">                final var axis = i % XYZ;</span>
+<span class="fc" id="L820">                localMin[axis] = Math.min(localMin[axis], coords[i]);</span>
+<span class="fc" id="L821">                localMax[axis] = Math.max(localMax[axis], coords[i]);</span>
+            }
+<span class="fc bfc" id="L823" title="All 2 branches covered.">            for (var axis = 0; axis &lt; XYZ; axis++) {</span>
+<span class="fc" id="L824">                min[axis] = Math.min(min[axis], localMin[axis] + origin[axis]);</span>
+<span class="fc" id="L825">                max[axis] = Math.max(max[axis], localMax[axis] + origin[axis]);</span>
+            }
+<span class="fc" id="L827">            chunk.setMinX(localMin[0]);</span>
+<span class="fc" id="L828">            chunk.setMinY(localMin[1]);</span>
+<span class="fc" id="L829">            chunk.setMinZ(localMin[2]);</span>
+<span class="fc" id="L830">            chunk.setMaxX(localMax[0]);</span>
+<span class="fc" id="L831">            chunk.setMaxY(localMax[1]);</span>
+<span class="fc" id="L832">            chunk.setMaxZ(localMax[2]);</span>
+<span class="fc" id="L833">        }</span>
+
+        /**
+         * Adds the data of a reduced chunk.
+         *
+         * @param vertexCount number of points of the chunk.
+         * @param chunk       reduced chunk.
+         * @param chunkAlpha  true if the colors of the chunk have alpha.
+         */
+        private void add(final int vertexCount, final DataChunk chunk, final boolean chunkAlpha) {
+<span class="fc" id="L843">            pointCount += vertexCount;</span>
+<span class="fc" id="L844">            normals |= chunk.isNormalsDataAvailable();</span>
+<span class="fc" id="L845">            colors |= chunk.isColorDataAvailable();</span>
+<span class="fc" id="L846">            alpha |= chunkAlpha;</span>
+<span class="fc bfc" id="L847" title="All 2 branches covered.">            for (final var attribute : chunk.getVertexAttributes()) {</span>
+<span class="fc" id="L848">                attributes.merge(attribute.getName(), attribute.getComponents(), Math::max);</span>
+<span class="fc" id="L849">            }</span>
+<span class="fc" id="L850">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

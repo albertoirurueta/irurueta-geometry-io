@@ -1,0 +1,277 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DecimalParser.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">DecimalParser.java</span></div><h1>DecimalParser.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Objects;
+
+/**
+ * Parses numbers directly from the bytes of their text, with exactly the results of the JDK.
+ * &lt;p&gt;
+ * Each method returns the same value, or throws a {@link NumberFormatException}, as the corresponding method of
+ * {@link Float}, {@link Double} or {@link Long} does for the same bytes decoded as UTF-8. No object is created for
+ * the usual numbers: an optional sign and ASCII digits, with an optional point and exponent, whose mantissa is at most
+ * 2^53 and whose decimal exponent is from -22 to 22 (integers that fit in a {@code long} for
+ * {@link #parseLong(byte[], int, int)}). Any other text is decoded and given to the JDK.
+ * &lt;p&gt;
+ * It is implemented here because no irurueta dependency parses text.
+ */
+public final class DecimalParser {
+
+    /**
+     * Largest mantissa up to which all integers are exactly represented by a {@code double}.
+     */
+    public static final long MAX_EXACT_MANTISSA = 9_007_199_254_740_992L;
+
+    /**
+     * Largest power of ten that is exactly represented by a {@code double}.
+     */
+    public static final int MAX_EXACT_EXPONENT = 22;
+
+    /**
+     * Value from which the decimal exponent is no longer accumulated, to avoid overflow. Such numbers are left to
+     * the JDK.
+     */
+    private static final int EXPONENT_CAP = 100_000;
+
+    /**
+     * Number of decimal digits per base.
+     */
+    private static final int RADIX = 10;
+
+    /**
+     * Number of bits of a {@code double} that do not fit in the mantissa of a {@code float}.
+     */
+    private static final int DROPPED_MANTISSA_BITS = 29;
+
+    /**
+     * Mask of the bits of a {@code double} that do not fit in the mantissa of a {@code float}.
+     */
+    private static final long DROPPED_MANTISSA_MASK = (1L &lt;&lt; DROPPED_MANTISSA_BITS) - 1;
+
+    /**
+     * Dropped bits of a {@code double} that is exactly at the midpoint of two floats.
+     */
+    private static final long MIDPOINT_BITS = 1L &lt;&lt; (DROPPED_MANTISSA_BITS - 1);
+
+    /**
+     * Powers of ten that are exactly represented by a {@code double}.
+     */
+<span class="fc" id="L73">    private static final double[] POWERS_OF_TEN = {</span>
+        1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18,
+        1e19, 1e20, 1e21, 1e22
+    };
+
+    /**
+     * Constructor.
+     */
+    private DecimalParser() {
+    }
+
+    /**
+     * Parses a {@code float}.
+     *
+     * @param text   array containing the text.
+     * @param offset index of the first byte.
+     * @param length number of bytes.
+     * @return same value as {@link Float#parseFloat(String)}.
+     * @throws NumberFormatException     if the text is not a number.
+     * @throws IndexOutOfBoundsException if the range is not within the array.
+     */
+    public static float parseFloat(final byte[] text, final int offset, final int length) {
+<span class="fc" id="L95">        final var value = parseExact(text, offset, length);</span>
+        // a zero is only obtained from a zero mantissa, hence it is exact
+<span class="fc bfc" id="L97" title="All 4 branches covered.">        if (value == 0.0 || roundsToFloatOnce(Math.abs(value))) {</span>
+<span class="fc" id="L98">            return (float) value;</span>
+        }
+<span class="fc" id="L100">        return Float.parseFloat(decode(text, offset, length));</span>
+    }
+
+    /**
+     * Parses a {@code double}.
+     *
+     * @param text   array containing the text.
+     * @param offset index of the first byte.
+     * @param length number of bytes.
+     * @return same value as {@link Double#parseDouble(String)}.
+     * @throws NumberFormatException     if the text is not a number.
+     * @throws IndexOutOfBoundsException if the range is not within the array.
+     */
+    public static double parseDouble(final byte[] text, final int offset, final int length) {
+<span class="fc" id="L114">        final var value = parseExact(text, offset, length);</span>
+<span class="fc bfc" id="L115" title="All 2 branches covered.">        return Double.isNaN(value) ? Double.parseDouble(decode(text, offset, length)) : value;</span>
+    }
+
+    /**
+     * Parses a {@code long}.
+     *
+     * @param text   array containing the text.
+     * @param offset index of the first byte.
+     * @param length number of bytes.
+     * @return same value as {@link Long#parseLong(String)}.
+     * @throws NumberFormatException     if the text is not an integer that fits in a {@code long}.
+     * @throws IndexOutOfBoundsException if the range is not within the array.
+     */
+    public static long parseLong(final byte[] text, final int offset, final int length) {
+<span class="fc" id="L129">        Objects.checkFromIndexSize(offset, length, text.length);</span>
+<span class="fc" id="L130">        final var end = offset + length;</span>
+<span class="fc" id="L131">        var pos = offset;</span>
+<span class="fc bfc" id="L132" title="All 4 branches covered.">        final var negative = pos &lt; end &amp;&amp; text[pos] == '-';</span>
+<span class="fc bfc" id="L133" title="All 6 branches covered.">        if (negative || (pos &lt; end &amp;&amp; text[pos] == '+')) {</span>
+<span class="fc" id="L134">            pos++;</span>
+        }
+<span class="fc bfc" id="L136" title="All 2 branches covered.">        var valid = pos &lt; end;</span>
+        // negative accumulation gives room for Long.MIN_VALUE
+<span class="fc" id="L138">        var value = 0L;</span>
+<span class="fc bfc" id="L139" title="All 4 branches covered.">        while (valid &amp;&amp; pos &lt; end) {</span>
+<span class="fc" id="L140">            final var digit = text[pos++] - '0';</span>
+<span class="fc bfc" id="L141" title="All 6 branches covered.">            valid = digit &gt;= 0 &amp;&amp; digit &lt; RADIX &amp;&amp; value &gt;= (Long.MIN_VALUE + digit) / RADIX;</span>
+<span class="fc bfc" id="L142" title="All 2 branches covered.">            if (valid) {</span>
+<span class="fc" id="L143">                value = value * RADIX - digit;</span>
+            }
+<span class="fc" id="L145">        }</span>
+<span class="fc bfc" id="L146" title="All 6 branches covered.">        if (valid &amp;&amp; (negative || value != Long.MIN_VALUE)) {</span>
+<span class="fc bfc" id="L147" title="All 2 branches covered.">            return negative ? value : -value;</span>
+        }
+<span class="fc" id="L149">        return Long.parseLong(decode(text, offset, length));</span>
+    }
+
+    /**
+     * Scales an exact mantissa by a power of ten. Both are exactly represented by a {@code double}, so the only
+     * rounding is the one of the operation and the result is the closest {@code double} to the decimal number.
+     *
+     * @param mantissa mantissa, from 0 to {@link #MAX_EXACT_MANTISSA}.
+     * @param exponent decimal exponent, from minus {@link #MAX_EXACT_EXPONENT} to {@link #MAX_EXACT_EXPONENT}.
+     * @return mantissa multiplied by ten to the exponent.
+     */
+    public static double exactDouble(final long mantissa, final int exponent) {
+<span class="fc" id="L161">        final var d = (double) mantissa;</span>
+<span class="fc bfc" id="L162" title="All 2 branches covered.">        return exponent &lt; 0 ? d / POWERS_OF_TEN[-exponent] : d * POWERS_OF_TEN[exponent];</span>
+    }
+
+    /**
+     * Checks whether casting to {@code float} a {@code double} that is the closest one to a decimal number gives the
+     * closest {@code float} to that number. This is not guaranteed for values that are subnormal or out of range as a
+     * {@code float}, or so close to the midpoint of two floats that rounding twice could differ from rounding once.
+     *
+     * @param value absolute value of the {@code double}.
+     * @return true if the cast is safe.
+     */
+    public static boolean roundsToFloatOnce(final double value) {
+<span class="fc" id="L174">        final var dropped = Double.doubleToRawLongBits(value) &amp; DROPPED_MANTISSA_MASK;</span>
+<span class="fc bfc" id="L175" title="All 8 branches covered.">        return value &gt;= Float.MIN_NORMAL &amp;&amp; value &lt;= Float.MAX_VALUE</span>
+                &amp;&amp; (dropped &lt; MIDPOINT_BITS - 1 || dropped &gt; MIDPOINT_BITS + 1);
+    }
+
+    /**
+     * Parses a number that can be converted to the closest {@code double} with a single floating point operation.
+     *
+     * @param text   array containing the text.
+     * @param offset index of the first byte.
+     * @param length number of bytes.
+     * @return value, or NaN if the text is not such a number.
+     * @throws IndexOutOfBoundsException if the range is not within the array.
+     */
+    private static double parseExact(final byte[] text, final int offset, final int length) {
+<span class="fc" id="L189">        Objects.checkFromIndexSize(offset, length, text.length);</span>
+<span class="fc" id="L190">        final var end = offset + length;</span>
+<span class="fc" id="L191">        var pos = offset;</span>
+<span class="fc bfc" id="L192" title="All 4 branches covered.">        final var negative = pos &lt; end &amp;&amp; text[pos] == '-';</span>
+<span class="fc bfc" id="L193" title="All 6 branches covered.">        if (negative || (pos &lt; end &amp;&amp; text[pos] == '+')) {</span>
+<span class="fc" id="L194">            pos++;</span>
+        }
+
+<span class="fc" id="L197">        var mantissa = 0L;</span>
+<span class="fc" id="L198">        var digits = 0;</span>
+<span class="fc" id="L199">        var fractionDigits = 0;</span>
+<span class="fc" id="L200">        var point = false;</span>
+<span class="fc bfc" id="L201" title="All 2 branches covered.">        while (pos &lt; end) {</span>
+<span class="fc" id="L202">            final var c = text[pos];</span>
+<span class="fc bfc" id="L203" title="All 2 branches covered.">            if (isDigit(c)) {</span>
+<span class="fc" id="L204">                mantissa = mantissa * RADIX + c - '0';</span>
+<span class="fc bfc" id="L205" title="All 2 branches covered.">                if (mantissa &gt; MAX_EXACT_MANTISSA) {</span>
+<span class="fc" id="L206">                    return Double.NaN;</span>
+                }
+<span class="fc" id="L208">                digits++;</span>
+<span class="fc bfc" id="L209" title="All 2 branches covered.">                if (point) {</span>
+<span class="fc" id="L210">                    fractionDigits++;</span>
+                }
+<span class="fc bfc" id="L212" title="All 4 branches covered.">            } else if (c == '.' &amp;&amp; !point) {</span>
+<span class="fc" id="L213">                point = true;</span>
+            } else {
+                break;
+            }
+<span class="fc" id="L217">            pos++;</span>
+<span class="fc" id="L218">        }</span>
+<span class="fc bfc" id="L219" title="All 2 branches covered.">        if (digits == 0) {</span>
+<span class="fc" id="L220">            return Double.NaN;</span>
+        }
+
+<span class="fc" id="L223">        var exponent = 0;</span>
+<span class="fc bfc" id="L224" title="All 2 branches covered.">        if (pos &lt; end) {</span>
+<span class="fc bfc" id="L225" title="All 4 branches covered.">            if (text[pos] != 'e' &amp;&amp; text[pos] != 'E') {</span>
+<span class="fc" id="L226">                return Double.NaN;</span>
+            }
+<span class="fc" id="L228">            pos++;</span>
+<span class="fc bfc" id="L229" title="All 4 branches covered.">            final var negativeExponent = pos &lt; end &amp;&amp; text[pos] == '-';</span>
+<span class="fc bfc" id="L230" title="All 6 branches covered.">            if (negativeExponent || (pos &lt; end &amp;&amp; text[pos] == '+')) {</span>
+<span class="fc" id="L231">                pos++;</span>
+            }
+<span class="fc bfc" id="L233" title="All 2 branches covered.">            if (pos == end) {</span>
+<span class="fc" id="L234">                return Double.NaN;</span>
+            }
+<span class="fc bfc" id="L236" title="All 2 branches covered.">            while (pos &lt; end) {</span>
+<span class="fc bfc" id="L237" title="All 4 branches covered.">                if (!isDigit(text[pos]) || exponent &gt;= EXPONENT_CAP) {</span>
+<span class="fc" id="L238">                    return Double.NaN;</span>
+                }
+<span class="fc" id="L240">                exponent = exponent * RADIX + text[pos++] - '0';</span>
+            }
+<span class="fc bfc" id="L242" title="All 2 branches covered.">            if (negativeExponent) {</span>
+<span class="fc" id="L243">                exponent = -exponent;</span>
+            }
+        }
+
+<span class="fc" id="L247">        final var scale = exponent - fractionDigits;</span>
+<span class="fc bfc" id="L248" title="All 4 branches covered.">        if (scale &lt; -MAX_EXACT_EXPONENT || scale &gt; MAX_EXACT_EXPONENT) {</span>
+<span class="fc" id="L249">            return Double.NaN;</span>
+        }
+<span class="fc" id="L251">        final var value = exactDouble(mantissa, scale);</span>
+<span class="fc bfc" id="L252" title="All 2 branches covered.">        return negative ? -value : value;</span>
+    }
+
+    /**
+     * Decodes the text of a number that is left to the JDK.
+     *
+     * @param text   array containing the text.
+     * @param offset index of the first byte.
+     * @param length number of bytes.
+     * @return decoded text.
+     */
+    private static String decode(final byte[] text, final int offset, final int length) {
+<span class="fc" id="L264">        return new String(text, offset, length, StandardCharsets.UTF_8);</span>
+    }
+
+    /**
+     * Checks whether a byte is an ASCII digit.
+     *
+     * @param c byte.
+     * @return true if it is a digit.
+     */
+    private static boolean isDigit(final byte c) {
+<span class="fc bfc" id="L274" title="All 4 branches covered.">        return c &gt;= '0' &amp;&amp; c &lt;= '9';</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

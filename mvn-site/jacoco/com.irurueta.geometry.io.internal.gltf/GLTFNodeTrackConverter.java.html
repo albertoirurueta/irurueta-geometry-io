@@ -1,0 +1,490 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GLTFNodeTrackConverter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.gltf</a> &gt; <span class="el_source">GLTFNodeTrackConverter.java</span></div><h1>GLTFNodeTrackConverter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.gltf;
+
+import com.irurueta.geometry.Quaternion;
+import com.irurueta.geometry.Transform4x4;
+import com.irurueta.geometry.io.Animation;
+import com.irurueta.geometry.io.AnimationChannel;
+import com.irurueta.geometry.io.AnimationSampler;
+import com.irurueta.geometry.io.GeometryFeature;
+import com.irurueta.geometry.io.Scene;
+import com.irurueta.geometry.io.ScenePose;
+import com.irurueta.geometry.io.TransformOperation;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Converts the channels of the operations of the transform of a node, which glTF does not have, into linear keyframes of
+ * translation, rotation and scale that share their times.
+ * &lt;p&gt;
+ * The local matrix of the node is evaluated by {@link AnimationSampler} and decomposed with {@link GLTFTransforms}, and
+ * keyframes are added by {@link GLTFTrackSampler} until the matrix composed from the interpolated translation, rotation
+ * and scale is close to it: translations differ by at most 1e-4 of their range, and the rest of the matrix by at most
+ * 1e-4 of its norm. Matrices with shear are compared with their closest decomposition, which is what can be written.
+ * Breakpoints are the keyframes of all the channels, and each interval between them is divided so that rotations turn
+ * at most 45 degrees between keyframes, up to 1024 parts, so that whole turns are not missed.
+ * &lt;p&gt;
+ * Instances reuse a pose of the scene, hence they are not safe for several threads.
+ */
+final class GLTFNodeTrackConverter {
+
+    /**
+     * Number of values of a translation or a scale.
+     */
+    private static final int VECTOR_LENGTH = 3;
+
+    /**
+     * Number of values of a quaternion.
+     */
+    private static final int QUATERNION_LENGTH = 4;
+
+    /**
+     * Rows and columns of a matrix.
+     */
+    private static final int MATRIX_SIZE = 4;
+
+    /**
+     * Largest angle that a rotation turns between two keyframes.
+     */
+    private static final double MAX_ANGLE_STEP = Math.PI / 4.0;
+
+    /**
+     * Number of parts of each interval between breakpoints where angles and ranges are measured.
+     */
+    private static final int SEGMENT_SAMPLES = 16;
+
+    /**
+     * Fraction of the largest value below which differences are due to the precision of {@code float} values.
+     */
+    private static final double FLOAT_TOLERANCE = 1e-6;
+
+    /**
+     * Scene of the nodes.
+     */
+    private final Scene scene;
+
+    /**
+     * Pose where nodes are evaluated.
+     */
+    private final ScenePose pose;
+
+    /**
+     * Constructor.
+     *
+     * @param scene scene of the nodes.
+     * @throws IllegalArgumentException if the scene is null.
+     */
+<span class="fc" id="L92">    GLTFNodeTrackConverter(final Scene scene) {</span>
+<span class="fc bfc" id="L93" title="All 2 branches covered.">        if (scene == null) {</span>
+<span class="fc" id="L94">            throw new IllegalArgumentException(&quot;scene must not be null&quot;);</span>
+        }
+<span class="fc" id="L96">        this.scene = scene;</span>
+<span class="fc" id="L97">        pose = new ScenePose(scene);</span>
+<span class="fc" id="L98">    }</span>
+
+    /**
+     * Converts the operation channels of a node, cut to the times from 0 to a duration.
+     *
+     * @param animation animation of the scene.
+     * @param node      index of the node.
+     * @param duration  duration of the animation in seconds, finite and not negative.
+     * @param lost      set where {@link GeometryFeature#ANIMATIONS} is added if the result is not exact: the matrix has
+     *                  shear at some time, or a rotation turns too much to be followed.
+     * @return the tracks, where those that always have the value of {@link GLTFTransforms#rest} are null.
+     * @throws IllegalArgumentException if an argument is null, the node has no channels of operations, the duration is
+     *                                  not valid, or a value does not fit in a {@code float}.
+     */
+    Tracks convert(final Animation animation, final int node, final double duration,
+                   final Set&lt;GeometryFeature&gt; lost) {
+<span class="fc bfc" id="L114" title="All 4 branches covered.">        if (animation == null || lost == null) {</span>
+<span class="fc" id="L115">            throw new IllegalArgumentException(&quot;animation and lost must not be null&quot;);</span>
+        }
+<span class="fc" id="L117">        final var channels = animation.getChannels().stream()</span>
+<span class="fc bfc" id="L118" title="All 2 branches covered.">                .filter(channel -&gt; channel.getProperty() == AnimationChannel.Property.OPERATION</span>
+<span class="fc bfc" id="L119" title="All 2 branches covered.">                        &amp;&amp; channel.getTargetIndex() == node)</span>
+<span class="fc" id="L120">                .toList();</span>
+<span class="fc bfc" id="L121" title="All 2 branches covered.">        if (channels.isEmpty()) {</span>
+<span class="fc" id="L122">            throw new IllegalArgumentException(&quot;node &quot; + node + &quot; has no channels of operations&quot;);</span>
+        }
+<span class="fc" id="L124">        return new Conversion(channels, node, duration).run(lost);</span>
+    }
+
+    /**
+     * Gets the angle between two rotations given by quaternions that are interpolated, without taking the shortest
+     * path, since the values of operations are not.
+     *
+     * @param first  a quaternion.
+     * @param second another one.
+     * @return the angle in radians, or 0 if a quaternion is zero.
+     */
+    private static double angle(final double[] first, final double[] second) {
+<span class="fc" id="L136">        var dot = 0.0;</span>
+<span class="fc" id="L137">        var firstNorm = 0.0;</span>
+<span class="fc" id="L138">        var secondNorm = 0.0;</span>
+<span class="fc bfc" id="L139" title="All 2 branches covered.">        for (var i = 0; i &lt; QUATERNION_LENGTH; i++) {</span>
+<span class="fc" id="L140">            dot += first[i] * second[i];</span>
+<span class="fc" id="L141">            firstNorm += first[i] * first[i];</span>
+<span class="fc" id="L142">            secondNorm += second[i] * second[i];</span>
+        }
+<span class="fc" id="L144">        final var norm = Math.sqrt(firstNorm * secondNorm);</span>
+<span class="fc bfc" id="L145" title="All 2 branches covered.">        return norm &gt; 0.0 ? 2.0 * Math.acos(Math.clamp(dot / norm, -1.0, 1.0)) : 0.0;</span>
+    }
+
+    /**
+     * Indicates whether all the keyframes have a value.
+     *
+     * @param values    values of the keyframes.
+     * @param rest      the value.
+     * @param rotation  whether they are quaternions, which are equal to their opposite.
+     * @return true if they do.
+     */
+    private static boolean isConstant(final double[] values, final double[] rest, final boolean rotation) {
+<span class="fc" id="L157">        var magnitude = 1.0;</span>
+<span class="fc bfc" id="L158" title="All 2 branches covered.">        for (final var value : rest) {</span>
+<span class="fc" id="L159">            magnitude = Math.max(magnitude, Math.abs(value));</span>
+        }
+<span class="fc bfc" id="L161" title="All 2 branches covered.">        for (var offset = 0; offset &lt; values.length; offset += rest.length) {</span>
+<span class="fc" id="L162">            var sign = 1.0;</span>
+<span class="fc bfc" id="L163" title="All 2 branches covered.">            if (rotation) {</span>
+<span class="fc" id="L164">                var dot = 0.0;</span>
+<span class="fc bfc" id="L165" title="All 2 branches covered.">                for (var i = 0; i &lt; rest.length; i++) {</span>
+<span class="fc" id="L166">                    dot += values[offset + i] * rest[i];</span>
+                }
+<span class="pc bpc" id="L168" title="1 of 2 branches missed.">                sign = dot &lt; 0.0 ? -1.0 : 1.0;</span>
+            }
+<span class="fc bfc" id="L170" title="All 2 branches covered.">            for (var i = 0; i &lt; rest.length; i++) {</span>
+<span class="fc bfc" id="L171" title="All 2 branches covered.">                if (Math.abs(sign * values[offset + i] - rest[i]) &gt; FLOAT_TOLERANCE * magnitude) {</span>
+<span class="fc" id="L172">                    return false;</span>
+                }
+            }
+        }
+<span class="fc" id="L176">        return true;</span>
+    }
+
+    /**
+     * Tracks of the translation, rotation and scale of a node, which have the same times.
+     *
+     * @param translation track of the translation, or null if the rest value does not change.
+     * @param rotation    track of the rotation (x, y, z, w), or null if the rest value does not change.
+     * @param scale       track of the scale, or null if the rest value does not change.
+     */
+<span class="fc" id="L186">    record Tracks(GLTFTrack translation, GLTFTrack rotation, GLTFTrack scale) {</span>
+    }
+
+    /**
+     * Conversion of the channels of one node.
+     */
+    private final class Conversion implements GLTFTrackSampler.Criterion {
+
+        /**
+         * Channels of the node.
+         */
+        private final List&lt;AnimationChannel&gt; channels;
+
+        /**
+         * Index of the node.
+         */
+        private final int node;
+
+        /**
+         * Duration of the animation.
+         */
+        private final double duration;
+
+        /**
+         * Sampler of the channels of the node.
+         */
+        private final AnimationSampler sampler;
+
+        /**
+         * Local matrix of the node as the pose gives it.
+         */
+<span class="fc" id="L217">        private final float[] matrix = new float[Transform4x4.MATRIX_LENGTH];</span>
+
+        /**
+         * Largest difference of translations that is accepted.
+         */
+        private double translationTolerance;
+
+        /**
+         * Largest norm of the linear part of the matrices, for the precision of {@code float} values.
+         */
+        private double largestNorm;
+
+        /**
+         * Whether something cannot be written exactly.
+         */
+        private boolean inexact;
+
+        /**
+         * Constructor.
+         *
+         * @param channels channels of the node.
+         * @param node     index of the node.
+         * @param duration duration of the animation.
+         */
+<span class="fc" id="L241">        private Conversion(final List&lt;AnimationChannel&gt; channels, final int node, final double duration) {</span>
+<span class="fc" id="L242">            this.channels = channels;</span>
+<span class="fc" id="L243">            this.node = node;</span>
+<span class="fc" id="L244">            this.duration = duration;</span>
+<span class="fc" id="L245">            sampler = new AnimationSampler(scene, new Animation(null, channels));</span>
+<span class="fc" id="L246">        }</span>
+
+        @Override
+        public int minimumDepth(final double from, final double to) {
+<span class="fc" id="L250">            var total = 0.0;</span>
+<span class="fc bfc" id="L251" title="All 2 branches covered.">            for (var i = 0; i &lt; channels.size(); i++) {</span>
+<span class="fc" id="L252">                total += sweptAngle(i, from, to);</span>
+            }
+            // rounding errors must not add a level
+<span class="fc" id="L255">            final var parts = Math.ceil(total / MAX_ANGLE_STEP - FLOAT_TOLERANCE);</span>
+<span class="fc" id="L256">            var depth = GLTFTrackSampler.MIN_DEPTH;</span>
+<span class="fc bfc" id="L257" title="All 4 branches covered.">            while (depth &lt; GLTFTrackSampler.MAX_DEPTH &amp;&amp; (1 &lt;&lt; depth) &lt; parts) {</span>
+<span class="fc" id="L258">                depth++;</span>
+            }
+<span class="fc bfc" id="L260" title="All 2 branches covered.">            inexact |= (1 &lt;&lt; depth) &lt; parts;</span>
+<span class="fc" id="L261">            return depth;</span>
+        }
+
+        @Override
+        public boolean isLinear(final double[] from, final double[] to, final double fraction,
+                                final double[] actual) {
+            // a matrix with a scale of 0 takes the axes that it does not give from the other end
+<span class="fc" id="L268">            var start = GLTFTransforms.decompose(from, null);</span>
+<span class="fc" id="L269">            var end = GLTFTransforms.decompose(to, start);</span>
+<span class="pc bpc" id="L270" title="1 of 4 branches missed.">            if (start.isDegenerate() &amp;&amp; !end.isDegenerate()) {</span>
+<span class="fc" id="L271">                end = GLTFTransforms.decompose(to, null);</span>
+<span class="fc" id="L272">                start = GLTFTransforms.decompose(from, end);</span>
+            }
+
+<span class="fc" id="L275">            final var rotation = new double[QUATERNION_LENGTH];</span>
+<span class="fc" id="L276">            final var first = start.getRotation();</span>
+<span class="fc" id="L277">            final var second = end.getRotation();</span>
+<span class="fc" id="L278">            Quaternion.slerp(first, 0, second, 0, fraction, rotation, 0);</span>
+<span class="fc" id="L279">            final var interpolated = new double[Transform4x4.MATRIX_LENGTH];</span>
+<span class="fc" id="L280">            Transform4x4.compose(lerp(start.getTranslation(), end.getTranslation(), fraction), 0, rotation, 0,</span>
+<span class="fc" id="L281">                    lerp(start.getScale(), end.getScale(), fraction), 0, interpolated, 0);</span>
+
+<span class="fc" id="L283">            final var exact = GLTFTransforms.decompose(actual, null);</span>
+<span class="fc bfc" id="L284" title="All 2 branches covered.">            inexact |= !exact.isExact();</span>
+<span class="fc" id="L285">            final var expected = new double[Transform4x4.MATRIX_LENGTH];</span>
+<span class="fc" id="L286">            exact.getMatrix(expected);</span>
+
+<span class="fc" id="L288">            var difference = 0.0;</span>
+<span class="fc" id="L289">            var norm = 0.0;</span>
+<span class="fc bfc" id="L290" title="All 2 branches covered.">            for (var column = 0; column &lt; VECTOR_LENGTH; column++) {</span>
+<span class="fc bfc" id="L291" title="All 2 branches covered.">                for (var row = 0; row &lt; VECTOR_LENGTH; row++) {</span>
+<span class="fc" id="L292">                    final var i = column * MATRIX_SIZE + row;</span>
+<span class="fc" id="L293">                    difference += (interpolated[i] - expected[i]) * (interpolated[i] - expected[i]);</span>
+<span class="fc" id="L294">                    norm += expected[i] * expected[i];</span>
+                }
+            }
+<span class="fc bfc" id="L297" title="All 2 branches covered.">            for (var i = MATRIX_SIZE * VECTOR_LENGTH; i &lt; Transform4x4.MATRIX_LENGTH - 1; i++) {</span>
+<span class="fc bfc" id="L298" title="All 2 branches covered.">                if (Math.abs(interpolated[i] - expected[i]) &gt; translationTolerance) {</span>
+<span class="fc" id="L299">                    return false;</span>
+                }
+            }
+<span class="fc bfc" id="L302" title="All 2 branches covered.">            return Math.sqrt(difference) &lt;= GLTFTrackSampler.RELATIVE_TOLERANCE * Math.sqrt(norm)</span>
+                    + FLOAT_TOLERANCE * largestNorm;
+        }
+
+        /**
+         * Creates the tracks.
+         *
+         * @param lost set where losses are added.
+         * @return the tracks.
+         */
+        private Tracks run(final Set&lt;GeometryFeature&gt; lost) {
+<span class="fc" id="L313">            final var breakpoints = channels.stream().flatMapToDouble(channel -&gt; Arrays.stream(channel.getTimes()))</span>
+<span class="fc" id="L314">                    .sorted().distinct().toArray();</span>
+<span class="fc" id="L315">            final var jumps = GLTFTrackConverter.stepJumps(channels, breakpoints);</span>
+<span class="fc" id="L316">            measure(breakpoints);</span>
+<span class="fc" id="L317">            final var keyframes = GLTFTrackSampler.keyframes(this::evaluate, Transform4x4.MATRIX_LENGTH, breakpoints,</span>
+                    jumps, duration, this);
+
+<span class="fc" id="L320">            final var rest = GLTFTransforms.rest(scene.getNode(node).getLocalTransform());</span>
+<span class="fc" id="L321">            final var transforms = decompose(keyframes.values(), rest);</span>
+<span class="fc" id="L322">            final var count = transforms.length;</span>
+<span class="fc" id="L323">            final var times = new double[count];</span>
+<span class="fc" id="L324">            final var translations = new double[count * VECTOR_LENGTH];</span>
+<span class="fc" id="L325">            final var rotations = new double[count * QUATERNION_LENGTH];</span>
+<span class="fc" id="L326">            final var scales = new double[count * VECTOR_LENGTH];</span>
+<span class="fc bfc" id="L327" title="All 2 branches covered.">            for (var k = 0; k &lt; count; k++) {</span>
+<span class="fc" id="L328">                times[k] = keyframes.times()[k];</span>
+<span class="fc bfc" id="L329" title="All 2 branches covered.">                inexact |= !transforms[k].isExact();</span>
+<span class="fc" id="L330">                System.arraycopy(transforms[k].getTranslation(), 0, translations, k * VECTOR_LENGTH, VECTOR_LENGTH);</span>
+<span class="fc" id="L331">                System.arraycopy(transforms[k].getRotation(), 0, rotations, k * QUATERNION_LENGTH,</span>
+                        QUATERNION_LENGTH);
+<span class="fc" id="L333">                System.arraycopy(transforms[k].getScale(), 0, scales, k * VECTOR_LENGTH, VECTOR_LENGTH);</span>
+            }
+<span class="fc bfc" id="L335" title="All 2 branches covered.">            if (inexact) {</span>
+<span class="fc" id="L336">                lost.add(GeometryFeature.ANIMATIONS);</span>
+            }
+<span class="fc" id="L338">            return new Tracks(track(times, translations, rest.getTranslation(), false),</span>
+<span class="fc" id="L339">                    track(times, rotations, rest.getRotation(), true),</span>
+<span class="fc" id="L340">                    track(times, scales, rest.getScale(), false));</span>
+        }
+
+        /**
+         * Decomposes the matrices of the keyframes. Each one is close to the previous one, except those with a scale of
+         * 0, which are close to the next one if it does not have any.
+         *
+         * @param matrices matrices of the keyframes.
+         * @param rest     rest transform, which the first keyframe is close to.
+         * @return the transforms.
+         */
+        private GLTFTransforms[] decompose(final List&lt;double[]&gt; matrices, final GLTFTransforms rest) {
+<span class="fc" id="L352">            final var count = matrices.size();</span>
+<span class="fc" id="L353">            final var result = new GLTFTransforms[count];</span>
+<span class="fc" id="L354">            var reference = rest;</span>
+<span class="fc bfc" id="L355" title="All 2 branches covered.">            for (var k = 0; k &lt; count; k++) {</span>
+<span class="fc" id="L356">                var transform = GLTFTransforms.decompose(matrices.get(k), reference);</span>
+<span class="fc bfc" id="L357" title="All 4 branches covered.">                if (transform.isDegenerate() &amp;&amp; k + 1 &lt; count) {</span>
+<span class="fc" id="L358">                    final var next = GLTFTransforms.decompose(matrices.get(k + 1), reference);</span>
+<span class="pc bpc" id="L359" title="1 of 2 branches missed.">                    if (!next.isDegenerate()) {</span>
+<span class="fc" id="L360">                        transform = GLTFTransforms.decompose(matrices.get(k), next);</span>
+                    }
+                }
+<span class="fc" id="L363">                result[k] = transform;</span>
+<span class="fc" id="L364">                reference = transform;</span>
+            }
+<span class="fc" id="L366">            return result;</span>
+        }
+
+        /**
+         * Creates a linear track, unless it always has the rest value.
+         *
+         * @param times    times of the keyframes.
+         * @param values   values of the keyframes.
+         * @param rest     rest value.
+         * @param rotation whether they are quaternions (a, b, c, d).
+         * @return the track, or null.
+         */
+        private GLTFTrack track(final double[] times, final double[] values, final double[] rest,
+                                final boolean rotation) {
+<span class="fc bfc" id="L380" title="All 2 branches covered.">            return isConstant(values, rest, rotation) ? null</span>
+<span class="fc" id="L381">                    : GLTFTrack.of(GLTFTrack.Interpolation.LINEAR, rest.length, rotation, times, values, null, null);</span>
+        }
+
+        /**
+         * Sets the tolerances from the values of the matrices between the breakpoints that are written.
+         *
+         * @param breakpoints times of all the keyframes.
+         */
+        private void measure(final double[] breakpoints) {
+<span class="fc" id="L390">            final var minimum = new double[]{Double.MAX_VALUE, Double.MAX_VALUE, Double.MAX_VALUE};</span>
+<span class="fc" id="L391">            final var maximum = new double[]{-Double.MAX_VALUE, -Double.MAX_VALUE, -Double.MAX_VALUE};</span>
+<span class="fc" id="L392">            final var values = new double[Transform4x4.MATRIX_LENGTH];</span>
+<span class="fc" id="L393">            var magnitude = 0.0;</span>
+<span class="fc bfc" id="L394" title="All 2 branches covered.">            for (var k = 0; k &lt; breakpoints.length; k++) {</span>
+<span class="fc" id="L395">                final var from = breakpoints[k];</span>
+<span class="fc" id="L396">                final var to = breakpoints[Math.min(k + 1, breakpoints.length - 1)];</span>
+<span class="fc bfc" id="L397" title="All 2 branches covered.">                for (var j = 0; j &lt; SEGMENT_SAMPLES; j++) {</span>
+<span class="fc" id="L398">                    evaluate(Math.clamp(from + (to - from) * j / SEGMENT_SAMPLES, 0.0, Math.max(duration, 0.0)),</span>
+                            values);
+<span class="fc" id="L400">                    var norm = 0.0;</span>
+<span class="fc bfc" id="L401" title="All 2 branches covered.">                    for (var i = 0; i &lt; MATRIX_SIZE * VECTOR_LENGTH; i++) {</span>
+<span class="fc" id="L402">                        norm += values[i] * values[i];</span>
+                    }
+<span class="fc" id="L404">                    largestNorm = Math.max(largestNorm, Math.sqrt(norm));</span>
+<span class="fc bfc" id="L405" title="All 2 branches covered.">                    for (var i = 0; i &lt; VECTOR_LENGTH; i++) {</span>
+<span class="fc" id="L406">                        final var value = values[MATRIX_SIZE * VECTOR_LENGTH + i];</span>
+<span class="fc" id="L407">                        minimum[i] = Math.min(minimum[i], value);</span>
+<span class="fc" id="L408">                        maximum[i] = Math.max(maximum[i], value);</span>
+<span class="fc" id="L409">                        magnitude = Math.max(magnitude, Math.abs(value));</span>
+                    }
+                }
+            }
+<span class="fc" id="L413">            var range = 0.0;</span>
+<span class="fc bfc" id="L414" title="All 2 branches covered.">            for (var i = 0; i &lt; VECTOR_LENGTH; i++) {</span>
+<span class="fc" id="L415">                range = Math.max(range, maximum[i] - minimum[i]);</span>
+            }
+<span class="fc" id="L417">            translationTolerance = Math.max(range * GLTFTrackSampler.RELATIVE_TOLERANCE, magnitude * FLOAT_TOLERANCE);</span>
+<span class="fc" id="L418">        }</span>
+
+        /**
+         * Gets the local matrix of the node.
+         *
+         * @param time   time in seconds.
+         * @param result array where the 16 values are written.
+         * @throws IllegalArgumentException if a value does not fit in a {@code float}.
+         */
+        private void evaluate(final double time, final double[] result) {
+<span class="fc" id="L428">            sampler.sample(time, pose);</span>
+<span class="fc" id="L429">            pose.getLocalMatrix(node, matrix, 0);</span>
+<span class="fc bfc" id="L430" title="All 2 branches covered.">            for (var i = 0; i &lt; matrix.length; i++) {</span>
+<span class="fc bfc" id="L431" title="All 2 branches covered.">                if (!Float.isFinite(matrix[i])) {</span>
+<span class="fc" id="L432">                    throw new IllegalArgumentException(&quot;the matrix of node &quot; + node + &quot; does not fit in float values&quot;);</span>
+                }
+<span class="fc" id="L434">                result[i] = matrix[i];</span>
+            }
+<span class="fc" id="L436">        }</span>
+
+        /**
+         * Gets the angle that a channel turns in an interval. Channels that do not animate a rotation do not turn.
+         *
+         * @param index index of the channel.
+         * @param from  start of the interval.
+         * @param to    end of the interval.
+         * @return angle in radians.
+         */
+        private double sweptAngle(final int index, final double from, final double to) {
+<span class="fc" id="L447">            final var channel = channels.get(index);</span>
+<span class="fc" id="L448">            final var target = channel.getTarget();</span>
+<span class="fc" id="L449">            final var operation = scene.getNode(node).getLocalTransform().getOperations().get(target.getOperation());</span>
+<span class="fc" id="L450">            final var type = operation.getType();</span>
+<span class="fc" id="L451">            final var first = target.getFirstComponent();</span>
+<span class="fc bfc" id="L452" title="All 2 branches covered.">            final var axisAngle = type == TransformOperation.Type.AXIS_ROTATION</span>
+                    // the angle follows the three values of the axis
+<span class="pc bpc" id="L454" title="1 of 2 branches missed.">                    &amp;&amp; first + channel.getComponentCount() &gt; VECTOR_LENGTH;</span>
+<span class="fc bfc" id="L455" title="All 4 branches covered.">            if (!axisAngle &amp;&amp; type != TransformOperation.Type.QUATERNION_ROTATION) {</span>
+<span class="fc" id="L456">                return 0.0;</span>
+            }
+<span class="fc" id="L458">            final var previous = operation.getValues();</span>
+<span class="fc" id="L459">            final var current = previous.clone();</span>
+<span class="fc" id="L460">            sampler.sampleChannel(index, from, previous, first);</span>
+<span class="fc" id="L461">            var result = 0.0;</span>
+<span class="fc bfc" id="L462" title="All 2 branches covered.">            for (var j = 1; j &lt;= SEGMENT_SAMPLES; j++) {</span>
+                // the value of the end is that before a jump
+<span class="fc bfc" id="L464" title="All 2 branches covered.">                final var time = j == SEGMENT_SAMPLES ? Math.nextDown(to) : from + (to - from) * j / SEGMENT_SAMPLES;</span>
+<span class="fc" id="L465">                sampler.sampleChannel(index, time, current, first);</span>
+<span class="fc bfc" id="L466" title="All 2 branches covered.">                result += axisAngle ? Math.abs(current[VECTOR_LENGTH] - previous[VECTOR_LENGTH])</span>
+<span class="fc" id="L467">                        : angle(previous, current);</span>
+<span class="fc" id="L468">                System.arraycopy(current, 0, previous, 0, current.length);</span>
+            }
+<span class="fc" id="L470">            return result;</span>
+        }
+
+        /**
+         * Interpolates two vectors.
+         *
+         * @param from     first vector.
+         * @param to       second vector.
+         * @param fraction position between them.
+         * @return a new vector.
+         */
+        private double[] lerp(final double[] from, final double[] to, final double fraction) {
+<span class="fc" id="L482">            final var result = new double[from.length];</span>
+<span class="fc bfc" id="L483" title="All 2 branches covered.">            for (var i = 0; i &lt; from.length; i++) {</span>
+<span class="fc" id="L484">                result[i] = from[i] + (to[i] - from[i]) * fraction;</span>
+            }
+<span class="fc" id="L486">            return result;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

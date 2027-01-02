@@ -1,0 +1,294 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>USDAFrames.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.usd</a> &gt; <span class="el_source">USDAFrames.java</span></div><h1>USDAFrames.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.usd;
+
+import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.List;
+import java.util.Map;
+import java.util.NavigableMap;
+import java.util.TreeMap;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.DoubleConsumer;
+
+/**
+ * Receiver of the time samples of {@code points} or {@code normals} of a geometry prim, which are staged as they arrive,
+ * so that no sample is ever in the heap.
+ * &lt;p&gt;
+ * An animated reading writes every sample in a staging that only holds frames, and keeps in the heap the time, the
+ * position and the number of elements of each one. While the attribute has no default value, the earliest sample is also
+ * written in the staging of the layer, to be used as that value; as the staging can only grow and the samples can be in
+ * any order, a sample that is earlier than all the previous ones is written there too. If a time is repeated, the last
+ * sample wins.
+ * &lt;p&gt;
+ * Nothing fails while the samples are read, as only the prim knows which ones are used: {@link #problem()} tells what is
+ * wrong with them when the prim ends. Every frame starts at a multiple of the size of an element, whatever is wrong with
+ * the previous ones.
+ */
+final class USDAFrames implements USDAParser.TimeSampleSink {
+
+    /**
+     * Number of floats of an element.
+     */
+    private static final int COMPONENTS = 3;
+
+    /**
+     * Start of the messages about what is wrong with the samples.
+     */
+    private static final String ARRAY_PREFIX = &quot;Array '&quot;;
+
+    /**
+     * Name of the attribute.
+     */
+    private final String name;
+
+    /**
+     * Staging of the arrays of the layer.
+     */
+    private final ChunkStaging layer;
+
+    /**
+     * Staging of the frames, or null in a static reading.
+     */
+    private final ChunkStaging frames;
+
+    /**
+     * Tells whether the attribute has a default value.
+     */
+    private final BooleanSupplier hasDefault;
+
+    /**
+     * Receives the time of each sample.
+     */
+    private final DoubleConsumer times;
+
+    /**
+     * Receives the metadata of the samples.
+     */
+    private final Consumer&lt;Map&lt;String, Object&gt;&gt; metadata;
+
+    /**
+     * Frames of the samples by their time.
+     */
+<span class="fc" id="L88">    private final NavigableMap&lt;Double, Sample&gt; samples = new TreeMap&lt;&gt;();</span>
+
+    /**
+     * Earliest sample written in the staging of the layer, or null if there is none.
+     */
+    private Sample earliest;
+
+    /**
+     * Time of the sample that is being read.
+     */
+    private double time;
+
+    /**
+     * Position of the sample that is being read in the staging of the frames.
+     */
+    private long frameOffset;
+
+    /**
+     * Position of the sample that is being read in the staging of the layer.
+     */
+    private long layerOffset;
+
+    /**
+     * Number of floats of the sample that is being read.
+     */
+    private long count;
+
+    /**
+     * True if the sample that is being read is written in the staging of the layer.
+     */
+    private boolean inLayer;
+
+    /**
+     * True if the sample that is being read is blocked.
+     */
+    private boolean blocked;
+
+    /**
+     * What is wrong with the values of the sample that is being read, or null.
+     */
+    private String invalid;
+
+    /**
+     * Constructor.
+     *
+     * @param name       name of the attribute.
+     * @param layer      staging of the arrays of the layer.
+     * @param frames     staging of the frames, which has been started, or null in a static reading.
+     * @param hasDefault tells whether the attribute has a default value.
+     * @param times      receives the time of each sample.
+     * @param metadata   receives the metadata of the samples.
+     */
+    USDAFrames(final String name, final ChunkStaging layer, final ChunkStaging frames,
+               final BooleanSupplier hasDefault, final DoubleConsumer times,
+<span class="fc" id="L142">               final Consumer&lt;Map&lt;String, Object&gt;&gt; metadata) {</span>
+<span class="fc" id="L143">        this.name = name;</span>
+<span class="fc" id="L144">        this.layer = layer;</span>
+<span class="fc" id="L145">        this.frames = frames;</span>
+<span class="fc" id="L146">        this.hasDefault = hasDefault;</span>
+<span class="fc" id="L147">        this.times = times;</span>
+<span class="fc" id="L148">        this.metadata = metadata;</span>
+<span class="fc" id="L149">    }</span>
+
+    @Override
+    public void begin(final double newTime) {
+        // adding zero turns -0.0 into 0.0, which are the same time
+<span class="fc" id="L154">        time = newTime + 0.0;</span>
+<span class="fc" id="L155">        count = 0;</span>
+<span class="fc" id="L156">        blocked = false;</span>
+<span class="fc" id="L157">        invalid = null;</span>
+<span class="fc bfc" id="L158" title="All 6 branches covered.">        inLayer = !hasDefault.getAsBoolean() &amp;&amp; (earliest == null || time &lt;= earliest.frame().time());</span>
+<span class="fc bfc" id="L159" title="All 2 branches covered.">        frameOffset = frames != null ? frames.position() : 0;</span>
+<span class="fc" id="L160">        layerOffset = layer.position();</span>
+<span class="fc" id="L161">        times.accept(time);</span>
+<span class="fc" id="L162">    }</span>
+
+    @Override
+    public void integer(final long value) {
+<span class="fc" id="L166">        put(value);</span>
+<span class="fc" id="L167">    }</span>
+
+    @Override
+    public void number(final double value) {
+<span class="fc" id="L171">        put(value);</span>
+<span class="fc" id="L172">    }</span>
+
+    @Override
+    public void value(final Object value) {
+        // the only value of a numeric sample that is not a number is None
+<span class="fc" id="L177">        blocked = true;</span>
+<span class="fc" id="L178">    }</span>
+
+    @Override
+    public void endSample() {
+<span class="fc" id="L182">        var problem = invalid;</span>
+<span class="fc bfc" id="L183" title="All 4 branches covered.">        if (problem == null &amp;&amp; count % COMPONENTS != 0) {</span>
+<span class="fc" id="L184">            problem = ARRAY_PREFIX + name + &quot;' has &quot; + count + &quot; values, which are not whole elements of &quot; + COMPONENTS;</span>
+        }
+<span class="fc" id="L186">        final var frame = new USDAModel.Frame(time, frameOffset, count / COMPONENTS);</span>
+<span class="fc bfc" id="L187" title="All 2 branches covered.">        if (inLayer) {</span>
+<span class="fc" id="L188">            earliest = new Sample(new USDAModel.Frame(time, layerOffset, frame.elements()), problem, blocked);</span>
+        }
+<span class="fc bfc" id="L190" title="All 2 branches covered.">        if (frames != null) {</span>
+<span class="fc" id="L191">            align();</span>
+<span class="fc bfc" id="L192" title="All 2 branches covered.">            final var blockedProblem = blocked ? ARRAY_PREFIX + name + &quot;' has a blocked sample (None)&quot; : problem;</span>
+<span class="fc" id="L193">            samples.put(time, new Sample(frame, blockedProblem, blocked));</span>
+        }
+<span class="fc" id="L195">    }</span>
+
+    @Override
+    public void end(final Map&lt;String, Object&gt; sampleMetadata) {
+<span class="fc" id="L199">        metadata.accept(sampleMetadata);</span>
+<span class="fc" id="L200">    }</span>
+
+    /**
+     * Tells what is wrong with the samples that a reading uses: every one in an animated reading, and only the earliest
+     * one in a static reading of an attribute without default value.
+     *
+     * @return message of the problem of the first one that is wrong, or null if all of them are right.
+     */
+    String problem() {
+<span class="fc bfc" id="L209" title="All 2 branches covered.">        if (frames == null) {</span>
+<span class="fc bfc" id="L210" title="All 2 branches covered.">            return earliest != null ? earliest.problem() : null;</span>
+        }
+<span class="fc bfc" id="L212" title="All 2 branches covered.">        return samples.values().stream().filter(sample -&gt; sample.problem() != null).map(Sample::problem)</span>
+<span class="fc" id="L213">                .findFirst().orElse(null);</span>
+    }
+
+    /**
+     * Gets the value that the earliest sample gives to an attribute without default value.
+     *
+     * @param interpolation interpolation of the attribute.
+     * @return position in the staging of the layer, or null if there are no samples or the earliest one is blocked.
+     */
+    USDAModel.StagedArray earliest(final USDAModel.Interpolation interpolation) {
+<span class="fc bfc" id="L223" title="All 4 branches covered.">        if (earliest == null || earliest.blocked()) {</span>
+<span class="fc" id="L224">            return null;</span>
+        }
+<span class="fc" id="L226">        return new USDAModel.StagedArray(earliest.frame().offset(), earliest.frame().elements() * COMPONENTS,</span>
+                COMPONENTS, interpolation, null);
+    }
+
+    /**
+     * Gets the frames of an animated reading.
+     *
+     * @return frames in the order of their times, empty in a static reading.
+     */
+    List&lt;USDAModel.Frame&gt; frames() {
+<span class="fc" id="L236">        return samples.values().stream().map(Sample::frame).toList();</span>
+    }
+
+    /**
+     * Writes a value of the sample that is being read where it is needed.
+     *
+     * @param value value.
+     */
+    private void put(final double value) {
+<span class="fc bfc" id="L245" title="All 4 branches covered.">        if (frames == null &amp;&amp; !inLayer) {</span>
+<span class="fc" id="L246">            return;</span>
+        }
+<span class="fc" id="L248">        final var converted = (float) value;</span>
+<span class="pc bpc" id="L249" title="1 of 4 branches missed.">        if (!Float.isFinite(converted) &amp;&amp; invalid == null) {</span>
+<span class="fc" id="L250">            invalid = ARRAY_PREFIX + name + &quot;' has a value that is not finite: &quot; + value;</span>
+        }
+<span class="fc bfc" id="L252" title="All 2 branches covered.">        if (frames != null) {</span>
+<span class="fc" id="L253">            write(frames, converted);</span>
+        }
+<span class="fc bfc" id="L255" title="All 2 branches covered.">        if (inLayer) {</span>
+<span class="fc" id="L256">            write(layer, converted);</span>
+        }
+<span class="fc" id="L258">        count++;</span>
+<span class="fc" id="L259">    }</span>
+
+    /**
+     * Completes the last element of a frame that has part of one, so that the next frame is aligned.
+     */
+    private void align() {
+<span class="fc bfc" id="L265" title="All 4 branches covered.">        for (var i = count % COMPONENTS; i != 0 &amp;&amp; i &lt; COMPONENTS; i++) {</span>
+<span class="fc" id="L266">            write(frames, 0.0f);</span>
+        }
+<span class="fc" id="L268">    }</span>
+
+    /**
+     * Writes a value in a staging.
+     *
+     * @param staging staging.
+     * @param value   value.
+     */
+    private static void write(final ChunkStaging staging, final float value) {
+        try {
+<span class="fc" id="L278">            staging.putFloat(value);</span>
+<span class="nc" id="L279">        } catch (final IOException e) {</span>
+<span class="nc" id="L280">            throw new UncheckedIOException(e);</span>
+<span class="fc" id="L281">        }</span>
+<span class="fc" id="L282">    }</span>
+
+    /**
+     * Sample that has been staged.
+     *
+     * @param frame   its time, position and number of elements.
+     * @param problem what is wrong with it, or null.
+     * @param blocked true if it is blocked.
+     */
+<span class="fc" id="L291">    private record Sample(USDAModel.Frame frame, String problem, boolean blocked) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

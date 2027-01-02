@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>COLLADA Format :: Irurueta Geometry I/O</title>
+    <meta name="description" content="How to read COLLADA (.dae) files in Java with COLLADAReader: geometries, scene graph flattening or hierarchy, node animations and clips, skin and morph controllers, cameras, animated material colours, textures, units and up axis, what is skipped or rejected and the limits.">
+    <meta name="keywords" content="COLLADA format, COLLADAReader, .dae, scene graph, COLLADA animation, animation clips, COLLADA skin, skeleton, joint weights, COLLADA morph, morph targets, morph weights, lookat, COLLADA camera, AnimatableReader, getMetersPerUnit, getUpAxis, Java COLLADA reader, 3D mesh reading">
+    <meta name="generator" content="Antora 3.2.2">
+    <link rel="stylesheet" href="../../_/css/site.css">
+    <link rel="stylesheet" href="../../pagefind/pagefind-ui.css">
+    <link rel="stylesheet" href="../../_/css/pagefind-site.css">
+<link rel="icon" type="image/svg+xml" href="../../_/img/logo.svg">
+  </head>
+  <body class="article">
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'; mermaid.initialize({"startOnLoad":true}); </script><header class="header">
+  <nav class="navbar">
+    <div class="navbar-brand">
+      <a class="navbar-item" href="../.."><img src="../../_/img/logo.svg" alt="Irurueta Geometry I/O" class="navbar-brand-logo">Irurueta Geometry I/O</a>
+      <div class="navbar-item search hide-for-print">
+        <div id="search"></div>
+      </div>
+    </div>
+  </nav>
+</header>
+<div class="body">
+<div class="nav-container" data-component="irurueta-geometry-io" data-version="1.7.1">
+  <aside class="nav">
+    <div class="panels">
+<div class="nav-panel-menu is-active" data-panel="menu">
+  <nav class="nav-menu">
+    <button class="nav-menu-toggle" aria-label="Toggle expand/collapse all" style="display: none"></button>
+    <h3 class="title"><a href="index.html">Irurueta Geometry I/O</a></h3>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="0">
+<ul class="nav-list">
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="index.html">Overview</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="whats-new.html">What&#8217;s New</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="installation.html">Installation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Supported formats</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-obj.html">OBJ</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-stl.html">STL</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-ply.html">PLY</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-binary.html">Binary (v3 and v2)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-json.html">JSON</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-gltf.html">glTF (GLB and gltf)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3mf.html">3MF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3ds.html">3DS (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-usdz.html">USD (USDZ, USDA and USDC)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-xyz.html">XYZ (XYZ, PTS, ASC and TXT)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-pcd.html">PCD</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-las.html">LAS</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-e57.html">E57</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-off.html">OFF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-vtk.html">VTK (legacy and XML PolyData)</a>
+  </li>
+  <li class="nav-item is-current-page" data-depth="2">
+    <a class="nav-link" href="format-collada.html">COLLADA (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-dxf.html">DXF (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-x3d.html">VRML and X3D (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-splats.html">Gaussian splats (PLY, SPLAT and SPZ)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-sfm.html">Structure from Motion (COLMAP, NVM, Bundler and Meshroom)</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="conversion.html">Format conversion</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="simplification.html">Mesh simplification</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="animations.html">Scene hierarchy and animation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="reference.html">Reference</a>
+  </li>
+</ul>
+  </li>
+</ul>
+  </nav>
+</div>
+<div class="nav-panel-explore" data-panel="explore">
+  <div class="context">
+    <span class="title">Irurueta Geometry I/O</span>
+    <span class="version">1.7.1</span>
+  </div>
+  <ul class="components">
+    <li class="component is-current">
+      <div class="title"><a href="index.html">Irurueta Geometry I/O</a></div>
+      <ul class="versions">
+        <li class="version is-current is-latest">
+          <a href="index.html">1.7.1</a>
+        </li>
+      </ul>
+    </li>
+  </ul>
+</div>
+    </div>
+  </aside>
+</div>
+<main class="article">
+<div class="toolbar" role="navigation">
+<button class="nav-toggle"></button>
+  <a href="index.html" class="home-link"></a>
+<nav class="breadcrumbs" aria-label="breadcrumbs">
+  <ul>
+    <li><a href="index.html">Irurueta Geometry I/O</a></li>
+    <li>Supported formats</li>
+    <li><a href="format-collada.html">COLLADA (read only)</a></li>
+  </ul>
+</nav>
+<div class="edit-this-page"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/edit/develop/docs/modules/ROOT/pages/format-collada.adoc">Edit this Page</a></div>
+</div>
+  <div class="content">
+<aside class="toc sidebar" data-title="Contents" data-levels="2">
+  <div class="toc-menu"></div>
+</aside>
+<article class="doc" data-pagefind-body>
+<span data-pagefind-filter="component[data-component]" data-component="Irurueta Geometry I/O" hidden></span>
+<h1 class="page">COLLADA Format</h1>
+<div id="preamble">
+<div class="sectionbody">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+This documentation was generated with the assistance of AI. Please report any inaccuracies.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>COLLADA (<code>.dae</code>, versions 1.4 and 1.5) is read by <code>COLLADAReader</code>. It is a source of every writer, but there is no COLLADA
+writer. What each conversion keeps and loses is in <a href="conversion.html" class="xref page">Format conversion</a>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_reading_a_collada_file"><a class="anchor" href="#_reading_a_collada_file"></a>Reading a COLLADA file</h2>
+<div class="sectionbody">
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var reader = new COLLADAReader(new File("scene.dae"));
+final var it = reader.read();
+while (it.hasNext()) {
+    final var chunk = it.next();
+    // chunk.getName() is the name of the node, or of the geometry
+}
+final double metersPerUnit = reader.getMetersPerUnit(); // available once the document is read
+final COLLADAUpAxis upAxis = reader.getUpAxis();</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p><code>COLLADAReader</code> has the same eight constructors as <code>STLReader</code>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_detection"><a class="anchor" href="#_detection"></a>Detection</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>isValidFile()</code> is <code>true</code> when the root element is <code>COLLADA</code>. The extension <code>.dae</code> is used when the content is not recognised.
+The value of the format is <code>GeometryFormat.COLLADA</code>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_what_is_read"><a class="anchor" href="#_what_is_read"></a>What is read</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p><code>library_geometries</code>: <code>mesh</code> with <code>source</code> (<code>float_array</code> with its <code>accessor</code> <code>offset</code> and <code>stride</code>), <code>vertices</code>, and <code>triangles</code>,
+<code>polylist</code>, <code>polygons</code> (<code>ph</code> is read without its holes), <code>tristrips</code>, <code>trifans</code>, <code>lines</code> and <code>linestrips</code>. Inputs: <code>VERTEX</code>
+(<code>POSITION</code>, and also <code>NORMAL</code>, <code>TEXCOORD</code> and <code>COLOR</code> inside <code>vertices</code>), <code>NORMAL</code>, <code>TEXCOORD</code> (the lowest <code>set</code>; the second is
+lost) and <code>COLOR</code>. Polygons are triangulated.</p>
+</li>
+<li>
+<p>Scene graph, flattened: <code>library_visual_scenes</code> and <code>library_nodes</code> with <code>matrix</code>, <code>translate</code>, <code>rotate</code>, <code>scale</code>, <code>skew</code> and
+<code>lookat</code> composed in order (see <a href="#_the_lookat_element">The lookat element</a>), <code>instance_geometry</code>, <code>instance_controller</code> (the source geometry with its
+<code>bind_shape_matrix</code>; with <a href="#_animated_reading">Animated reading</a>, also its <a href="#_skins_and_morph_targets">skin or morph</a>) and <code>instance_node</code> (a
+cycle is a <code>GeometryDataException</code>). Transforms are applied to the coordinates, so
+chunks carry none, and an instanced mesh gives chunks for each instance. Only the scene of <code>&lt;scene&gt;</code> is returned; without one,
+every geometry once. With <a href="#_animated_reading">Animated reading</a>, the hierarchy is kept instead.</p>
+</li>
+<li>
+<p>Materials: <code>profile_COMMON</code> with <code>phong</code>, <code>blinn</code>, <code>lambert</code> or <code>constant</code> (<code>ambient</code>, <code>diffuse</code>, <code>specular</code>, <code>emission</code>,
+<code>shininess</code>, <code>transparent</code> with <code>opaque</code> <code>A_ONE</code> or <code>RGB_ZERO</code>, and <code>transparency</code>), with <code>bind_material</code>. Material names are not
+kept. The diffuse texture is read by file name (<code>sampler2D</code>, <code>surface</code>, <code>image</code>, <code>init_from</code>, percent-decoded; only the file
+name of an absolute URI), and the writers get the image from their listener or next to the source.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_the_lookat_element"><a class="anchor" href="#_the_lookat_element"></a>The lookat element</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>A <code>lookat</code> places its node like a camera that stands at the eye and looks at the interest point: its matrix goes from the
+space of the camera (-Z towards the interest point, +Y up) to that of the parent. Its columns are right, up, minus the
+direction, and the eye as translation. This applies to static and to animated reading.</p>
+</div>
+<div class="admonitionblock warning">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-warning" title="Warning"></i>
+</td>
+<td class="content">
+<div class="paragraph">
+<p>Earlier versions used the inverse matrix (parent to camera), so files with a <code>lookat</code> now give different coordinates.</p>
+</div>
+</td>
+</tr>
+</table>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_coordinates_and_units"><a class="anchor" href="#_coordinates_and_units"></a>Coordinates and units</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Coordinates are returned as stored, with no change of units or up axis: the document declares them, and <code>getMetersPerUnit()</code> and
+<code>getUpAxis()</code> (<code>COLLADAUpAxis</code>) give them once it has been read, so the caller can scale or rotate the result.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_animated_reading"><a class="anchor" href="#_animated_reading"></a>Animated reading</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>COLLADAReader</code> is an <code>AnimatableReader</code>. Enable it before <code>read()</code> to keep the node hierarchy and to read the skins, the
+morph targets, the animations, the clips and the cameras. It is disabled by default, and then chunks are the same as before
+(except for <a href="#_the_lookat_element">The lookat element</a>): skin weights, morph targets, animations, clips and cameras are skipped without being
+parsed, and a skinned or morphed mesh is read in its bind shape.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var reader = new COLLADAReader(new File("scene.dae"));
+reader.setAnimationEnabled(true);      // throws LockedException while reading
+final var it = reader.read();
+final var scene = reader.getScene();   // available before the first chunk
+final var sampler = new AnimationSampler(scene, scene.getAnimations().get(0));
+final var pose = new ScenePose(scene);
+sampler.sample(0.5, pose);             // then pose.getGlobalMatrices, getMaterialColor, getViewMatrix...</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The renderer side (poses, sampler, playback, cameras, colours) is described in <a href="animations.html" class="xref page">Scene Hierarchy and Animation</a>. In short:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>the scene has a node for each node of the visual scene, with a copy of the subtree for each <code>instance_node</code>, named after its
+<code>name</code> or else its <code>id</code>. Its local transform is the list of its <code>matrix</code>, <code>translate</code>, <code>rotate</code>, <code>scale</code>, <code>skew</code> and <code>lookat</code>
+elements, as <code>TransformOperation</code> named after their <code>sid</code>. Without a <code>scene</code> there is an identity root node for each
+geometry. All nodes are visible;</p>
+</li>
+<li>
+<p>chunks keep the coordinates of their mesh, with the <code>bind_shape_matrix</code> of a controller applied, refer to their node
+(<code>DataChunk.getNode()</code>), and <code>getTransform()</code> is the global matrix of the node in the rest pose;</p>
+</li>
+<li>
+<p>the cameras that are instanced (<code>perspective</code> and <code>orthographic</code>) and the materials that the chunks use are elements of the
+scene. A node with several cameras gets an identity child for each one after the first;</p>
+</li>
+<li>
+<p><code>getScene()</code> is <code>null</code> until <code>read()</code> returns and after a failure, and it is kept after <code>close()</code>.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p><code>setInfluencesPerVertex</code> (4 by default) and <code>setMaxJointsInChunk</code> (unlimited by default) apply to the chunks of skinned
+meshes, and <code>setMaxVerticesInChunk</code> to every chunk, as in <a href="format-gltf.html#_skins" class="xref page">glTF</a> (see
+<a href="#_skins_and_morph_targets">Skins and morph targets</a>). They have no effect on a static reading.</p>
+</div>
+<div class="sect2">
+<h3 id="_animation_targets"><a class="anchor" href="#_animation_targets"></a>Animation targets</h3>
+<div class="paragraph">
+<p>The <code>target</code> of a channel is <code>id/sid</code>, optionally with more scoped ids in between (only the last one is searched), followed by
+nothing (the whole value), <code>.X</code>, <code>.Y</code>, <code>.Z</code>, <code>.ANGLE</code>, <code>.R</code>, <code>.G</code>, <code>.B</code>, <code>.A</code>, <code>(i)</code> or <code>(i)(j)</code>. The weights of a morph are
+the exception: their target has no <code>/</code>, see the table.</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 28.5714%;">
+<col style="width: 42.8571%;">
+<col style="width: 28.5715%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Target</th>
+<th class="tableblock halign-left valign-top">Read</th>
+<th class="tableblock halign-left valign-top">Gives</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>matrix</code>, <code>translate</code>, <code>rotate</code>, <code>scale</code>, <code>skew</code> or <code>lookat</code> of a node</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The whole element, or one of its values by <code>(i)</code>. <code>.X</code>, <code>.Y</code> and <code>.Z</code> of <code>translate</code>, <code>scale</code> and the axis of <code>rotate</code>;
+<code>.ANGLE</code> of <code>rotate</code> and <code>skew</code>; <code>(i)(j)</code> of a <code>matrix</code>, which is column <code>i</code> and row <code>j</code> (so <code>(3)(0)</code> is the X translation).
+Angles are in degrees in the file and radians in the scene.</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A channel of <code>Property.OPERATION</code> for each copy of the node</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>color</code> or <code>float</code> of <code>ambient</code>, <code>diffuse</code>, <code>specular</code>, <code>emission</code>, or a <code>newparam</code> that they use</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The whole colour or a member (the alpha is ignored)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>AMBIENT_COLOR</code>, <code>DIFFUSE_COLOR</code>, <code>SPECULAR_COLOR</code> or <code>EMISSIVE_COLOR</code> for each material that uses the effect</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>transparency</code> or <code>transparent</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Whole values or members that change the opacity, with the other one constant</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>OPACITY</code>, following <code>opaque</code> <code>A_ONE</code> or <code>RGB_ZERO</code></p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>xfov</code>, <code>yfov</code>, <code>aspect_ratio</code>, <code>znear</code>, <code>zfar</code>, <code>xmag</code>, <code>ymag</code> of a camera</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The value</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>HORIZONTAL_FIELD_OF_VIEW</code>, <code>VERTICAL_FIELD_OF_VIEW</code>, <code>ASPECT_RATIO</code>, <code>NEAR</code>, <code>FAR</code>, <code>HALF_WIDTH</code>, <code>HALF_HEIGHT</code>. With only
+one of <code>xmag</code> and <code>ymag</code>, animating it animates both half extents</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">The source of the weights of a <code>morph</code>, or its <code>float_array</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>id</code> for all the weights, <code>id(i)</code> for the weight that the accessor reads at position <code>i</code> of the array (its <code>offset</code> and
+<code>stride</code> count)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A channel of <code>Property.MORPH_WEIGHTS</code> for each node that has the weights of the controller, with the target
+<code>AnimationTarget.ofMorphWeights(node, firstWeight, weightCount)</code>. Each weight can have its own keyframe times</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p><strong>Skipped</strong>, without an error: targets that do not exist or that the scene does not model (lights, shininess, other values of
+controllers such as the joints, weights and matrices of a skin, an index of a morph weight that the accessor does not read,
+textures and <code>extra</code>), nodes, materials and cameras that are not part of the scene, the alpha of colours,
+values of <code>transparent</code> that do not give the opacity, a value of a camera that belongs to the other projection (<code>xmag</code> or <code>ymag</code>
+of a <code>perspective</code>, <code>xfov</code> or <code>yfov</code> of an <code>orthographic</code>), and a lone <code>.ANGLE</code> of a <code>rotate</code> whose axis is zero. A document without
+any usable channel gives no animations.</p>
+</div>
+<div class="paragraph">
+<p>A <code>rotate</code> whose axis is zero does not rotate, and keeps its angle: a channel that animates its axis rotates by that angle as
+soon as the axis is not zero.</p>
+</div>
+<div class="paragraph">
+<p><strong>Rejected</strong> with a <code>GeometryDataException</code>, and then <code>getScene()</code> is <code>null</code>:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>an interpolation other than <code>LINEAR</code>, <code>STEP</code>, <code>BEZIER</code> and <code>HERMITE</code>, such as <code>BSPLINE</code> or <code>CARDINAL</code> (the message has its name);</p>
+</li>
+<li>
+<p>wrong samplers, sources or keyframes: missing references, wrong accessors, times that are not finite or do not increase, wrong
+numbers of values, <code>BEZIER</code> or <code>HERMITE</code> without tangents;</p>
+</li>
+<li>
+<p>a value animated by two channels of the same animation, which includes animating both <code>transparency</code> and <code>transparent</code>;</p>
+</li>
+<li>
+<p>several members of <code>transparent</code> with <code>RGB_ZERO</code>;</p>
+</li>
+<li>
+<p>a field of view or the <code>aspect_ratio</code> of a camera that has both <code>xfov</code> and <code>yfov</code>, and the <code>aspect_ratio</code> of an orthographic
+camera, because they cannot be represented;</p>
+</li>
+<li>
+<p>a clip that refers to an animation that does not exist, or whose <code>end</code> is lower than its <code>start</code>;</p>
+</li>
+<li>
+<p>a camera that is used and has a missing or wrong value.</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_interpolations"><a class="anchor" href="#_interpolations"></a>Interpolations</h3>
+<div class="paragraph">
+<p>Each segment between two keyframes uses the interpolation of its first one (that of the last keyframe is ignored), and a sampler
+without <code>INTERPOLATION</code> is <code>LINEAR</code>. <code>LINEAR</code>, <code>STEP</code>, <code>BEZIER</code> and <code>HERMITE</code> can be mixed. Outputs with several values, matrices
+included, are interpolated value by value. A uniform sampler keeps its <code>AnimationChannel.Interpolation</code>; a mixed one becomes
+<code>BEZIER</code>, which represents <code>LINEAR</code> and <code>HERMITE</code> exactly, and a <code>STEP</code> segment is held with an extra keyframe just before its end.</p>
+</div>
+<div class="paragraph">
+<p><code>OUT_TANGENT</code> of a keyframe and <code>IN_TANGENT</code> of the next one are the two control points of a <code>BEZIER</code> segment, both absolute.
+<code>HERMITE</code> tangents are derivatives over the segment. Three layouts of tangents are read: one time followed by one value for each
+parameter, a time and a value for each parameter, or only values (the control times are then at one and two thirds of the
+segment).</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_clips"><a class="anchor" href="#_clips"></a>Clips</h3>
+<div class="paragraph">
+<p>There is one animation for each <code>animation_clip</code>, named after its <code>name</code> or <code>id</code>, with the times shifted so that it starts at 0
+and lasting <code>end - start</code>. <code>start</code> is 0 by default and <code>end</code> the last keyframe of its animations; keyframes that do not affect
+the clip are dropped. The animations that no clip uses form one more animation, at the end and without name. Without clips there
+is a single animation. An animation of the library includes the channels of the animations nested in it.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_cameras_and_opacity"><a class="anchor" href="#_cameras_and_opacity"></a>Cameras and opacity</h3>
+<div class="paragraph">
+<p><code>perspective</code> cameras are read from <code>optics/technique_common</code>. With <code>xfov</code> and <code>yfov</code>, the aspect ratio is
+<code>tan(xfov / 2) / tan(yfov / 2)</code>. With only <code>xfov</code>, the camera is defined by its horizontal field of view
+(<code>SceneCamera.perspectiveHorizontal</code>). A missing <code>zfar</code> is infinite. The <code>xmag</code> and <code>ymag</code> of an <code>orthographic</code> camera are half
+extents; with one of them and no <code>aspect_ratio</code> the camera is square.</p>
+</div>
+<div class="paragraph">
+<p>The opacity of a material is <code>AnimationChannel.Property.OPACITY</code>, from 0 to 1, given by <code>transparency</code> and <code>transparent</code>. It is
+independent of the base colour of PBR materials, and the <code>Material</code> of the chunks never changes.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_skins_and_morph_targets"><a class="anchor" href="#_skins_and_morph_targets"></a>Skins and morph targets</h3>
+<div class="paragraph">
+<p>With animated reading, a <code>skin</code> controller gives a <code>SceneSkin</code> of the scene with joint indices and weights in its chunks, and a
+<code>morph</code> controller gives <code>MorphTarget</code> in its chunks and weights in the node. A skin whose source is a morph gives chunks with
+both. The scene is played as described in <a href="animations.html#_skinned_meshes" class="xref page">skinned meshes</a> and
+<a href="animations.html#_morph_targets" class="xref page">morph targets</a>: <code>ChunkMorpher</code> and <code>ChunkSkinner</code> deform the chunks on the CPU, and a
+shader can do the same. The joints, weights and target positions follow the vertices when a mesh is divided into chunks.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var reader = new COLLADAReader(new File("character.dae"));
+reader.setAnimationEnabled(true);
+reader.setInfluencesPerVertex(4);   // the default
+reader.setMaxJointsInChunk(64);     // optional: every skinned chunk then has a joint palette
+final var it = reader.read();
+final var scene = reader.getScene(); // scene.getSkins()</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>The values of the sources of a controller, such as inverse bind matrices and morph weights, are read with <code>float</code> precision.</p>
+</div>
+<div class="sect3">
+<h4 id="_skins"><a class="anchor" href="#_skins"></a>Skins</h4>
+<div class="ulist">
+<ul>
+<li>
+<p>The joints are those of the <code>JOINT</code> input of <code>vertex_weights</code>. When it is not the source of <code>joints</code>, the inverse bind
+matrices (<code>INV_BIND_MATRIX</code>) are matched to them by name. Without that input the matrices are identities.</p>
+</li>
+<li>
+<p>The <code>bind_shape_matrix</code> is applied to the vertices of the chunks, so the inverse bind matrices are those of the file.</p>
+</li>
+<li>
+<p>The chunks have <code>getInfluencesPerVertex()</code> joints and weights for each vertex: the largest positive weights are kept and
+normalised to add up to 1.</p>
+</li>
+<li>
+<p>With a limit of joints every skinned chunk has a palette, and primitives that need more joints are divided, see
+<a href="animations.html#_joint_palettes" class="xref page">joint palettes</a>. The limit is at least 3 times the number of influences.</p>
+</li>
+<li>
+<p>The skin is named after the <code>name</code> of its controller, or else its <code>id</code>. With a single <code>skeleton</code> element, its skeleton root
+is that node when it contains all the joints. Instances of a controller that have the same joints share the skin.</p>
+</li>
+<li>
+<p>A skin with neither <code>joints</code> nor <code>vertex_weights</code> does not deform: its mesh stays rigid, as in a static reading.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p><strong>Joint index <code>-1</code></strong> means the bind shape in the specification. It becomes one more joint of the skin, after the others: a root
+node without name that is added to the scene, with the identity as transform and as inverse bind matrix. Its vertices stay in the
+space of the scene, as those that the joints move, and do not follow the node of the instance. A vertex without any positive
+weight uses it too. The node is only added when some vertex needs it, once for all the skins.</p>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_how_joints_are_found"><a class="anchor" href="#_how_joints_are_found"></a>How joints are found</h4>
+<div class="paragraph">
+<p>Joints are searched once the whole scene is known, so a joint can come after the mesh that uses it.</p>
+</div>
+<div class="olist arabic">
+<ol class="arabic">
+<li>
+<p>With a <code>Name_array</code>, a name is first the <code>sid</code> of a node in the subtrees of the <code>skeleton</code> roots of the instance (those of the
+first <code>skeleton</code> that has it), or of any node of the scene when the instance has no <code>skeleton</code>.</p>
+</li>
+<li>
+<p>If no such node has that <code>sid</code>, the name is the <code>id</code> of a node.</p>
+</li>
+<li>
+<p>If no node has that <code>id</code> either, the name is the <code>sid</code> of any node of the scene, so that a <code>skeleton</code> that does not contain the
+joints, or that does not exist, does not make the reading fail.</p>
+</li>
+<li>
+<p>With an <code>IDREF_array</code>, only ids are searched.</p>
+</li>
+</ol>
+</div>
+<div class="paragraph">
+<p>When a name refers to several nodes, such as the copies made by <code>instance_node</code>, the one that shares the deepest ancestor with the
+node of the instance is used, and the first one in a tie. A name that no node has is an error.</p>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_morph_targets"><a class="anchor" href="#_morph_targets"></a>Morph targets</h4>
+<div class="ulist">
+<ul>
+<li>
+<p>The targets (<code>MORPH_TARGET</code>) are ids of geometries, in a <code>IDREF_array</code> or a <code>Name_array</code>, and have as many positions as the
+base geometry. Only their positions are used, so a target can have other primitives, or none. The name of each
+<code>MorphTarget</code> is that of its geometry.</p>
+</li>
+<li>
+<p>With the method <code>NORMALIZED</code>, the default, the targets are positions: the result is
+<code>(1 - sum(w)) * base + sum(w[i] * target[i])</code>. With <code>RELATIVE</code> they are deltas: <code>base + sum(w[i] * target[i])</code>. In both cases
+the chunk has position deltas, so <code>base + sum(w[i] * delta[i])</code> applies to it.</p>
+</li>
+<li>
+<p>The <code>bind_shape_matrix</code> also applies to the deltas, without its translation.</p>
+</li>
+<li>
+<p><strong>Normals do not change.</strong> The chunk keeps the normals of the base geometry and <code>MorphTarget.getNormalDeltas()</code> is <code>null</code>,
+because COLLADA indexes normals apart from positions and those of a target cannot be matched in general.</p>
+</li>
+<li>
+<p>The weights (<code>MORPH_WEIGHT</code>) are the rest weights of the node of the instance, and they are not clamped. A node with several
+morphs gets an identity child for each one after the first, which has the weights of that morph.</p>
+</li>
+<li>
+<p>Animations change them with channels of <code>Property.MORPH_WEIGHTS</code>, for all the weights or for some of them, see
+<a href="#_animation_targets">Animation targets</a>.</p>
+</li>
+<li>
+<p>A morph without targets does not deform.</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_what_is_rejected_in_a_controller"><a class="anchor" href="#_what_is_rejected_in_a_controller"></a>What is rejected in a controller</h4>
+<div class="paragraph">
+<p>In an animated reading, <code>read()</code> throws a <code>GeometryDataException</code> whose message names the controller when:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>a joint is not in the scene, or a skin has no joint names;</p>
+</li>
+<li>
+<p>a skin has only one of <code>joints</code> and <code>vertex_weights</code>;</p>
+</li>
+<li>
+<p>counts do not match (joints and inverse bind matrices, <code>vertex_weights</code>, <code>vcount</code> and <code>v</code>, targets and weights, or the
+positions of the geometry against those of the skin or of a target);</p>
+</li>
+<li>
+<p>a source or input is missing, an index of a joint or weight is out of range, or an inverse bind matrix or morph weight is not
+finite;</p>
+</li>
+<li>
+<p><code>v</code> comes without <code>vcount</code> before it;</p>
+</li>
+<li>
+<p>the morph method is neither <code>NORMALIZED</code> nor <code>RELATIVE</code>, or a target geometry does not exist;</p>
+</li>
+<li>
+<p>a chain of controllers is other than geometry, skin, morph and skin of a morph, and the inner controller deforms;</p>
+</li>
+<li>
+<p>a skin has more than 65 536 joints (<code>SceneSkin.MAX_JOINTS</code>, counting the bind shape), a vertex has more than 65 536
+influences, or a joint name is longer than 256 characters;</p>
+</li>
+<li>
+<p>the joints of all the skins add up to more than 1 048 576. Every search of joints counts, not only each distinct skin:
+instances of a controller search again when a name refers to several nodes, because the result can depend on their node;</p>
+</li>
+<li>
+<p>finding joints under the <code>skeleton</code> elements needs more than 16 777 216 checks of a node against a skeleton, which only
+happens when many nodes share a <code>sid</code> and many instances have different lists of <code>skeleton</code> elements.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>The contents of controllers are checked when the document is read, even if nothing instances them; joints and numbers of
+positions are checked for the instances of the scene. A static reading does not parse them.</p>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_memory_and_speed"><a class="anchor" href="#_memory_and_speed"></a>Memory and speed</h4>
+<div class="paragraph">
+<p>The joints and weights of the positions and the positions of the targets are kept in temporary files, so the heap does not grow
+with the mesh. The joints, inverse bind matrices and morph weights are held in memory. With a limit of joints, a cache of at
+most 2 097 152 influences (12 MB) is used too.</p>
+</div>
+<div class="paragraph">
+<p>Measured with <code>-Xmx200m</code> on generated files, comparing a static reading with an animated one. The skinned files have 4
+influences for each vertex and 64 joints, and the morphed file 3 targets:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 27.2727%;">
+<col style="width: 18.1818%;">
+<col style="width: 18.1818%;">
+<col style="width: 18.1818%;">
+<col style="width: 18.1819%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">File</th>
+<th class="tableblock halign-left valign-top">Face order</th>
+<th class="tableblock halign-left valign-top">Static</th>
+<th class="tableblock halign-left valign-top">Animated</th>
+<th class="tableblock halign-left valign-top">Animated, joint limit 64</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Skinned, 199 MB, 2.25M positions</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">In order</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">0.88 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.3 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.4 s</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Skinned, 199 MB, 2.25M positions</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Random</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.2 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5.7-5.9 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">19-20 s</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Skinned, 824 MB, 9M positions</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">In order</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3.1 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4.6 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5.4 s</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Skinned, 824 MB, 9M positions</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Random</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">17.4 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">47-48 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">152-155 s</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Morphed, 299 MB, 2.25M positions</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">In order</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.2 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">1.3-1.4 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">-</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Morphed, 299 MB, 2.25M positions</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Random</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.5 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">6.6-6.7 s</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">-</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The sum of the peaks of the heap pools of the animated readings was about 140 to 310 MB, and it did not grow with the mesh.</p>
+</div>
+<div class="admonitionblock warning">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-warning" title="Warning"></i>
+</td>
+<td class="content">
+<div class="paragraph">
+<p>With a limit of joints, faces in random order and more than about 524 000 positions (with 4 influences), a read takes about 3
+times as long as the same read without a limit, because of the misses of the cache of influences. A small limit with faces in
+random order also gives many small chunks: 249 001 chunks for 498 000 triangles with a limit of 16.</p>
+</div>
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>A static reading is not slower than before: a generated 3.67 GB file (25 million vertices, 50 million triangles) took 13.7-14.0 s
+with <code>-Xmx200m</code> with faces in order (13.9-14.5 s before this feature) and 152-156 s with faces in random order (153-155 s before).</p>
+</div>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_memory_of_keyframes"><a class="anchor" href="#_memory_of_keyframes"></a>Memory of keyframes</h3>
+<div class="paragraph">
+<p>Keyframes are held in the heap with the scene, so memory grows with their number; the copies of a node share them. A generated
+72 MB file with a node of 1 000 000 translation keyframes instanced 20 000 times and 1000 nodes with 1000 rotation keyframes each
+(41 000 nodes, 21 000 channels) took 0.6 s in <code>read()</code> (1.4 s in total) with 117 MB of heap held by the scene, and 1.4 ms to
+sample a frame and get the global matrices. It needed more than <code>-Xmx200m</code> while reading (<code>-Xmx256m</code> was enough). A static
+reading of the same file took 0.9 s with <code>-Xmx200m</code>. Measured with JDK 21.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_what_is_skipped"><a class="anchor" href="#_what_is_skipped"></a>What is skipped</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Lights, physics, splines, <code>.zae</code> archives and textures other than the diffuse one. Without animated reading, skin weights, morph
+targets (a skinned or morphed mesh is read in its bind shape), animations, clips and cameras are skipped too, without being
+parsed.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_limits"><a class="anchor" href="#_limits"></a>Limits</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Each geometry is staged in a temporary file when it is read, so the arrays of the geometries are not held in the heap. The
+records of the document (nodes, materials and the other library entries) are in memory, and so is the list of instances of the
+flattened scene, one record for each mesh of each instance.</p>
+</div>
+<div class="paragraph">
+<p>So that a small file cannot expand without end, a document is rejected with a <code>GeometryDataException</code> when:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>a node is more than 256 levels below its root node, counting nested nodes and nodes reached by <code>instance_node</code>;</p>
+</li>
+<li>
+<p>flattening or building the scene visits more than 100 000 nodes and instances of geometries and controllers, all counted
+together (with animated reading, the extra child nodes of the cameras and of the morphs count too).</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>With animated reading it is also rejected when:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>a controller exceeds the limits of <a href="#_skins_and_morph_targets">skins and morph targets</a>;</p>
+</li>
+<li>
+<p>animations are nested more than 256 levels, or an interpolation name is longer than 256 characters;</p>
+</li>
+<li>
+<p>there are more than 1 000 000 channels in all the animations;</p>
+</li>
+<li>
+<p>the keyframes of all samplers, or those of the channels that do not share them (clips cut them), are too large for the
+document: more than 1 000 000 values plus 16 times the values of the document.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>See
+<a href="reference.html#_scientific_and_legacy_formats_memory_and_speed" class="xref page">Scientific and legacy formats: memory and speed</a>.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_related_classes"><a class="anchor" href="#_related_classes"></a>Related classes</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p><code>COLLADAReader</code>, <code>COLLADAUpAxis</code>, <code>GeometryFormat.COLLADA</code>.</p>
+</li>
+<li>
+<p><code>AnimatableReader</code>, <code>Scene</code>, <code>AnimationSampler</code>, <code>ScenePose</code>, <code>AnimationTarget</code>, <code>SceneSkin</code>, <code>ChunkSkinner</code>, <code>MorphTarget</code>,
+<code>ChunkMorpher</code>, see <a href="animations.html" class="xref page">Scene Hierarchy and Animation</a>.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+</article>
+  </div>
+</main>
+</div>
+<footer class="footer">
+  <p>Made with ♥ from <strong>BCN</strong></p>
+</footer>
+<script id="site-script" src="../../_/js/site.js" data-ui-root-path="../../_"></script>
+<script async src="../../_/js/vendor/highlight.js"></script>
+<script defer src="../../pagefind/pagefind-ui.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var el = document.getElementById('search')
+    if (!el || typeof PagefindUI === 'undefined') return
+    new PagefindUI({ element: '#search', showSubResults: true })
+    el.classList.add('is-ready')
+  })
+</script>
+  </body>
+</html>

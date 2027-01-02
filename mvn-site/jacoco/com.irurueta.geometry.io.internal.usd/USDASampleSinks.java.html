@@ -1,0 +1,272 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>USDASampleSinks.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.usd</a> &gt; <span class="el_source">USDASampleSinks.java</span></div><h1>USDASampleSinks.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.usd;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import java.util.Arrays;
+import java.util.Map;
+import java.util.function.Consumer;
+import java.util.function.DoubleConsumer;
+
+/**
+ * Receivers of the parser that hold small numeric data in the heap: the time samples of an attribute, only its earliest
+ * sample, or a numeric array.
+ */
+final class USDASampleSinks {
+
+    /**
+     * Numbers kept of the earliest sample. It is one more than those of a matrix, the largest value that is read, so
+     * that a larger one still has a wrong count.
+     */
+    private static final int MAX_EARLIEST_NUMBERS = 17;
+
+    /**
+     * Prevents instantiation.
+     */
+    private USDASampleSinks() {
+    }
+
+    /**
+     * Creates the sink that keeps all the samples of an attribute.
+     *
+     * @param samples empty samples of the attribute, which are filled.
+     * @param times   receives the time of each sample.
+     * @param target  receives the samples when all of them have been read, even if there is none.
+     * @return the sink.
+     */
+    static USDAParser.TimeSampleSink all(final USDASamples samples, final DoubleConsumer times,
+                                         final Consumer&lt;USDASamples&gt; target) {
+<span class="fc" id="L52">        return new All(samples, times, target);</span>
+    }
+
+    /**
+     * Creates the sink that only keeps the earliest sample of an attribute, which is all that a reading uses of an
+     * attribute that is not animated. If its time is repeated, the last one wins.
+     *
+     * @param samples empty samples of the attribute, where the earliest one is added.
+     * @param target  receives the samples when all of them have been read, even if there is none.
+     * @return the sink.
+     */
+    static USDAParser.TimeSampleSink earliest(final USDASamples samples, final Consumer&lt;USDASamples&gt; target) {
+<span class="fc" id="L64">        return new Earliest(samples, target);</span>
+    }
+
+    /**
+     * Creates the sink of a numeric array that is held in the heap.
+     *
+     * @param samples empty samples of the attribute, used to check and hold the values.
+     * @param target  receives the numbers, flattened.
+     * @return the sink.
+     * @throws GeometryDataException if the samples cannot be started.
+     */
+    static USDAParser.ArraySink array(final USDASamples samples, final Consumer&lt;double[]&gt; target)
+            throws GeometryDataException {
+<span class="fc" id="L77">        samples.begin(0.0);</span>
+<span class="fc" id="L78">        return new Numbers(samples, target);</span>
+    }
+
+    /**
+     * Sink of all the samples.
+     *
+     * @param samples samples that are filled.
+     * @param times   receives the time of each sample.
+     * @param target  receives the samples.
+     */
+<span class="fc" id="L88">    private record All(USDASamples samples, DoubleConsumer times, Consumer&lt;USDASamples&gt; target)</span>
+            implements USDAParser.TimeSampleSink {
+
+        @Override
+        public void begin(final double time) throws GeometryDataException {
+<span class="fc" id="L93">            samples.begin(time);</span>
+<span class="fc" id="L94">            times.accept(time);</span>
+<span class="fc" id="L95">        }</span>
+
+        @Override
+        public void integer(final long value) throws GeometryDataException {
+<span class="fc" id="L99">            samples.add(value);</span>
+<span class="fc" id="L100">        }</span>
+
+        @Override
+        public void number(final double value) throws GeometryDataException {
+<span class="fc" id="L104">            samples.add(value);</span>
+<span class="fc" id="L105">        }</span>
+
+        @Override
+        public void value(final Object value) {
+<span class="fc" id="L109">            samples.addToken(value);</span>
+<span class="fc" id="L110">        }</span>
+
+        @Override
+        public void endSample() throws GeometryDataException {
+<span class="fc" id="L114">            samples.end();</span>
+<span class="fc" id="L115">        }</span>
+
+        @Override
+        public void end(final Map&lt;String, Object&gt; metadata) {
+<span class="fc" id="L119">            target.accept(samples);</span>
+<span class="fc" id="L120">        }</span>
+    }
+
+    /**
+     * Sink of the earliest sample.
+     */
+    private static final class Earliest implements USDAParser.TimeSampleSink {
+
+        /**
+         * Samples where the earliest one is added.
+         */
+        private final USDASamples samples;
+
+        /**
+         * Receives the samples.
+         */
+        private final Consumer&lt;USDASamples&gt; target;
+
+        /**
+         * Numbers of the sample that is being read.
+         */
+<span class="fc" id="L141">        private final double[] numbers = new double[MAX_EARLIEST_NUMBERS];</span>
+
+        /**
+         * Time of the sample that is being read.
+         */
+        private double time;
+
+        /**
+         * Number of numbers of the sample that is being read.
+         */
+        private int count;
+
+        /**
+         * Value of the sample that is being read, if it is not made of numbers.
+         */
+        private Object token;
+
+        /**
+         * True if the sample that is being read is not made of numbers.
+         */
+        private boolean tokenSample;
+
+        /**
+         * Time of the earliest sample.
+         */
+<span class="fc" id="L166">        private double earliestTime = Double.POSITIVE_INFINITY;</span>
+
+        /**
+         * Numbers of the earliest sample, or null if it is not made of numbers.
+         */
+        private double[] earliestNumbers;
+
+        /**
+         * Value of the earliest sample, if it is not made of numbers.
+         */
+        private Object earliestToken;
+
+        /**
+         * True if there is some sample.
+         */
+        private boolean found;
+
+        /**
+         * Constructor.
+         *
+         * @param samples samples where the earliest one is added.
+         * @param target  receives the samples.
+         */
+<span class="fc" id="L189">        Earliest(final USDASamples samples, final Consumer&lt;USDASamples&gt; target) {</span>
+<span class="fc" id="L190">            this.samples = samples;</span>
+<span class="fc" id="L191">            this.target = target;</span>
+<span class="fc" id="L192">        }</span>
+
+        @Override
+        public void begin(final double newTime) {
+<span class="fc" id="L196">            time = newTime;</span>
+<span class="fc" id="L197">            count = 0;</span>
+<span class="fc" id="L198">            token = null;</span>
+<span class="fc" id="L199">            tokenSample = false;</span>
+<span class="fc" id="L200">        }</span>
+
+        @Override
+        public void integer(final long value) {
+<span class="fc" id="L204">            number(value);</span>
+<span class="fc" id="L205">        }</span>
+
+        @Override
+        public void number(final double value) {
+<span class="pc bpc" id="L209" title="1 of 2 branches missed.">            if (count &lt; numbers.length) {</span>
+<span class="fc" id="L210">                numbers[count++] = value;</span>
+            }
+<span class="fc" id="L212">        }</span>
+
+        @Override
+        public void value(final Object value) {
+<span class="fc" id="L216">            tokenSample = true;</span>
+<span class="fc" id="L217">            token = value;</span>
+<span class="fc" id="L218">        }</span>
+
+        @Override
+        public void endSample() {
+<span class="fc bfc" id="L222" title="All 2 branches covered.">            if (time &lt;= earliestTime) {</span>
+<span class="fc" id="L223">                earliestTime = time;</span>
+<span class="fc bfc" id="L224" title="All 2 branches covered.">                earliestNumbers = tokenSample ? null : Arrays.copyOf(numbers, count);</span>
+<span class="fc" id="L225">                earliestToken = token;</span>
+<span class="fc" id="L226">                found = true;</span>
+            }
+<span class="fc" id="L228">        }</span>
+
+        @Override
+        public void end(final Map&lt;String, Object&gt; metadata) throws GeometryDataException {
+<span class="fc bfc" id="L232" title="All 2 branches covered.">            if (found) {</span>
+<span class="fc" id="L233">                samples.begin(earliestTime);</span>
+<span class="fc bfc" id="L234" title="All 2 branches covered.">                if (earliestNumbers == null) {</span>
+<span class="fc" id="L235">                    samples.addToken(earliestToken);</span>
+                } else {
+<span class="fc bfc" id="L237" title="All 2 branches covered.">                    for (final var number : earliestNumbers) {</span>
+<span class="fc" id="L238">                        samples.add(number);</span>
+                    }
+                }
+<span class="fc" id="L241">                samples.end();</span>
+            }
+<span class="fc" id="L243">            target.accept(samples);</span>
+<span class="fc" id="L244">        }</span>
+    }
+
+    /**
+     * Sink of a numeric array.
+     *
+     * @param samples samples with a sample that has been started.
+     * @param target  receives the numbers.
+     */
+<span class="fc" id="L253">    private record Numbers(USDASamples samples, Consumer&lt;double[]&gt; target) implements USDAParser.ArraySink {</span>
+
+        @Override
+        public void integer(final long value) throws GeometryDataException {
+<span class="fc" id="L257">            samples.add(value);</span>
+<span class="fc" id="L258">        }</span>
+
+        @Override
+        public void number(final double value) throws GeometryDataException {
+<span class="fc" id="L262">            samples.add(value);</span>
+<span class="fc" id="L263">        }</span>
+
+        @Override
+        public void end(final Map&lt;String, Object&gt; metadata) throws GeometryDataException {
+<span class="fc" id="L267">            samples.end();</span>
+<span class="fc" id="L268">            target.accept(samples.valuesAt(0));</span>
+<span class="fc" id="L269">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

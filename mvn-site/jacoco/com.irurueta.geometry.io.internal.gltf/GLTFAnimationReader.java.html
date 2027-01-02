@@ -1,0 +1,494 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GLTFAnimationReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.gltf</a> &gt; <span class="el_source">GLTFAnimationReader.java</span></div><h1>GLTFAnimationReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.gltf;
+
+import com.irurueta.geometry.Transform4x4;
+import com.irurueta.geometry.io.Animation;
+import com.irurueta.geometry.io.AnimationChannel;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.NodeTransform;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import static com.irurueta.geometry.io.internal.gltf.GLTFFormat.*;
+
+/**
+ * Converts the animations of a glTF 2.0 document into {@link Animation} instances that target the nodes of its
+ * {@link GLTFScene.Hierarchy}, and its materials and cameras, whose indices are those of the document.
+ * &lt;p&gt;
+ * The translation, rotation and scale of a node can be animated with the {@code STEP}, {@code LINEAR} and
+ * {@code CUBICSPLINE} interpolations. Times are in seconds. Quaternions, which glTF stores as x, y, z, w, are given as
+ * (a, b, c, d), scalar first. Angles are in radians. The tangents of {@code CUBICSPLINE} are derivatives per second.
+ * &lt;p&gt;
+ * The weights of the morph targets of a node (path {@code weights}) can also be animated with those interpolations, if
+ * the node has morph targets in the given hierarchy. Their output accessor is {@code SCALAR} and has one element for
+ * each keyframe and target (and three times as many with {@code CUBICSPLINE}, where each keyframe has all the incoming
+ * tangents, then all the values and then all the outgoing tangents). It has floats or normalised bytes or shorts.
+ * &lt;p&gt;
+ * The channels with the path {@code pointer} of {@code KHR_animation_pointer} can animate those properties, the
+ * visibility of a node, the base and emissive colours of a material and the values of a camera. Their node is ignored.
+ * Their values can have integer components, normalised or not, except the visibility, which needs unsigned bytes (any
+ * value but 0 is visible) and {@code STEP}. Emissive colours are multiplied by the emissive strength of the material.
+ * &lt;p&gt;
+ * Channels with the path of a node but without a node or whose node is not reached by the scene, channels with the path
+ * {@code weights} of a node without morph targets, and channels with the path {@code pointer} that have no pointer or
+ * whose pointer is not supported (such as those to the weights of a node or a mesh), are skipped, and their data is not
+ * read.
+ * &lt;p&gt;
+ * Keyframes are held in the heap. Instances are not thread safe.
+ */
+public final class GLTFAnimationReader {
+
+    /**
+     * Maximum length of the arrays that are created.
+     */
+    private static final int MAX_ARRAY_LENGTH = Integer.MAX_VALUE - 8;
+
+    /**
+     * Number of elements read at a time from an accessor.
+     */
+    private static final int BLOCK_SIZE = 4096;
+
+    /**
+     * Number of elements of the output of a sampler for each keyframe with {@code CUBICSPLINE} interpolation: the
+     * incoming tangent, the value and the outgoing tangent.
+     */
+    private static final int CUBIC_ELEMENTS = 3;
+
+    /**
+     * Number of components of the values that are vectors of 3 components.
+     */
+    private static final int VECTOR_COMPONENTS = 3;
+
+    /**
+     * Start of the messages about an accessor.
+     */
+    private static final String ACCESSOR = &quot;The accessor &quot;;
+
+    /**
+     * Factor of the values of the channels of a node, which are used as they are in the file.
+     */
+    private static final double NO_FACTOR = 1.0;
+
+    /**
+     * Properties of the local transform of a node.
+     */
+<span class="fc" id="L96">    private static final Set&lt;AnimationChannel.Property&gt; TRANSFORM_PROPERTIES = Collections.unmodifiableSet(</span>
+<span class="fc" id="L97">            EnumSet.of(AnimationChannel.Property.TRANSLATION, AnimationChannel.Property.ROTATION,</span>
+                    AnimationChannel.Property.SCALE));
+
+    /**
+     * Document that describes the animations.
+     */
+    private final GLTFDocument document;
+
+    /**
+     * Opener of the accessors of the document.
+     */
+    private final GLTFAccessors accessors;
+
+    /**
+     * Scene that is animated and position of each node of the document in it.
+     */
+    private final GLTFScene.Hierarchy hierarchy;
+
+    /**
+     * Constructor.
+     *
+     * @param document  document that describes the animations.
+     * @param buffers   source of the data of the buffers of the document.
+     * @param hierarchy scene of the document and position of each of its nodes in it.
+     * @throws IllegalArgumentException if an argument is null.
+     */
+    public GLTFAnimationReader(final GLTFDocument document, final GLTFBuffers buffers,
+<span class="fc" id="L124">                               final GLTFScene.Hierarchy hierarchy) {</span>
+<span class="fc bfc" id="L125" title="All 6 branches covered.">        if (document == null || buffers == null || hierarchy == null) {</span>
+<span class="fc" id="L126">            throw new IllegalArgumentException(&quot;document, buffers and hierarchy must not be null&quot;);</span>
+        }
+<span class="fc" id="L128">        this.document = document;</span>
+<span class="fc" id="L129">        accessors = new GLTFAccessors(document, buffers);</span>
+<span class="fc" id="L130">        this.hierarchy = hierarchy;</span>
+<span class="fc" id="L131">    }</span>
+
+    /**
+     * Reads the animations of the document. It moves the file accesses of the document and its buffers.
+     *
+     * @return one animation for each one of the document, in order and with its name, even if all its channels are
+     * skipped.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if an animation is not valid: a path is not known, two channels animate the same
+     *                               property of a target, the rest matrix of a node cannot be decomposed and one of the
+     *                               properties of its transform has no channel, the keyframes of a channel are not
+     *                               valid, or a pointer refers to a camera and the cameras are not valid.
+     */
+    public List&lt;Animation&gt; read() throws IOException, GeometryDataException {
+<span class="fc" id="L145">        final var result = new ArrayList&lt;Animation&gt;();</span>
+<span class="fc" id="L146">        final var animations = document.readAnimations();</span>
+<span class="fc bfc" id="L147" title="All 2 branches covered.">        for (var i = 0; i &lt; animations.size(); i++) {</span>
+<span class="fc" id="L148">            result.add(convert(animations.get(i), i));</span>
+        }
+<span class="fc" id="L150">        return Collections.unmodifiableList(result);</span>
+    }
+
+    /**
+     * Gets the length of an array that holds the values of some elements.
+     *
+     * @param count      number of elements, not negative.
+     * @param components number of values of each element.
+     * @return length of the array.
+     * @throws GeometryDataException if the values do not fit in an array.
+     */
+    static int arrayLength(final long count, final int components) throws GeometryDataException {
+<span class="fc bfc" id="L162" title="All 2 branches covered.">        if (count &gt; MAX_ARRAY_LENGTH / components) {</span>
+<span class="fc" id="L163">            throw new GeometryDataException(&quot;Too many keyframes: &quot; + count);</span>
+        }
+<span class="fc" id="L165">        return (int) count * components;</span>
+    }
+
+    /**
+     * Converts an animation.
+     *
+     * @param animation animation of the document.
+     * @param index     index of the animation.
+     * @return animation of the scene.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the animation is not valid.
+     */
+    private Animation convert(final GLTFDocument.Animation animation, final int index)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L179">        final var channels = new ArrayList&lt;AnimationChannel&gt;();</span>
+<span class="fc" id="L180">        final var animatedProperties = new HashSet&lt;AnimatedProperty&gt;();</span>
+<span class="fc" id="L181">        final var animatedNodes = new LinkedHashMap&lt;Integer, AnimatedNode&gt;();</span>
+        // times of the input accessors that have been read, which channels often share
+<span class="fc" id="L183">        final var times = new HashMap&lt;Integer, double[]&gt;();</span>
+<span class="fc" id="L184">        final var resolver = new GLTFPointerResolver(document, hierarchy);</span>
+<span class="fc" id="L185">        final var sceneNodes = hierarchy.sceneNodes();</span>
+<span class="fc bfc" id="L186" title="All 2 branches covered.">        for (var i = 0; i &lt; animation.channels().size(); i++) {</span>
+<span class="fc" id="L187">            final var channel = animation.channels().get(i);</span>
+<span class="fc" id="L188">            final var path = channel.path();</span>
+<span class="fc" id="L189">            final var pointer = PATH_POINTER.equals(path);</span>
+<span class="fc" id="L190">            final var owner = &quot;animations[&quot; + index + &quot;].channels[&quot; + i + &quot;]&quot;;</span>
+<span class="fc" id="L191">            GLTFPointerResolver.Target target = null;</span>
+<span class="fc bfc" id="L192" title="All 2 branches covered.">            if (pointer) {</span>
+<span class="fc bfc" id="L193" title="All 2 branches covered.">                if (channel.pointer() != null) {</span>
+<span class="fc" id="L194">                    target = resolver.resolve(channel.pointer());</span>
+                }
+<span class="fc bfc" id="L196" title="All 4 branches covered.">            } else if (channel.node() &gt;= 0 &amp;&amp; sceneNodes[channel.node()] &gt;= 0</span>
+<span class="fc bfc" id="L197" title="All 4 branches covered.">                    &amp;&amp; (!KEY_WEIGHTS.equals(path) || morphTargetCount(sceneNodes[channel.node()]) &gt; 0)) {</span>
+<span class="fc" id="L198">                target = new GLTFPointerResolver.Target(propertyOf(path, owner), sceneNodes[channel.node()],</span>
+                        NO_FACTOR);
+            }
+<span class="fc bfc" id="L201" title="All 2 branches covered.">            if (target == null) {</span>
+<span class="fc" id="L202">                continue;</span>
+            }
+
+<span class="fc" id="L205">            final var property = target.property();</span>
+<span class="fc bfc" id="L206" title="All 2 branches covered.">            if (!animatedProperties.add(new AnimatedProperty(property, target.index()))) {</span>
+<span class="fc" id="L207">                throw new GeometryDataException(owner + &quot;: another channel animates &quot;</span>
+<span class="fc bfc" id="L208" title="All 2 branches covered.">                        + (pointer ? channel.pointer() : &quot;the &quot; + path + &quot; of node &quot; + channel.node()));</span>
+            }
+<span class="fc bfc" id="L210" title="All 2 branches covered.">            if (TRANSFORM_PROPERTIES.contains(property)) {</span>
+<span class="fc" id="L211">                animatedNodes.computeIfAbsent(target.index(),</span>
+<span class="fc" id="L212">                                key -&gt; new AnimatedNode(owner, EnumSet.noneOf(AnimationChannel.Property.class)))</span>
+<span class="fc" id="L213">                        .properties().add(property);</span>
+            }
+            try {
+<span class="fc" id="L216">                channels.add(convert(animation.samplers().get(channel.sampler()), target, pointer, times));</span>
+<span class="fc" id="L217">            } catch (final GeometryDataException | IllegalArgumentException e) {</span>
+<span class="fc" id="L218">                throw new GeometryDataException(owner + &quot;: &quot; + e.getMessage(), e);</span>
+<span class="fc" id="L219">            }</span>
+        }
+<span class="fc" id="L221">        checkRestTransforms(animatedNodes);</span>
+<span class="fc" id="L222">        return new Animation(animation.name(), channels);</span>
+    }
+
+    /**
+     * Reads the keyframes of a channel.
+     *
+     * @param sampler sampler of the channel.
+     * @param target  target of the channel in the scene.
+     * @param pointer whether the channel uses a pointer.
+     * @param times   times already read, by the index of their accessor.
+     * @return channel.
+     * @throws IOException              if an I/O error occurs.
+     * @throws GeometryDataException    if an accessor or the times are not valid.
+     * @throws IllegalArgumentException if the model rejects the keyframes.
+     */
+    private AnimationChannel convert(final GLTFDocument.AnimationSampler sampler,
+                                     final GLTFPointerResolver.Target target, final boolean pointer,
+                                     final Map&lt;Integer, double[]&gt; times)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L241">        var input = times.get(sampler.input());</span>
+<span class="fc bfc" id="L242" title="All 2 branches covered.">        if (input == null) {</span>
+<span class="fc" id="L243">            input = readTimes(sampler.input());</span>
+<span class="fc" id="L244">            times.put(sampler.input(), input);</span>
+        }
+<span class="fc" id="L246">        final var cubic = INTERPOLATION_CUBICSPLINE.equals(sampler.interpolation());</span>
+<span class="fc" id="L247">        final var output = readValues(sampler.output(), target, pointer, input.length,</span>
+<span class="fc bfc" id="L248" title="All 2 branches covered.">                cubic ? CUBIC_ELEMENTS : 1);</span>
+<span class="fc" id="L249">        final var node = target.index();</span>
+<span class="fc" id="L250">        final var property = target.property();</span>
+<span class="fc bfc" id="L251" title="All 2 branches covered.">        if (cubic) {</span>
+<span class="fc" id="L252">            return AnimationChannel.cubicSpline(node, property, input, output[1], output[0], output[2]);</span>
+        }
+<span class="fc bfc" id="L254" title="All 2 branches covered.">        return INTERPOLATION_STEP.equals(sampler.interpolation())</span>
+<span class="fc" id="L255">                ? AnimationChannel.step(node, property, input, output[0])</span>
+<span class="fc" id="L256">                : AnimationChannel.linear(node, property, input, output[0]);</span>
+    }
+
+    /**
+     * Reads the times of the keyframes of a sampler.
+     *
+     * @param index index of the accessor.
+     * @return times in seconds.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the accessor is not valid or the times are not finite, not negative and
+     *                               strictly increasing.
+     */
+    private double[] readTimes(final int index) throws IOException, GeometryDataException {
+<span class="fc" id="L269">        final var accessor = document.getAccessors().get(index);</span>
+<span class="fc" id="L270">        final var count = accessor.count();</span>
+<span class="fc bfc" id="L271" title="All 2 branches covered.">        if (accessor.componentType() != COMPONENT_TYPE_FLOAT) {</span>
+<span class="fc" id="L272">            throw new GeometryDataException(ACCESSOR + index + &quot; of times is not of floats&quot;);</span>
+        }
+<span class="fc bfc" id="L274" title="All 2 branches covered.">        if (count &lt; 1) {</span>
+<span class="fc" id="L275">            throw new GeometryDataException(ACCESSOR + index + &quot; of times is empty&quot;);</span>
+        }
+<span class="fc" id="L277">        final var reader = accessors.open(index, TYPE_SCALAR, count);</span>
+        // without buffer view all the elements but the substituted ones are zero, so only one of them can be valid
+<span class="fc bfc" id="L279" title="All 2 branches covered.">        if (accessor.bufferView() &lt; 0</span>
+<span class="fc bfc" id="L280" title="All 4 branches covered.">                &amp;&amp; count &gt; (accessor.sparse() == null ? 0 : accessor.sparse().count()) + 1L) {</span>
+<span class="fc" id="L281">            throw new GeometryDataException(ACCESSOR + index + &quot; of times does not increase&quot;);</span>
+        }
+
+<span class="fc" id="L284">        final var result = new double[arrayLength(count, 1)];</span>
+<span class="fc" id="L285">        final var block = new float[Math.min(result.length, BLOCK_SIZE)];</span>
+<span class="fc" id="L286">        var previous = -1.0;</span>
+<span class="fc bfc" id="L287" title="All 2 branches covered.">        for (var start = 0; start &lt; result.length; start += block.length) {</span>
+<span class="fc" id="L288">            final var n = Math.min(block.length, result.length - start);</span>
+<span class="fc" id="L289">            reader.readFloats(start, n, block, 0);</span>
+<span class="fc bfc" id="L290" title="All 2 branches covered.">            for (var i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L291">                final double time = block[i];</span>
+<span class="fc bfc" id="L292" title="All 6 branches covered.">                if (!(time &gt;= 0.0 &amp;&amp; time &gt; previous &amp;&amp; time &lt; Double.POSITIVE_INFINITY)) {</span>
+<span class="fc" id="L293">                    throw new GeometryDataException(ACCESSOR + index</span>
+                            + &quot; of times is not finite, not negative and strictly increasing&quot;);
+                }
+<span class="fc" id="L296">                result[start + i] = time;</span>
+<span class="fc" id="L297">                previous = time;</span>
+            }
+        }
+<span class="fc" id="L300">        return result;</span>
+    }
+
+    /**
+     * Reads the values of the keyframes of a sampler.
+     *
+     * @param index               index of the accessor.
+     * @param target              target of the channel in the scene.
+     * @param pointer             whether the channel uses a pointer.
+     * @param keyframes           number of keyframes.
+     * @param elementsPerKeyframe number of elements of the accessor for each keyframe.
+     * @return one array for each element of a keyframe, with the values of all the keyframes multiplied by the factor
+     * of the target. Quaternions are (a, b, c, d), visibilities are 0 or 1, and morph weights have one value for each
+     * morph target of the node.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the accessor is not valid.
+     */
+    private double[][] readValues(final int index, final GLTFPointerResolver.Target target, final boolean pointer,
+                                  final int keyframes, final int elementsPerKeyframe)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L320">        final var property = target.property();</span>
+<span class="fc bfc" id="L321" title="All 2 branches covered.">        final var rotation = property == AnimationChannel.Property.ROTATION;</span>
+<span class="fc bfc" id="L322" title="All 2 branches covered.">        final var visibility = property == AnimationChannel.Property.VISIBILITY;</span>
+<span class="fc bfc" id="L323" title="All 2 branches covered.">        final var weights = property == AnimationChannel.Property.MORPH_WEIGHTS;</span>
+<span class="fc" id="L324">        final var accessor = document.getAccessors().get(index);</span>
+<span class="fc bfc" id="L325" title="All 2 branches covered.">        final var valid = pointer ? isValidPointerComponentType(accessor, visibility)</span>
+<span class="fc bfc" id="L326" title="All 4 branches covered.">                : isValidComponentType(accessor, rotation || weights);</span>
+<span class="fc bfc" id="L327" title="All 2 branches covered.">        if (!valid) {</span>
+            final String values;
+<span class="fc bfc" id="L329" title="All 2 branches covered.">            if (pointer) {</span>
+<span class="fc bfc" id="L330" title="All 2 branches covered.">                values = visibility ? &quot;visibility&quot; : &quot;pointers&quot;;</span>
+<span class="fc bfc" id="L331" title="All 2 branches covered.">            } else if (weights) {</span>
+<span class="fc" id="L332">                values = &quot;morph weights&quot;;</span>
+            } else {
+<span class="fc bfc" id="L334" title="All 2 branches covered.">                values = rotation ? &quot;rotations&quot; : &quot;translations and scales&quot;;</span>
+            }
+<span class="fc" id="L336">            throw new GeometryDataException(ACCESSOR + index + &quot; has a component type that is not valid for &quot;</span>
+                    + values);
+        }
+<span class="fc bfc" id="L339" title="All 2 branches covered.">        final var components = weights ? morphTargetCount(target.index()) : property.getComponentCount();</span>
+        // each weight is an element of the accessor, whereas the other values are one element for each keyframe
+<span class="fc bfc" id="L341" title="All 2 branches covered.">        final var accessorComponents = weights ? 1 : components;</span>
+<span class="fc" id="L342">        final var length = arrayLength(keyframes, components);</span>
+<span class="fc" id="L343">        final var elements = (long) elementsPerKeyframe * (length / accessorComponents);</span>
+<span class="fc" id="L344">        final var reader = accessors.open(index, typeOf(accessorComponents), elements);</span>
+
+<span class="fc" id="L346">        final var result = new double[elementsPerKeyframe][length];</span>
+<span class="fc" id="L347">        final var block = new float[(int) Math.min(elements, BLOCK_SIZE) * accessorComponents];</span>
+        // glTF stores quaternions as x, y, z, w, and the scalar part goes first in the model
+<span class="fc bfc" id="L349" title="All 2 branches covered.">        final var shift = rotation ? 1 : 0;</span>
+<span class="fc" id="L350">        final var factor = target.factor();</span>
+<span class="fc bfc" id="L351" title="All 2 branches covered.">        for (var start = 0L; start &lt; elements; start += BLOCK_SIZE) {</span>
+<span class="fc" id="L352">            final var n = (int) Math.min(BLOCK_SIZE, elements - start);</span>
+<span class="fc" id="L353">            reader.readFloats(start, n, block, 0);</span>
+<span class="fc bfc" id="L354" title="All 2 branches covered.">            for (var i = 0; i &lt; n * accessorComponents; i++) {</span>
+                // position of the value among all those of the accessor
+<span class="fc" id="L356">                final var position = start * accessorComponents + i;</span>
+<span class="fc" id="L357">                final var group = position / components;</span>
+<span class="fc" id="L358">                final var values = result[(int) (group % elementsPerKeyframe)];</span>
+<span class="fc" id="L359">                final var offset = (int) (group / elementsPerKeyframe) * components;</span>
+<span class="fc" id="L360">                final var value = block[i];</span>
+<span class="fc bfc" id="L361" title="All 4 branches covered.">                final var converted = visibility &amp;&amp; value != 0.0f ? 1.0 : value * factor;</span>
+<span class="fc" id="L362">                values[offset + (int) ((position + shift) % components)] = converted;</span>
+            }
+        }
+<span class="fc" id="L365">        return result;</span>
+    }
+
+    /**
+     * Gets the number of morph targets of a node.
+     *
+     * @param node index of the node in the scene.
+     * @return number of morph targets, 0 if it has none.
+     */
+    private int morphTargetCount(final int node) {
+<span class="fc" id="L375">        return hierarchy.scene().getNode(node).getMorphTargetCount();</span>
+    }
+
+    /**
+     * Checks that the nodes whose rest transform is needed have one that can be decomposed.
+     *
+     * @param animatedNodes animated properties of each node of the scene.
+     * @throws GeometryDataException if a node does not have channels for its translation, rotation and scale and
+     *                               its rest matrix cannot be decomposed.
+     */
+    private void checkRestTransforms(final Map&lt;Integer, AnimatedNode&gt; animatedNodes) throws GeometryDataException {
+<span class="fc" id="L386">        final var matrix = new double[Transform4x4.MATRIX_LENGTH];</span>
+<span class="fc" id="L387">        final var translation = new double[AnimationChannel.Property.TRANSLATION.getComponentCount()];</span>
+<span class="fc" id="L388">        final var rotation = new double[AnimationChannel.Property.ROTATION.getComponentCount()];</span>
+<span class="fc" id="L389">        final var scale = new double[AnimationChannel.Property.SCALE.getComponentCount()];</span>
+<span class="fc bfc" id="L390" title="All 2 branches covered.">        for (final var entry : animatedNodes.entrySet()) {</span>
+<span class="fc" id="L391">            final var transform = hierarchy.scene().getNode(entry.getKey()).getLocalTransform();</span>
+<span class="fc" id="L392">            final var animated = entry.getValue();</span>
+<span class="fc bfc" id="L393" title="All 2 branches covered.">            if (transform.getType() == NodeTransform.Type.TRANSLATION_ROTATION_SCALE</span>
+<span class="fc bfc" id="L394" title="All 2 branches covered.">                    || animated.properties().containsAll(TRANSFORM_PROPERTIES)) {</span>
+<span class="fc" id="L395">                continue;</span>
+            }
+<span class="fc" id="L397">            transform.getMatrix(matrix, 0);</span>
+<span class="fc bfc" id="L398" title="All 2 branches covered.">            if (!Transform4x4.decompose(matrix, 0, translation, 0, rotation, 0, scale, 0)) {</span>
+<span class="fc" id="L399">                throw new GeometryDataException(animated.owner() + &quot;: the rest matrix of the node cannot be &quot;</span>
+                        + &quot;decomposed, so its translation, rotation and scale need a channel each&quot;);
+            }
+<span class="fc" id="L402">        }</span>
+<span class="fc" id="L403">    }</span>
+
+    /**
+     * Gets the property that a path animates.
+     *
+     * @param path  path of the channel.
+     * @param owner description of the channel.
+     * @return property.
+     * @throws GeometryDataException if the path is not known.
+     */
+    private static AnimationChannel.Property propertyOf(final String path, final String owner)
+            throws GeometryDataException {
+<span class="fc bfc" id="L415" title="All 5 branches covered.">        return switch (path) {</span>
+<span class="fc" id="L416">            case KEY_TRANSLATION -&gt; AnimationChannel.Property.TRANSLATION;</span>
+<span class="fc" id="L417">            case KEY_ROTATION -&gt; AnimationChannel.Property.ROTATION;</span>
+<span class="fc" id="L418">            case KEY_SCALE -&gt; AnimationChannel.Property.SCALE;</span>
+<span class="fc" id="L419">            case KEY_WEIGHTS -&gt; AnimationChannel.Property.MORPH_WEIGHTS;</span>
+<span class="fc" id="L420">            default -&gt; throw new GeometryDataException(owner + &quot;: path &quot; + path + &quot; is not supported&quot;);</span>
+        };
+    }
+
+    /**
+     * Indicates whether the values of an output accessor can have its component type: floats, or also normalised
+     * bytes and shorts for rotations and morph weights.
+     *
+     * @param accessor          accessor.
+     * @param normalizedAllowed whether the values are rotations or morph weights.
+     * @return true if it is valid.
+     */
+    private static boolean isValidComponentType(final GLTFDocument.Accessor accessor,
+                                                final boolean normalizedAllowed) {
+<span class="fc bfc" id="L434" title="All 3 branches covered.">        return switch (accessor.componentType()) {</span>
+<span class="fc" id="L435">            case COMPONENT_TYPE_FLOAT -&gt; true;</span>
+            case COMPONENT_TYPE_BYTE, COMPONENT_TYPE_UNSIGNED_BYTE, COMPONENT_TYPE_SHORT,
+<span class="fc bfc" id="L437" title="All 4 branches covered.">                    COMPONENT_TYPE_UNSIGNED_SHORT -&gt; normalizedAllowed &amp;&amp; accessor.normalized();</span>
+<span class="fc" id="L438">            default -&gt; false;</span>
+        };
+    }
+
+    /**
+     * Gets the type of the accessors of values with some components.
+     *
+     * @param components number of components: 1, 3 or 4.
+     * @return type of the accessor.
+     */
+    private static String typeOf(final int components) {
+<span class="fc bfc" id="L449" title="All 3 branches covered.">        return switch (components) {</span>
+<span class="fc" id="L450">            case 1 -&gt; TYPE_SCALAR;</span>
+<span class="fc" id="L451">            case VECTOR_COMPONENTS -&gt; TYPE_VEC3;</span>
+<span class="fc" id="L452">            default -&gt; TYPE_VEC4;</span>
+        };
+    }
+
+    /**
+     * Indicates whether the values of the output accessor of a pointer can have its component type: unsigned bytes for
+     * the visibility, and floats or integers, normalised or not, for the others.
+     *
+     * @param accessor   accessor.
+     * @param visibility whether the values are visibilities.
+     * @return true if it is valid.
+     */
+    private static boolean isValidPointerComponentType(final GLTFDocument.Accessor accessor,
+                                                       final boolean visibility) {
+<span class="fc bfc" id="L466" title="All 2 branches covered.">        if (visibility) {</span>
+<span class="fc bfc" id="L467" title="All 2 branches covered.">            return accessor.componentType() == COMPONENT_TYPE_UNSIGNED_BYTE;</span>
+        }
+<span class="fc bfc" id="L469" title="All 2 branches covered.">        return switch (accessor.componentType()) {</span>
+            case COMPONENT_TYPE_FLOAT, COMPONENT_TYPE_BYTE, COMPONENT_TYPE_UNSIGNED_BYTE, COMPONENT_TYPE_SHORT,
+<span class="fc" id="L471">                    COMPONENT_TYPE_UNSIGNED_SHORT, COMPONENT_TYPE_UNSIGNED_INT -&gt; true;</span>
+<span class="fc" id="L472">            default -&gt; false;</span>
+        };
+    }
+
+    /**
+     * A property of a node, material or camera that has a channel.
+     *
+     * @param property animated property.
+     * @param index    index of its target in the scene.
+     */
+<span class="fc" id="L482">    private record AnimatedProperty(AnimationChannel.Property property, int index) {</span>
+    }
+
+    /**
+     * Properties of the transform of a node that have a channel.
+     *
+     * @param owner      description of the first channel of the node.
+     * @param properties animated properties of the transform, which are added while the channels are converted.
+     */
+<span class="fc" id="L491">    private record AnimatedNode(String owner, Set&lt;AnimationChannel.Property&gt; properties) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

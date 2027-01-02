@@ -1,0 +1,353 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>USDASamples.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.usd</a> &gt; <span class="el_source">USDASamples.java</span></div><h1>USDASamples.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.usd;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Objects;
+import java.util.function.Function;
+import java.util.stream.IntStream;
+
+/**
+ * Time samples of one attribute: the times, in time codes, and the numbers or the token of each sample.
+ * &lt;p&gt;
+ * A sample is given with {@link #begin(double)}, its values with {@link #add(double)} (numbers, flattened) or
+ * {@link #addToken(Object)} (tokens, strings and {@code None}), and {@link #end()}. Samples can be given in any order:
+ * they are read back sorted by time, and the last one given wins if a time is repeated. A sample that is
+ * {@code None} is blocked. All samples that are not blocked must have the same number of values, and either all of
+ * them are numbers or all are tokens.
+ * &lt;p&gt;
+ * Values are held in the heap, in primitive arrays.
+ */
+final class USDASamples {
+
+    /**
+     * End of the error message of samples that have both numbers and tokens.
+     */
+    private static final String MIXED_SAMPLES = &quot; mixes numbers and tokens in its samples&quot;;
+
+    /**
+     * Largest length of an array.
+     */
+    private static final int MAX_LENGTH = Integer.MAX_VALUE - 8;
+
+    /**
+     * Initial length of the arrays.
+     */
+    private static final int INITIAL_LENGTH = 16;
+
+    /**
+     * Number of numbers of a sample that is a token or is blocked.
+     */
+    private static final int NOT_NUMERIC = -1;
+
+    /**
+     * Name of the attribute.
+     */
+    private final String name;
+
+    /**
+     * Creates the exception of an error from its message.
+     */
+    private final Function&lt;String, GeometryDataException&gt; errors;
+
+    /**
+     * Times of the samples, in the order in which they were given.
+     */
+<span class="fc" id="L73">    private double[] times = new double[INITIAL_LENGTH];</span>
+
+    /**
+     * Position in the values of the first number of each sample.
+     */
+<span class="fc" id="L78">    private int[] starts = new int[INITIAL_LENGTH];</span>
+
+    /**
+     * Number of numbers of each sample, or {@link #NOT_NUMERIC}.
+     */
+<span class="fc" id="L83">    private int[] lengths = new int[INITIAL_LENGTH];</span>
+
+    /**
+     * Numbers of all samples.
+     */
+<span class="fc" id="L88">    private double[] values = new double[INITIAL_LENGTH];</span>
+
+    /**
+     * Token of each sample, null if it has numbers or is blocked.
+     */
+<span class="fc" id="L93">    private final List&lt;Object&gt; tokens = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Number of samples given.
+     */
+    private int count;
+
+    /**
+     * Number of numbers of all samples.
+     */
+    private int valueCount;
+
+    /**
+     * Number of numbers of each numeric sample, or {@link #NOT_NUMERIC} while there is none.
+     */
+<span class="fc" id="L108">    private int width = NOT_NUMERIC;</span>
+
+    /**
+     * Whether some sample is a token.
+     */
+    private boolean hasTokens;
+
+    /**
+     * Whether the sample being given has a token or is blocked.
+     */
+    private boolean tokenSample;
+
+    /**
+     * Token of the sample being given.
+     */
+    private Object token;
+
+    /**
+     * Samples sorted by time without repeated times, or null if they have to be sorted.
+     */
+    private int[] order;
+
+    /**
+     * Creates the samples of an attribute.
+     *
+     * @param name   name of the attribute, used in messages.
+     * @param errors creates the exception of an error from its message; it is expected to add the path of the prim.
+     */
+<span class="fc" id="L136">    USDASamples(final String name, final Function&lt;String, GeometryDataException&gt; errors) {</span>
+<span class="fc" id="L137">        this.name = name;</span>
+<span class="fc" id="L138">        this.errors = errors;</span>
+<span class="fc" id="L139">    }</span>
+
+    /**
+     * Gets the name of the attribute.
+     *
+     * @return name of the attribute.
+     */
+    String name() {
+<span class="fc" id="L147">        return name;</span>
+    }
+
+    /**
+     * Starts a sample.
+     *
+     * @param time time of the sample in time codes.
+     * @throws GeometryDataException if the time is not finite or there are too many samples.
+     */
+    void begin(final double time) throws GeometryDataException {
+<span class="fc bfc" id="L157" title="All 2 branches covered.">        if (!Double.isFinite(time)) {</span>
+<span class="fc" id="L158">            throw errors.apply(name + &quot; has a time that is not finite&quot;);</span>
+        }
+<span class="fc bfc" id="L160" title="All 2 branches covered.">        if (count == times.length) {</span>
+<span class="fc" id="L161">            final var length = newLength(count, count + 1L);</span>
+<span class="fc" id="L162">            times = Arrays.copyOf(times, length);</span>
+<span class="fc" id="L163">            starts = Arrays.copyOf(starts, length);</span>
+<span class="fc" id="L164">            lengths = Arrays.copyOf(lengths, length);</span>
+        }
+        // adding zero turns -0.0 into 0.0, so that both are the same time
+<span class="fc" id="L167">        times[count] = time + 0.0;</span>
+<span class="fc" id="L168">        starts[count] = valueCount;</span>
+<span class="fc" id="L169">        tokenSample = false;</span>
+<span class="fc" id="L170">        token = null;</span>
+<span class="fc" id="L171">    }</span>
+
+    /**
+     * Adds a number to the sample that was started.
+     *
+     * @param value number.
+     * @throws GeometryDataException if the number is not finite or there are too many numbers.
+     */
+    void add(final double value) throws GeometryDataException {
+<span class="fc bfc" id="L180" title="All 2 branches covered.">        if (!Double.isFinite(value)) {</span>
+<span class="fc" id="L181">            throw errors.apply(name + &quot; has a value that is not finite&quot;);</span>
+        }
+<span class="fc bfc" id="L183" title="All 2 branches covered.">        if (valueCount == values.length) {</span>
+<span class="fc" id="L184">            values = Arrays.copyOf(values, newLength(valueCount, valueCount + 1L));</span>
+        }
+<span class="fc" id="L186">        values[valueCount++] = value;</span>
+<span class="fc" id="L187">    }</span>
+
+    /**
+     * Sets the value of the sample that was started when it is not made of numbers.
+     *
+     * @param value token, string or list of them, or null if the sample is blocked ({@code None}).
+     */
+    void addToken(final Object value) {
+<span class="fc" id="L195">        tokenSample = true;</span>
+<span class="fc" id="L196">        token = value;</span>
+<span class="fc" id="L197">    }</span>
+
+    /**
+     * Ends the sample that was started.
+     *
+     * @throws GeometryDataException if the sample has another number of values than the previous ones, or mixes
+     *                               numbers and tokens with them.
+     */
+    void end() throws GeometryDataException {
+<span class="fc" id="L206">        final var length = valueCount - starts[count];</span>
+<span class="fc bfc" id="L207" title="All 2 branches covered.">        if (tokenSample) {</span>
+<span class="fc bfc" id="L208" title="All 2 branches covered.">            hasTokens |= token != null;</span>
+<span class="fc bfc" id="L209" title="All 6 branches covered.">            if (length != 0 || (token != null &amp;&amp; width != NOT_NUMERIC)) {</span>
+<span class="fc" id="L210">                throw errors.apply(name + MIXED_SAMPLES);</span>
+            }
+<span class="fc" id="L212">            lengths[count] = NOT_NUMERIC;</span>
+        } else {
+<span class="fc bfc" id="L214" title="All 2 branches covered.">            if (hasTokens) {</span>
+<span class="fc" id="L215">                throw errors.apply(name + MIXED_SAMPLES);</span>
+            }
+<span class="fc bfc" id="L217" title="All 4 branches covered.">            if (width != NOT_NUMERIC &amp;&amp; length != width) {</span>
+<span class="fc" id="L218">                throw errors.apply(name + &quot; has samples with different numbers of values: &quot; + width + &quot; and &quot;</span>
+                        + length);
+            }
+<span class="fc" id="L221">            width = length;</span>
+<span class="fc" id="L222">            lengths[count] = length;</span>
+        }
+<span class="fc" id="L224">        tokens.add(token);</span>
+<span class="fc" id="L225">        token = null;</span>
+<span class="fc" id="L226">        count++;</span>
+<span class="fc" id="L227">        order = null;</span>
+<span class="fc" id="L228">    }</span>
+
+    /**
+     * Indicates whether there are no samples.
+     *
+     * @return true if there are none.
+     */
+    boolean isEmpty() {
+<span class="fc bfc" id="L236" title="All 2 branches covered.">        return count == 0;</span>
+    }
+
+    /**
+     * Gets the number of samples with different times.
+     *
+     * @return number of samples.
+     */
+    int size() {
+<span class="fc" id="L245">        return order().length;</span>
+    }
+
+    /**
+     * Gets the number of numbers of each numeric sample.
+     *
+     * @return number of values, or zero if there is no numeric sample.
+     */
+    int width() {
+<span class="fc" id="L254">        return Math.max(width, 0);</span>
+    }
+
+    /**
+     * Gets the time of a sample.
+     *
+     * @param index position of the sample by time.
+     * @return time in time codes.
+     * @throws IndexOutOfBoundsException if there is no such sample.
+     */
+    double timeAt(final int index) {
+<span class="fc" id="L265">        return times[order()[index]];</span>
+    }
+
+    /**
+     * Indicates whether a sample is blocked, that is, it is {@code None}.
+     *
+     * @param index position of the sample by time.
+     * @return true if it is blocked.
+     * @throws IndexOutOfBoundsException if there is no such sample.
+     */
+    boolean isBlocked(final int index) {
+<span class="fc" id="L276">        final var sample = order()[index];</span>
+<span class="fc bfc" id="L277" title="All 4 branches covered.">        return lengths[sample] == NOT_NUMERIC &amp;&amp; tokens.get(sample) == null;</span>
+    }
+
+    /**
+     * Gets the token of a sample.
+     *
+     * @param index position of the sample by time.
+     * @return the token, or null if the sample is numeric or blocked.
+     * @throws IndexOutOfBoundsException if there is no such sample.
+     */
+    Object tokenAt(final int index) {
+<span class="fc" id="L288">        return tokens.get(order()[index]);</span>
+    }
+
+    /**
+     * Gets a number of a sample.
+     *
+     * @param index     position of the sample by time.
+     * @param component position of the number in the sample.
+     * @return the number.
+     * @throws IndexOutOfBoundsException if there is no such sample or it has no such number.
+     */
+    double valueAt(final int index, final int component) {
+<span class="fc" id="L300">        final var sample = order()[index];</span>
+<span class="fc" id="L301">        return values[starts[sample] + Objects.checkIndex(component, lengths[sample])];</span>
+    }
+
+    /**
+     * Gets the numbers of a sample.
+     *
+     * @param index position of the sample by time.
+     * @return a copy of the numbers, or null if the sample is a token or is blocked.
+     * @throws IndexOutOfBoundsException if there is no such sample.
+     */
+    double[] valuesAt(final int index) {
+<span class="fc" id="L312">        final var sample = order()[index];</span>
+<span class="fc" id="L313">        final var length = lengths[sample];</span>
+<span class="fc bfc" id="L314" title="All 2 branches covered.">        return length == NOT_NUMERIC ? null : Arrays.copyOfRange(values, starts[sample], starts[sample] + length);</span>
+    }
+
+    /**
+     * Gets the samples sorted by time, keeping the last one given of each time.
+     *
+     * @return positions of the samples.
+     */
+    private int[] order() {
+<span class="fc bfc" id="L323" title="All 2 branches covered.">        if (order == null) {</span>
+<span class="fc" id="L324">            var sorted = IntStream.range(0, count);</span>
+<span class="fc bfc" id="L325" title="All 4 branches covered.">            if (!IntStream.range(1, count).allMatch(i -&gt; times[i - 1] &lt; times[i])) {</span>
+                // the sort is stable, hence samples of the same time keep the order in which they were given
+<span class="fc" id="L327">                final var all = sorted.boxed().sorted(Comparator.comparingDouble((Integer i) -&gt; times[i]))</span>
+<span class="fc" id="L328">                        .mapToInt(Integer::intValue).toArray();</span>
+<span class="fc" id="L329">                sorted = IntStream.range(0, count)</span>
+<span class="fc bfc" id="L330" title="All 4 branches covered.">                        .filter(i -&gt; i == count - 1 || times[all[i]] != times[all[i + 1]])</span>
+<span class="fc" id="L331">                        .map(i -&gt; all[i]);</span>
+            }
+<span class="fc" id="L333">            order = sorted.toArray();</span>
+        }
+<span class="fc" id="L335">        return order;</span>
+    }
+
+    /**
+     * Gets the new length of a full array.
+     *
+     * @param length current length.
+     * @param needed length that is needed.
+     * @return the new length.
+     * @throws GeometryDataException if an array cannot be that long.
+     */
+    private int newLength(final int length, final long needed) throws GeometryDataException {
+<span class="pc bpc" id="L347" title="1 of 2 branches missed.">        if (needed &gt; MAX_LENGTH) {</span>
+<span class="nc" id="L348">            throw errors.apply(name + &quot; has too many samples&quot;);</span>
+        }
+<span class="fc" id="L350">        return (int) Math.min(MAX_LENGTH, Math.max(needed, 2L * length));</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

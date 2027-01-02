@@ -1,0 +1,1952 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>JsonParser.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.json</a> &gt; <span class="el_source">JsonParser.java</span></div><h1>JsonParser.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.json;
+
+import com.irurueta.geometry.io.AbstractFileAccess;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.internal.core.Base64Sink;
+import com.irurueta.geometry.io.internal.core.ChunkArrays;
+import com.irurueta.geometry.io.internal.core.DecimalParser;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+
+/**
+ * Strict pull parser of JSON documents (RFC 8259) over a range of bytes of a file.
+ * &lt;p&gt;
+ * This class is generic: it only knows about JSON tokens and knows nothing of meshes. It can read a whole file or
+ * only a range of it (for instance the JSON chunk of a container file).
+ * &lt;p&gt;
+ * A local parser is written because no library of this project provides JSON support, no new runtime dependency is
+ * allowed, and the library needs features that general purpose parsers do not offer together: positions of tokens as
+ * {@code long} values so that a stored value can be read again later ({@link #getPosition()} and
+ * {@link #seek(long, int)}), memory that does not grow with the size of the file (one reusable 64 KB buffer), numbers
+ * converted straight from the buffer into primitive arrays without creating a {@link String} for each one, and
+ * strings that are decoded by blocks from base64 without being kept in memory.
+ * &lt;p&gt;
+ * The parser is strict: no leading zeros, plus signs, numbers such as {@code .5} or {@code 1.}, {@code NaN},
+ * comments, trailing commas, unescaped control characters or unknown escapes. Malformed UTF-8 is rejected, while an
+ * unpaired surrogate written as an escape is replaced by {@code U+FFFD}. A byte order mark at the start of the
+ * document is skipped. Nesting is limited to {@value #MAX_DEPTH} levels and the length of a string kept in memory to
+ * {@value #MAX_STRING_LENGTH} characters. Every error is reported as a {@link GeometryDataException} that includes the
+ * byte position.
+ * &lt;p&gt;
+ * Numbers are parsed with {@code double} arithmetic when the mantissa is at most 2^53 and the decimal exponent is at
+ * most 22 in absolute value, which is exact. {@link Float#parseFloat(String)} is used otherwise, when the result is
+ * subnormal or out of range, or when the {@code double} is so close to the midpoint of two floats that rounding twice
+ * could give a different result than rounding once.
+ * &lt;p&gt;
+ * Instances are not thread safe. The file access is not closed by the parser.
+ */
+public final class JsonParser {
+
+    /**
+     * Maximum nesting of arrays and objects.
+     */
+    static final int MAX_DEPTH = 512;
+
+    /**
+     * Maximum number of characters of a string kept in memory.
+     */
+    static final int MAX_STRING_LENGTH = 1_048_576;
+
+    /**
+     * Maximum number of characters of a number.
+     */
+    static final int MAX_NUMBER_LENGTH = 1024;
+
+    /**
+     * Size in bytes of the reusable buffer.
+     */
+    private static final int BUFFER_SIZE = 65_536;
+
+    /**
+     * Size in bytes of the blocks given to a {@link Base64Sink}. It is a multiple of 3.
+     */
+    private static final int BASE64_BLOCK_SIZE = 12_288;
+
+    /**
+     * Initial capacity of the arrays read when their length is not known.
+     */
+    private static final int INITIAL_BULK_CAPACITY = 1024;
+
+    /**
+     * Minimum number of bytes taken by an element of an array, including its separator, except the last one.
+     */
+    private static final int MIN_ELEMENT_BYTES = 2;
+
+    /**
+     * Value from which the decimal exponent of a number stops being accumulated.
+     */
+    private static final int MAX_EXPONENT_VALUE = 100000;
+
+    /**
+     * Smallest integer accumulated so far, divided by ten, that still allows adding a digit.
+     */
+    private static final long MIN_LONG_DIV_10 = Long.MIN_VALUE / 10;
+
+    /**
+     * Largest last digit of a negative integer that does not overflow {@code long}.
+     */
+    private static final int MIN_LONG_LAST_DIGIT = 8;
+
+    /**
+     * Decimal base.
+     */
+    private static final int TEN = 10;
+
+    /**
+     * Mask to get an unsigned byte.
+     */
+    private static final int BYTE_MASK = 0xFF;
+
+    /**
+     * Mask of the payload of a UTF-8 continuation byte.
+     */
+    private static final int CONTINUATION_MASK = 0x3F;
+
+    /**
+     * Number of payload bits of a UTF-8 continuation byte.
+     */
+    private static final int CONTINUATION_BITS = 6;
+
+    /**
+     * Smallest value of a UTF-8 continuation byte.
+     */
+    private static final int CONTINUATION_MIN = 0x80;
+
+    /**
+     * Largest value of a UTF-8 continuation byte.
+     */
+    private static final int CONTINUATION_MAX = 0xBF;
+
+    /**
+     * First control character that is not allowed in a string.
+     */
+    private static final int FIRST_NON_CONTROL = 0x20;
+
+    /**
+     * First value that is not ASCII.
+     */
+    private static final int FIRST_NON_ASCII = 0x80;
+
+    /**
+     * Smallest valid lead byte of a sequence of 2 bytes (lower ones are overlong).
+     */
+    private static final int LEAD_2_MIN = 0xC2;
+
+    /**
+     * Largest lead byte of a sequence of 2 bytes.
+     */
+    private static final int LEAD_2_MAX = 0xDF;
+
+    /**
+     * Smallest lead byte of a sequence of 3 bytes.
+     */
+    private static final int LEAD_3_MIN = 0xE0;
+
+    /**
+     * Largest lead byte of a sequence of 3 bytes.
+     */
+    private static final int LEAD_3_MAX = 0xEF;
+
+    /**
+     * Lead byte of 3 bytes that needs a second byte over {@link #LEAD_3_MIN_SECOND}.
+     */
+    private static final int LEAD_3_OVERLONG = 0xE0;
+
+    /**
+     * Smallest second byte after {@link #LEAD_3_OVERLONG}.
+     */
+    private static final int LEAD_3_MIN_SECOND = 0xA0;
+
+    /**
+     * Lead byte of 3 bytes that needs a second byte under {@link #LEAD_3_SURROGATE_MAX_SECOND}.
+     */
+    private static final int LEAD_3_SURROGATE = 0xED;
+
+    /**
+     * Largest second byte after {@link #LEAD_3_SURROGATE}, which avoids encoded surrogates.
+     */
+    private static final int LEAD_3_SURROGATE_MAX_SECOND = 0x9F;
+
+    /**
+     * Smallest lead byte of a sequence of 4 bytes.
+     */
+    private static final int LEAD_4_MIN = 0xF0;
+
+    /**
+     * Largest lead byte of a sequence of 4 bytes (higher ones are over U+10FFFF).
+     */
+    private static final int LEAD_4_MAX = 0xF4;
+
+    /**
+     * Smallest second byte after {@link #LEAD_4_MIN}.
+     */
+    private static final int LEAD_4_MIN_SECOND = 0x90;
+
+    /**
+     * Largest second byte after {@link #LEAD_4_MAX}.
+     */
+    private static final int LEAD_4_MAX_SECOND = 0x8F;
+
+    /**
+     * Mask of the payload of the lead byte of 2 bytes.
+     */
+    private static final int LEAD_2_PAYLOAD = 0x1F;
+
+    /**
+     * Mask of the payload of the lead byte of 3 bytes.
+     */
+    private static final int LEAD_3_PAYLOAD = 0x0F;
+
+    /**
+     * Mask of the payload of the lead byte of 4 bytes.
+     */
+    private static final int LEAD_4_PAYLOAD = 0x07;
+
+    /**
+     * Number of hexadecimal digits of a unicode escape.
+     */
+    private static final int HEX_DIGITS = 4;
+
+    /**
+     * Number of bits of a hexadecimal digit.
+     */
+    private static final int HEX_BITS = 4;
+
+    /**
+     * Value of the hexadecimal digit {@code a}.
+     */
+    private static final int HEX_LETTER_BASE = 10;
+
+    /**
+     * Length of a complete unicode escape: a backslash, the letter u and four hexadecimal digits.
+     */
+    private static final int ESCAPE_LENGTH = 6;
+
+    /**
+     * Index of the first hexadecimal digit of a unicode escape.
+     */
+    private static final int ESCAPE_DIGITS_OFFSET = 2;
+
+    /**
+     * First high surrogate.
+     */
+    private static final int HIGH_SURROGATE_MIN = 0xD800;
+
+    /**
+     * Last high surrogate.
+     */
+    private static final int HIGH_SURROGATE_MAX = 0xDBFF;
+
+    /**
+     * First low surrogate.
+     */
+    private static final int LOW_SURROGATE_MIN = 0xDC00;
+
+    /**
+     * Last low surrogate.
+     */
+    private static final int LOW_SURROGATE_MAX = 0xDFFF;
+
+    /**
+     * Replacement character.
+     */
+    private static final int REPLACEMENT = 0xFFFD;
+
+    /**
+     * Value returned when the closing quote of a string is found.
+     */
+    private static final int END_OF_STRING = -1;
+
+    /**
+     * Length of a byte order mark.
+     */
+    private static final int BOM_LENGTH = 3;
+
+    /**
+     * First byte of the UTF-8 byte order mark.
+     */
+    private static final int BOM_FIRST = 0xEF;
+
+    /**
+     * Second byte of the UTF-8 byte order mark.
+     */
+    private static final int BOM_SECOND = 0xBB;
+
+    /**
+     * Third byte of the UTF-8 byte order mark.
+     */
+    private static final int BOM_THIRD = 0xBF;
+
+    /**
+     * Number of bits of a base64 digit.
+     */
+    private static final int BASE64_BITS = 6;
+
+    /**
+     * Number of characters of a complete base64 group.
+     */
+    private static final int BASE64_GROUP = 4;
+
+    /**
+     * Number of bits of a byte.
+     */
+    private static final int BYTE_BITS = 8;
+
+    /**
+     * Minimum number of base64 digits of a group that has padding.
+     */
+    private static final int BASE64_MIN_PADDED_DIGITS = 2;
+
+    /**
+     * Number of values of a base64 alphabet table.
+     */
+    private static final int ASCII_SIZE = 128;
+
+    /**
+     * Largest value of an unsigned byte.
+     */
+    private static final int UNSIGNED_BYTE_MAX = 255;
+
+    /**
+     * State of the top level before the value.
+     */
+    private static final int STATE_TOP_START = 0;
+
+    /**
+     * State of the top level after the value.
+     */
+    private static final int STATE_TOP_DONE = 1;
+
+    /**
+     * State of an array that has just been opened.
+     */
+    private static final int STATE_ARRAY_EMPTY = 2;
+
+    /**
+     * State of an array that has elements.
+     */
+    private static final int STATE_ARRAY_NON_EMPTY = 3;
+
+    /**
+     * State of an object that has just been opened.
+     */
+    private static final int STATE_OBJECT_EMPTY = 4;
+
+    /**
+     * State of an object that has members.
+     */
+    private static final int STATE_OBJECT_NON_EMPTY = 5;
+
+    /**
+     * State of an object whose name has been read and waits for its value.
+     */
+    private static final int STATE_OBJECT_VALUE = 6;
+
+    /**
+     * Message suffix with the position.
+     */
+    private static final String AT_POSITION = &quot; at byte position &quot;;
+
+    /**
+     * Message when the document ends too soon.
+     */
+    private static final String UNEXPECTED_END = &quot;Unexpected end of document&quot;;
+
+    /**
+     * Message when a string is not closed.
+     */
+    private static final String UNTERMINATED_STRING = &quot;Unterminated string&quot;;
+
+    /**
+     * Message for malformed UTF-8.
+     */
+    private static final String MALFORMED_UTF8 = &quot;Malformed UTF-8&quot;;
+
+    /**
+     * Message for an invalid unicode escape.
+     */
+    private static final String INVALID_UNICODE_ESCAPE = &quot;Invalid unicode escape&quot;;
+
+    /**
+     * Message for an invalid number.
+     */
+    private static final String INVALID_NUMBER = &quot;Invalid number&quot;;
+
+    /**
+     * Message for a number that is not an integer.
+     */
+    private static final String EXPECTED_INTEGER = &quot;Expected an integer&quot;;
+
+    /**
+     * Message for an integer out of range.
+     */
+    private static final String INTEGER_OUT_OF_RANGE = &quot;Integer out of range&quot;;
+
+    /**
+     * Message for an invalid base64 string.
+     */
+    private static final String INVALID_BASE64 = &quot;Invalid base64 string&quot;;
+
+    /**
+     * Scheme that starts a data URI.
+     */
+    private static final String DATA_URI_SCHEME = &quot;data:&quot;;
+
+    /**
+     * Marker that ends the prefix of a base64 data URI, before the comma.
+     */
+    private static final String DATA_URI_BASE64_MARKER = &quot;;base64&quot;;
+
+    /**
+     * Message for a string that is not a base64 data URI.
+     */
+    private static final String INVALID_DATA_URI = &quot;Invalid data URI: base64 data URI expected&quot;;
+
+    /**
+     * Message for a string over the limit.
+     */
+    private static final String STRING_TOO_LONG = &quot;String over the limit of &quot; + MAX_STRING_LENGTH + &quot; characters&quot;;
+
+    /**
+     * Message for a number over the limit.
+     */
+    private static final String NUMBER_TOO_LONG = &quot;Number over the limit of &quot; + MAX_NUMBER_LENGTH + &quot; bytes&quot;;
+
+    /**
+     * Float negative zero.
+     */
+    private static final float NEGATIVE_ZERO_FLOAT = -0.0f;
+
+    /**
+     * Double negative zero.
+     */
+    private static final double NEGATIVE_ZERO_DOUBLE = -0.0;
+
+    /**
+     * Number of continuation bytes of a sequence of 4 bytes.
+     */
+    private static final int FOUR_BYTE_CONTINUATIONS = 3;
+
+    /**
+     * Message for a trailing comma.
+     */
+    private static final String TRAILING_COMMA = &quot;Trailing comma&quot;;
+
+    /**
+     * Value of each ASCII character in the base64 alphabet, or -1.
+     */
+<span class="fc" id="L454">    private static final byte[] BASE64_VALUES = buildBase64Values();</span>
+
+    /**
+     * File access to the bytes.
+     */
+    private final AbstractFileAccess fileAccess;
+
+    /**
+     * Position of the first byte of the range.
+     */
+    private final long start;
+
+    /**
+     * Position after the last byte of the range.
+     */
+    private final long end;
+
+    /**
+     * Reusable buffer.
+     */
+<span class="fc" id="L474">    private final byte[] buffer = new byte[BUFFER_SIZE];</span>
+
+    /**
+     * State of each nesting level. Index 0 is the top level.
+     */
+<span class="fc" id="L479">    private final int[] stack = new int[MAX_DEPTH + 1];</span>
+
+    /**
+     * Characters of the number being parsed.
+     */
+<span class="fc" id="L484">    private final byte[] number = new byte[MAX_NUMBER_LENGTH];</span>
+
+    /**
+     * Characters of the string being read.
+     */
+<span class="fc" id="L489">    private final StringBuilder text = new StringBuilder();</span>
+
+    /**
+     * Position of the first byte of the buffer.
+     */
+    private long bufferStart;
+
+    /**
+     * Index in the buffer of the next byte.
+     */
+    private int bufferPos;
+
+    /**
+     * Number of valid bytes in the buffer.
+     */
+    private int bufferLimit;
+
+    /**
+     * Indicates that the first bytes of the range have been read, so the byte order mark has been checked.
+     */
+    private boolean started;
+
+    /**
+     * Current nesting level.
+     */
+    private int depth;
+
+    /**
+     * Token found by {@link #peek()} and not consumed yet.
+     */
+    private Token peeked;
+
+    /**
+     * Block of decoded bytes of base64 strings.
+     */
+    private byte[] base64Block;
+
+    /**
+     * Position of the number being parsed.
+     */
+    private long numberStart;
+
+    /**
+     * Number of characters of the number being parsed.
+     */
+    private int numberLength;
+
+    /**
+     * Indicates that the number being parsed is negative.
+     */
+    private boolean negative;
+
+    /**
+     * Indicates that the number being parsed has no fraction nor exponent.
+     */
+    private boolean integer;
+
+    /**
+     * Indicates that the digits do not fit in the exact mantissa.
+     */
+    private boolean inexact;
+
+    /**
+     * Indicates that the integer part does not fit in a {@code long}.
+     */
+    private boolean integerOverflow;
+
+    /**
+     * Digits of the number as an integer, up to 2^53.
+     */
+    private long mantissa;
+
+    /**
+     * Digits of the integer part, accumulated as a negative value so that the minimum {@code long} fits.
+     */
+    private long integerValue;
+
+    /**
+     * Decimal exponent that multiplies the mantissa.
+     */
+    private int exponent;
+
+    /**
+     * Constructor.
+     *
+     * @param fileAccess file access to the bytes. It is not closed by the parser and it is moved by it.
+     * @param start      position of the first byte of the range to be parsed.
+     * @param end        position after the last byte of the range to be parsed.
+     * @throws IllegalArgumentException if the file access is null or the range is not valid.
+     */
+<span class="fc" id="L579">    public JsonParser(final AbstractFileAccess fileAccess, final long start, final long end) {</span>
+<span class="fc bfc" id="L580" title="All 6 branches covered.">        if (fileAccess == null || start &lt; 0 || end &lt; start) {</span>
+<span class="fc" id="L581">            throw new IllegalArgumentException();</span>
+        }
+<span class="fc" id="L583">        this.fileAccess = fileAccess;</span>
+<span class="fc" id="L584">        this.start = start;</span>
+<span class="fc" id="L585">        this.end = end;</span>
+<span class="fc" id="L586">        this.bufferStart = start;</span>
+<span class="fc" id="L587">        stack[0] = STATE_TOP_START;</span>
+<span class="fc" id="L588">    }</span>
+
+    /**
+     * Gets the type of the next token without consuming it. Separators (commas and colons) and white space before
+     * the token are consumed.
+     *
+     * @return type of the next token.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
+     */
+    public Token peek() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L599" title="All 2 branches covered.">        if (peeked == null) {</span>
+<span class="fc" id="L600">            peeked = doPeek();</span>
+        }
+<span class="fc" id="L602">        return peeked;</span>
+    }
+
+    /**
+     * Consumes the beginning of an object.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not the beginning of an object or the nesting is too deep.
+     */
+    public void beginObject() throws IOException, GeometryDataException {
+<span class="fc" id="L612">        expect(Token.BEGIN_OBJECT);</span>
+<span class="fc" id="L613">        bufferPos++;</span>
+<span class="fc" id="L614">        push(STATE_OBJECT_EMPTY);</span>
+<span class="fc" id="L615">    }</span>
+
+    /**
+     * Consumes the end of an object.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not the end of an object.
+     */
+    public void endObject() throws IOException, GeometryDataException {
+<span class="fc" id="L624">        expect(Token.END_OBJECT);</span>
+<span class="fc" id="L625">        bufferPos++;</span>
+<span class="fc" id="L626">        depth--;</span>
+<span class="fc" id="L627">        valueDone();</span>
+<span class="fc" id="L628">    }</span>
+
+    /**
+     * Consumes the beginning of an array.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not the beginning of an array or the nesting is too deep.
+     */
+    public void beginArray() throws IOException, GeometryDataException {
+<span class="fc" id="L637">        expect(Token.BEGIN_ARRAY);</span>
+<span class="fc" id="L638">        bufferPos++;</span>
+<span class="fc" id="L639">        push(STATE_ARRAY_EMPTY);</span>
+<span class="fc" id="L640">    }</span>
+
+    /**
+     * Consumes the end of an array.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not the end of an array.
+     */
+    public void endArray() throws IOException, GeometryDataException {
+<span class="fc" id="L649">        expect(Token.END_ARRAY);</span>
+<span class="fc" id="L650">        bufferPos++;</span>
+<span class="fc" id="L651">        depth--;</span>
+<span class="fc" id="L652">        valueDone();</span>
+<span class="fc" id="L653">    }</span>
+
+    /**
+     * Checks whether the current array or object has more elements.
+     *
+     * @return true if the next token is neither the end of an array or object nor the end of the document.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
+     */
+    public boolean hasNext() throws IOException, GeometryDataException {
+<span class="fc" id="L663">        final var token = peek();</span>
+<span class="pc bpc" id="L664" title="1 of 6 branches missed.">        return token != Token.END_OBJECT &amp;&amp; token != Token.END_ARRAY &amp;&amp; token != Token.END_DOCUMENT;</span>
+    }
+
+    /**
+     * Consumes the name of a member of an object and the colon that follows it.
+     *
+     * @return name of the member.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not a name or the string is malformed or too long.
+     */
+    public String nextName() throws IOException, GeometryDataException {
+<span class="fc" id="L675">        expect(Token.NAME);</span>
+<span class="fc" id="L676">        text.setLength(0);</span>
+<span class="fc" id="L677">        readString(text);</span>
+<span class="fc" id="L678">        final var name = text.toString();</span>
+<span class="fc bfc" id="L679" title="All 2 branches covered.">        if (skipWhitespace() != ':') {</span>
+<span class="fc" id="L680">            throw error(&quot;Expected ':' after the name&quot;);</span>
+        }
+<span class="fc" id="L682">        bufferPos++;</span>
+<span class="fc" id="L683">        stack[depth] = STATE_OBJECT_VALUE;</span>
+<span class="fc" id="L684">        return name;</span>
+    }
+
+    /**
+     * Consumes a string value.
+     *
+     * @return the string.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not a string or the string is malformed or too long.
+     */
+    public String nextString() throws IOException, GeometryDataException {
+<span class="fc" id="L695">        expect(Token.STRING);</span>
+<span class="fc" id="L696">        text.setLength(0);</span>
+<span class="fc" id="L697">        readString(text);</span>
+<span class="fc" id="L698">        valueDone();</span>
+<span class="fc" id="L699">        return text.toString();</span>
+    }
+
+    /**
+     * Consumes a boolean value.
+     *
+     * @return the boolean.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not a boolean.
+     */
+    public boolean nextBoolean() throws IOException, GeometryDataException {
+<span class="fc" id="L710">        expect(Token.BOOLEAN);</span>
+<span class="fc bfc" id="L711" title="All 2 branches covered.">        final var value = buffer[bufferPos] == 't';</span>
+<span class="fc bfc" id="L712" title="All 2 branches covered.">        readLiteral(value ? &quot;true&quot; : &quot;false&quot;);</span>
+<span class="fc" id="L713">        valueDone();</span>
+<span class="fc" id="L714">        return value;</span>
+    }
+
+    /**
+     * Consumes a null value.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not null.
+     */
+    public void nextNull() throws IOException, GeometryDataException {
+<span class="fc" id="L724">        expect(Token.NULL);</span>
+<span class="fc" id="L725">        readLiteral(&quot;null&quot;);</span>
+<span class="fc" id="L726">        valueDone();</span>
+<span class="fc" id="L727">    }</span>
+
+    /**
+     * Consumes an integer value.
+     *
+     * @return the value.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not an integer or it is out of range.
+     */
+    public int nextInt() throws IOException, GeometryDataException {
+<span class="fc" id="L737">        final var value = nextLong();</span>
+<span class="fc bfc" id="L738" title="All 4 branches covered.">        if (value &lt; Integer.MIN_VALUE || value &gt; Integer.MAX_VALUE) {</span>
+<span class="fc" id="L739">            throw errorAt(numberStart, INTEGER_OUT_OF_RANGE);</span>
+        }
+<span class="fc" id="L741">        return (int) value;</span>
+    }
+
+    /**
+     * Consumes an integer value.
+     *
+     * @return the value.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not an integer or it is out of range.
+     */
+    public long nextLong() throws IOException, GeometryDataException {
+<span class="fc" id="L752">        expect(Token.NUMBER);</span>
+<span class="fc" id="L753">        scanNumber();</span>
+<span class="fc" id="L754">        valueDone();</span>
+<span class="fc bfc" id="L755" title="All 2 branches covered.">        if (!integer) {</span>
+<span class="fc" id="L756">            throw errorAt(numberStart, EXPECTED_INTEGER);</span>
+        }
+<span class="fc bfc" id="L758" title="All 6 branches covered.">        if (integerOverflow || (!negative &amp;&amp; integerValue == Long.MIN_VALUE)) {</span>
+<span class="fc" id="L759">            throw errorAt(numberStart, INTEGER_OUT_OF_RANGE);</span>
+        }
+<span class="fc bfc" id="L761" title="All 2 branches covered.">        return negative ? integerValue : -integerValue;</span>
+    }
+
+    /**
+     * Consumes a number and converts it to the nearest {@code float}.
+     *
+     * @return the value.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not a number or it overflows a {@code float}.
+     */
+    public float nextFloat() throws IOException, GeometryDataException {
+<span class="fc" id="L772">        expect(Token.NUMBER);</span>
+<span class="fc" id="L773">        scanNumber();</span>
+<span class="fc" id="L774">        valueDone();</span>
+<span class="fc" id="L775">        return toFloat();</span>
+    }
+
+    /**
+     * Consumes a number and converts it to the nearest {@code double}.
+     *
+     * @return the value.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not a number or it overflows a {@code double}.
+     */
+    public double nextDouble() throws IOException, GeometryDataException {
+<span class="fc" id="L786">        expect(Token.NUMBER);</span>
+<span class="fc" id="L787">        scanNumber();</span>
+<span class="fc" id="L788">        valueDone();</span>
+<span class="fc" id="L789">        return toDouble();</span>
+    }
+
+    /**
+     * Consumes and discards the next value, including every nested element. It is validated as any other value.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not a value or the value is malformed.
+     */
+    public void skipValue() throws IOException, GeometryDataException {
+<span class="fc" id="L799">        var nesting = 0;</span>
+        do {
+<span class="pc bpc" id="L801" title="1 of 10 branches missed.">            switch (peek()) {</span>
+                case BEGIN_ARRAY -&gt; {
+<span class="fc" id="L803">                    beginArray();</span>
+<span class="fc" id="L804">                    nesting++;</span>
+<span class="fc" id="L805">                }</span>
+                case BEGIN_OBJECT -&gt; {
+<span class="fc" id="L807">                    beginObject();</span>
+<span class="fc" id="L808">                    nesting++;</span>
+<span class="fc" id="L809">                }</span>
+                case END_ARRAY -&gt; {
+<span class="fc" id="L811">                    endArray();</span>
+<span class="fc" id="L812">                    nesting--;</span>
+<span class="fc" id="L813">                }</span>
+                case END_OBJECT -&gt; {
+<span class="fc" id="L815">                    endObject();</span>
+<span class="fc" id="L816">                    nesting--;</span>
+<span class="fc" id="L817">                }</span>
+                case NAME -&gt; {
+<span class="fc bfc" id="L819" title="All 2 branches covered.">                    if (nesting == 0) {</span>
+<span class="fc" id="L820">                        throw error(&quot;Expected a value but was a name&quot;);</span>
+                    }
+<span class="fc" id="L822">                    nextName();</span>
+<span class="fc" id="L823">                }</span>
+                case STRING -&gt; {
+<span class="fc" id="L825">                    expect(Token.STRING);</span>
+<span class="fc" id="L826">                    readString(null);</span>
+<span class="fc" id="L827">                    valueDone();</span>
+<span class="fc" id="L828">                }</span>
+                case NUMBER -&gt; {
+<span class="fc" id="L830">                    expect(Token.NUMBER);</span>
+<span class="fc" id="L831">                    scanNumber();</span>
+<span class="fc" id="L832">                    valueDone();</span>
+<span class="fc" id="L833">                }</span>
+<span class="fc" id="L834">                case BOOLEAN -&gt; nextBoolean();</span>
+<span class="fc" id="L835">                case NULL -&gt; nextNull();</span>
+<span class="nc" id="L836">                default -&gt; throw error(&quot;Expected a value but was the end of the document&quot;);</span>
+            }
+<span class="fc bfc" id="L838" title="All 2 branches covered.">        } while (nesting != 0);</span>
+<span class="fc" id="L839">    }</span>
+
+    /**
+     * Checks that the value has been completely consumed and that only white space follows.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is not complete or there is any data after it.
+     */
+    public void endDocument() throws IOException, GeometryDataException {
+<span class="fc" id="L848">        expect(Token.END_DOCUMENT);</span>
+<span class="fc" id="L849">    }</span>
+
+    /**
+     * Gets the position of the next byte to be read, that is, after the last consumed token or, when the next token
+     * has been peeked, at the start of it. After {@link #nextName()} it is the position of the value of the member.
+     *
+     * @return position in the file access.
+     */
+    public long getPosition() {
+<span class="fc" id="L858">        return bufferStart + bufferPos;</span>
+    }
+
+    /**
+     * Continues parsing at a position previously obtained with {@link #getPosition()} after a call to
+     * {@link #nextName()} (the value of a member of an object). The levels of nesting above are assumed to be
+     * objects. Seeking to the start of the range restarts the document.
+     *
+     * @param position position of the value.
+     * @param newDepth nesting level of the object that contains the member (0 for the position of the document
+     *                 value).
+     * @throws IllegalArgumentException if the position is not in the range or the depth is not valid.
+     */
+    public void seek(final long position, final int newDepth) {
+<span class="fc bfc" id="L872" title="All 8 branches covered.">        if (position &lt; start || position &gt; end || newDepth &lt; 0 || newDepth &gt; MAX_DEPTH) {</span>
+<span class="fc" id="L873">            throw new IllegalArgumentException();</span>
+        }
+<span class="fc bfc" id="L875" title="All 2 branches covered.">        if (position == start) {</span>
+<span class="fc" id="L876">            bufferStart = start;</span>
+<span class="fc" id="L877">            bufferPos = 0;</span>
+<span class="fc" id="L878">            bufferLimit = 0;</span>
+<span class="fc" id="L879">            started = false;</span>
+        } else {
+<span class="fc" id="L881">            started = true;</span>
+<span class="fc bfc" id="L882" title="All 4 branches covered.">            if (position &gt;= bufferStart &amp;&amp; position &lt;= bufferStart + bufferLimit) {</span>
+<span class="fc" id="L883">                bufferPos = (int) (position - bufferStart);</span>
+            } else {
+<span class="fc" id="L885">                bufferStart = position;</span>
+<span class="fc" id="L886">                bufferPos = 0;</span>
+<span class="fc" id="L887">                bufferLimit = 0;</span>
+            }
+        }
+<span class="fc" id="L890">        peeked = null;</span>
+<span class="fc" id="L891">        depth = newDepth;</span>
+<span class="fc" id="L892">        stack[0] = STATE_TOP_START;</span>
+<span class="fc bfc" id="L893" title="All 2 branches covered.">        for (var i = 1; i &lt;= newDepth; i++) {</span>
+<span class="fc" id="L894">            stack[i] = STATE_OBJECT_VALUE;</span>
+        }
+<span class="fc" id="L896">    }</span>
+
+    /**
+     * Consumes an array of numbers as {@code float} values. {@code null} values are read as {@code NaN}.
+     *
+     * @param expected expected number of elements, or -1 if unknown (the array grows as needed).
+     * @return array containing the values, with exactly the number of elements found.
+     * @throws IOException              if an I/O error occurs.
+     * @throws GeometryDataException    if the next token is not an array of numbers, or the number of elements is
+     *                                  not the expected one, or it is impossible given the bytes left in the range.
+     * @throws IllegalArgumentException if expected is lower than -1.
+     */
+    public float[] nextFloats(final int expected) throws IOException, GeometryDataException {
+<span class="fc" id="L909">        var values = new float[beginBulk(expected)];</span>
+<span class="fc" id="L910">        var count = 0;</span>
+<span class="fc bfc" id="L911" title="All 2 branches covered.">        while (hasNext()) {</span>
+<span class="fc bfc" id="L912" title="All 2 branches covered.">            if (count == values.length) {</span>
+<span class="fc" id="L913">                values = Arrays.copyOf(values, grownBulkCapacity(count, expected));</span>
+            }
+<span class="fc bfc" id="L915" title="All 2 branches covered.">            if (peek() == Token.NULL) {</span>
+<span class="fc" id="L916">                nextNull();</span>
+<span class="fc" id="L917">                values[count++] = Float.NaN;</span>
+            } else {
+<span class="fc" id="L919">                values[count++] = nextFloat();</span>
+            }
+        }
+<span class="fc" id="L922">        endBulk(count, expected);</span>
+<span class="fc bfc" id="L923" title="All 2 branches covered.">        return count == values.length ? values : Arrays.copyOf(values, count);</span>
+    }
+
+    /**
+     * Consumes an array of integers.
+     *
+     * @param expected expected number of elements, or -1 if unknown (the array grows as needed).
+     * @return array containing the values, with exactly the number of elements found.
+     * @throws IOException              if an I/O error occurs.
+     * @throws GeometryDataException    if the next token is not an array of integers, or the number of elements is
+     *                                  not the expected one, or it is impossible given the bytes left in the range.
+     * @throws IllegalArgumentException if expected is lower than -1.
+     */
+    public int[] nextInts(final int expected) throws IOException, GeometryDataException {
+<span class="fc" id="L937">        var values = new int[beginBulk(expected)];</span>
+<span class="fc" id="L938">        var count = 0;</span>
+<span class="fc bfc" id="L939" title="All 2 branches covered.">        while (hasNext()) {</span>
+<span class="fc bfc" id="L940" title="All 2 branches covered.">            if (count == values.length) {</span>
+<span class="fc" id="L941">                values = Arrays.copyOf(values, grownBulkCapacity(count, expected));</span>
+            }
+<span class="fc" id="L943">            values[count++] = nextInt();</span>
+        }
+<span class="fc" id="L945">        endBulk(count, expected);</span>
+<span class="fc bfc" id="L946" title="All 2 branches covered.">        return count == values.length ? values : Arrays.copyOf(values, count);</span>
+    }
+
+    /**
+     * Consumes a string that is a base64 data URI ({@code data:&lt;media type&gt;;base64,&lt;data&gt;}), decoding the data by
+     * blocks that are given to the sink, as {@link #nextBase64(Base64Sink)} does. The prefix is limited to
+     * {@link #MAX_STRING_LENGTH} characters and the data is never kept in memory. Escapes of the string are decoded
+     * first (for instance {@code \/}). The media type is returned as it is written (neither percent decoded nor
+     * validated).
+     *
+     * @param sink receives the decoded bytes.
+     * @return media type, including its parameters, or an empty string if it is omitted.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not a string, or it is not a base64 data URI, or the base64 is
+     *                               not valid, or the sink fails with it.
+     */
+    public String nextDataUri(final Base64Sink sink) throws IOException, GeometryDataException {
+<span class="fc" id="L963">        expect(Token.STRING);</span>
+<span class="fc" id="L964">        bufferPos++;</span>
+<span class="fc bfc" id="L965" title="All 2 branches covered.">        for (var i = 0; i &lt; DATA_URI_SCHEME.length(); i++) {</span>
+<span class="fc bfc" id="L966" title="All 2 branches covered.">            if (readStringUnit() != DATA_URI_SCHEME.charAt(i)) {</span>
+<span class="fc" id="L967">                throw errorAt(getPosition() - 1, INVALID_DATA_URI);</span>
+            }
+        }
+<span class="fc" id="L970">        text.setLength(0);</span>
+<span class="fc" id="L971">        var unit = readStringUnit();</span>
+<span class="fc bfc" id="L972" title="All 2 branches covered.">        while (unit != ',') {</span>
+<span class="fc bfc" id="L973" title="All 2 branches covered.">            if (unit == END_OF_STRING) {</span>
+<span class="fc" id="L974">                throw errorAt(getPosition() - 1, INVALID_DATA_URI);</span>
+            }
+<span class="fc" id="L976">            text.appendCodePoint(unit);</span>
+<span class="fc bfc" id="L977" title="All 2 branches covered.">            if (text.length() &gt; MAX_STRING_LENGTH) {</span>
+<span class="fc" id="L978">                throw error(STRING_TOO_LONG);</span>
+            }
+<span class="fc" id="L980">            unit = readStringUnit();</span>
+        }
+<span class="fc" id="L982">        final var prefixLength = text.length() - DATA_URI_BASE64_MARKER.length();</span>
+<span class="fc bfc" id="L983" title="All 4 branches covered.">        if (prefixLength &lt; 0 || !text.substring(prefixLength).equals(DATA_URI_BASE64_MARKER)) {</span>
+<span class="fc" id="L984">            throw errorAt(getPosition() - 1, INVALID_DATA_URI);</span>
+        }
+<span class="fc" id="L986">        final var mediaType = text.substring(0, prefixLength);</span>
+<span class="fc" id="L987">        decodeBase64(sink);</span>
+<span class="fc" id="L988">        return mediaType;</span>
+    }
+
+    /**
+     * Checks whether the next token is a string that starts with a text, without consuming it. Escapes are not
+     * decoded, so a string that spells the prefix with escapes does not match.
+     *
+     * @param prefix ASCII text, which must not contain quotes, backslashes nor control characters and must be much
+     *               shorter than the internal buffer.
+     * @return true if the next token is a string that starts with the prefix, false otherwise.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
+     */
+    public boolean peekStringStartsWith(final String prefix) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1002" title="All 4 branches covered.">        if (peek() != Token.STRING || !ensure(prefix.length() + 1)) {</span>
+<span class="fc" id="L1003">            return false;</span>
+        }
+<span class="fc bfc" id="L1005" title="All 2 branches covered.">        for (var i = 0; i &lt; prefix.length(); i++) {</span>
+<span class="fc bfc" id="L1006" title="All 2 branches covered.">            if ((buffer[bufferPos + 1 + i] &amp; BYTE_MASK) != prefix.charAt(i)) {</span>
+<span class="fc" id="L1007">                return false;</span>
+            }
+        }
+<span class="fc" id="L1010">        return true;</span>
+    }
+
+    /**
+     * Consumes an array of integers between 0 and 255.
+     *
+     * @param expected expected number of elements, or -1 if unknown (the array grows as needed).
+     * @return array containing the values, with exactly the number of elements found.
+     * @throws IOException              if an I/O error occurs.
+     * @throws GeometryDataException    if the next token is not an array of integers between 0 and 255, or the
+     *                                  number of elements is not the expected one, or it is impossible given the
+     *                                  bytes left in the range.
+     * @throws IllegalArgumentException if expected is lower than -1.
+     */
+    short[] nextUnsignedBytes(final int expected) throws IOException, GeometryDataException {
+<span class="fc" id="L1025">        var values = new short[beginBulk(expected)];</span>
+<span class="fc" id="L1026">        var count = 0;</span>
+<span class="fc bfc" id="L1027" title="All 2 branches covered.">        while (hasNext()) {</span>
+<span class="fc bfc" id="L1028" title="All 2 branches covered.">            if (count == values.length) {</span>
+<span class="fc" id="L1029">                values = Arrays.copyOf(values, grownBulkCapacity(count, expected));</span>
+            }
+<span class="fc" id="L1031">            final var value = nextInt();</span>
+<span class="fc bfc" id="L1032" title="All 4 branches covered.">            if (value &lt; 0 || value &gt; UNSIGNED_BYTE_MAX) {</span>
+<span class="fc" id="L1033">                throw errorAt(numberStart, &quot;Value out of the range 0 to 255&quot;);</span>
+            }
+<span class="fc" id="L1035">            values[count++] = (short) value;</span>
+<span class="fc" id="L1036">        }</span>
+<span class="fc" id="L1037">        endBulk(count, expected);</span>
+<span class="fc bfc" id="L1038" title="All 2 branches covered.">        return count == values.length ? values : Arrays.copyOf(values, count);</span>
+    }
+
+    /**
+     * Consumes a string that contains base64 (RFC 4648, with padding), decoding it by blocks that are given to the
+     * sink. Escapes of the string are decoded first (for instance {@code \/}). The string is never kept in memory.
+     *
+     * @param sink receives the decoded bytes.
+     * @return number of decoded bytes.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not a string, or it is not valid base64, or the sink fails
+     *                               with it.
+     */
+    long nextBase64(final Base64Sink sink) throws IOException, GeometryDataException {
+<span class="fc" id="L1052">        expect(Token.STRING);</span>
+<span class="fc" id="L1053">        bufferPos++;</span>
+<span class="fc" id="L1054">        return decodeBase64(sink);</span>
+    }
+
+    /**
+     * Gets the error to be thrown for a position in the document.
+     *
+     * @param position position of the error.
+     * @param message  description of the error.
+     * @return exception that includes the position.
+     */
+    private static GeometryDataException errorAt(final long position, final String message) {
+<span class="fc" id="L1065">        return new GeometryDataException(message + AT_POSITION + position);</span>
+    }
+
+    /**
+     * Gets the value of a hexadecimal digit.
+     *
+     * @param c digit.
+     * @return value of the digit, or -1 if it is not a hexadecimal digit.
+     */
+    private static int hexValue(final int c) {
+<span class="fc bfc" id="L1075" title="All 4 branches covered.">        if (c &gt;= '0' &amp;&amp; c &lt;= '9') {</span>
+<span class="fc" id="L1076">            return c - '0';</span>
+<span class="fc bfc" id="L1077" title="All 4 branches covered.">        } else if (c &gt;= 'a' &amp;&amp; c &lt;= 'f') {</span>
+<span class="fc" id="L1078">            return c - 'a' + HEX_LETTER_BASE;</span>
+<span class="fc bfc" id="L1079" title="All 4 branches covered.">        } else if (c &gt;= 'A' &amp;&amp; c &lt;= 'F') {</span>
+<span class="fc" id="L1080">            return c - 'A' + HEX_LETTER_BASE;</span>
+        }
+<span class="fc" id="L1082">        return -1;</span>
+    }
+
+    /**
+     * Checks whether a byte is a decimal digit.
+     *
+     * @param c byte, or -1.
+     * @return true if it is a digit.
+     */
+    private static boolean isDigit(final int c) {
+<span class="fc bfc" id="L1092" title="All 4 branches covered.">        return c &gt;= '0' &amp;&amp; c &lt;= '9';</span>
+    }
+
+    /**
+     * Builds the table of base64 values.
+     *
+     * @return value of each ASCII character, or -1.
+     */
+    private static byte[] buildBase64Values() {
+<span class="fc" id="L1101">        final var values = new byte[ASCII_SIZE];</span>
+<span class="fc" id="L1102">        Arrays.fill(values, (byte) -1);</span>
+<span class="fc" id="L1103">        final var alphabet = &quot;ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/&quot;;</span>
+<span class="fc bfc" id="L1104" title="All 2 branches covered.">        for (var i = 0; i &lt; alphabet.length(); i++) {</span>
+<span class="fc" id="L1105">            values[alphabet.charAt(i)] = (byte) i;</span>
+        }
+<span class="fc" id="L1107">        return values;</span>
+    }
+
+    /**
+     * Finds the next token.
+     *
+     * @return type of the token. Separators have been consumed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
+     */
+    private Token doPeek() throws IOException, GeometryDataException {
+<span class="fc" id="L1118">        var c = skipWhitespace();</span>
+<span class="fc" id="L1119">        final var state = stack[depth];</span>
+<span class="fc bfc" id="L1120" title="All 2 branches covered.">        if (state == STATE_TOP_DONE) {</span>
+<span class="fc bfc" id="L1121" title="All 2 branches covered.">            if (c &lt; 0) {</span>
+<span class="fc" id="L1122">                return Token.END_DOCUMENT;</span>
+            }
+<span class="fc" id="L1124">            throw error(&quot;Unexpected data after the end of the document&quot;);</span>
+        }
+<span class="fc bfc" id="L1126" title="All 2 branches covered.">        if (c &lt; 0) {</span>
+<span class="fc" id="L1127">            throw error(UNEXPECTED_END);</span>
+        }
+<span class="fc bfc" id="L1129" title="All 5 branches covered.">        switch (state) {</span>
+            case STATE_ARRAY_EMPTY -&gt; {
+<span class="fc bfc" id="L1131" title="All 2 branches covered.">                return c == ']' ? Token.END_ARRAY : peekValue(c);</span>
+            }
+            case STATE_ARRAY_NON_EMPTY -&gt; {
+<span class="fc bfc" id="L1134" title="All 2 branches covered.">                if (c == ']') {</span>
+<span class="fc" id="L1135">                    return Token.END_ARRAY;</span>
+                }
+<span class="fc" id="L1137">                c = skipSeparator(&quot;Expected ',' or ']'&quot;);</span>
+<span class="fc bfc" id="L1138" title="All 2 branches covered.">                if (c == ']') {</span>
+<span class="fc" id="L1139">                    throw error(TRAILING_COMMA);</span>
+                }
+<span class="fc" id="L1141">                return peekValue(c);</span>
+            }
+            case STATE_OBJECT_EMPTY -&gt; {
+<span class="fc bfc" id="L1144" title="All 2 branches covered.">                return c == '}' ? Token.END_OBJECT : peekName(c);</span>
+            }
+            case STATE_OBJECT_NON_EMPTY -&gt; {
+<span class="fc bfc" id="L1147" title="All 2 branches covered.">                if (c == '}') {</span>
+<span class="fc" id="L1148">                    return Token.END_OBJECT;</span>
+                }
+<span class="fc" id="L1150">                c = skipSeparator(&quot;Expected ',' or '}'&quot;);</span>
+<span class="fc bfc" id="L1151" title="All 2 branches covered.">                if (c == '}') {</span>
+<span class="fc" id="L1152">                    throw error(TRAILING_COMMA);</span>
+                }
+<span class="fc" id="L1154">                return peekName(c);</span>
+            }
+            default -&gt; {
+<span class="fc" id="L1157">                return peekValue(c);</span>
+            }
+        }
+    }
+
+    /**
+     * Consumes a comma and the white space after it.
+     *
+     * @param message message of the error if the next byte is not a comma.
+     * @return next byte without consuming it, or -1 at the end.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next byte is not a comma or the document ends.
+     */
+    private int skipSeparator(final String message) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1171" title="All 2 branches covered.">        if (buffer[bufferPos] != ',') {</span>
+<span class="fc" id="L1172">            throw error(message);</span>
+        }
+<span class="fc" id="L1174">        bufferPos++;</span>
+<span class="fc" id="L1175">        final var c = skipWhitespace();</span>
+<span class="fc bfc" id="L1176" title="All 2 branches covered.">        if (c &lt; 0) {</span>
+<span class="fc" id="L1177">            throw error(UNEXPECTED_END);</span>
+        }
+<span class="fc" id="L1179">        return c;</span>
+    }
+
+    /**
+     * Gets the type of a value from its first byte.
+     *
+     * @param c first byte of the value.
+     * @return type of token.
+     * @throws GeometryDataException if the byte cannot start a value.
+     */
+    private Token peekValue(final int c) throws GeometryDataException {
+<span class="fc bfc" id="L1190" title="All 4 branches covered.">        if (c == '-' || isDigit(c)) {</span>
+<span class="fc" id="L1191">            return Token.NUMBER;</span>
+        }
+<span class="fc bfc" id="L1193" title="All 6 branches covered.">        return switch (c) {</span>
+<span class="fc" id="L1194">            case '{' -&gt; Token.BEGIN_OBJECT;</span>
+<span class="fc" id="L1195">            case '[' -&gt; Token.BEGIN_ARRAY;</span>
+<span class="fc" id="L1196">            case '&quot;' -&gt; Token.STRING;</span>
+<span class="fc" id="L1197">            case 't', 'f' -&gt; Token.BOOLEAN;</span>
+<span class="fc" id="L1198">            case 'n' -&gt; Token.NULL;</span>
+<span class="fc" id="L1199">            default -&gt; throw error(&quot;Unexpected byte &quot; + c);</span>
+        };
+    }
+
+    /**
+     * Gets the type of a token that must be a name.
+     *
+     * @param c first byte of the token.
+     * @return the name type.
+     * @throws GeometryDataException if the byte is not a quote.
+     */
+    private Token peekName(final int c) throws GeometryDataException {
+<span class="fc bfc" id="L1211" title="All 2 branches covered.">        if (c != '&quot;') {</span>
+<span class="fc" id="L1212">            throw error(&quot;Expected a name but found byte &quot; + c);</span>
+        }
+<span class="fc" id="L1214">        return Token.NAME;</span>
+    }
+
+    /**
+     * Checks the type of the next token and marks it as consumed.
+     *
+     * @param token expected type.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token has another type.
+     */
+    private void expect(final Token token) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1225" title="All 2 branches covered.">        if (peek() != token) {</span>
+<span class="fc" id="L1226">            throw error(&quot;Expected &quot; + token + &quot; but was &quot; + peeked);</span>
+        }
+<span class="fc" id="L1228">        peeked = null;</span>
+<span class="fc" id="L1229">    }</span>
+
+    /**
+     * Opens a nesting level.
+     *
+     * @param state initial state of the level.
+     * @throws GeometryDataException if the nesting is too deep.
+     */
+    private void push(final int state) throws GeometryDataException {
+<span class="fc bfc" id="L1238" title="All 2 branches covered.">        if (depth &gt;= MAX_DEPTH) {</span>
+<span class="fc" id="L1239">            throw error(&quot;Nesting deeper than &quot; + MAX_DEPTH + &quot; levels&quot;);</span>
+        }
+<span class="fc" id="L1241">        depth++;</span>
+<span class="fc" id="L1242">        stack[depth] = state;</span>
+<span class="fc" id="L1243">    }</span>
+
+    /**
+     * Updates the state of the current level after a value has been consumed.
+     */
+    private void valueDone() {
+<span class="fc bfc" id="L1249" title="All 3 branches covered.">        stack[depth] = switch (stack[depth]) {</span>
+<span class="fc" id="L1250">            case STATE_TOP_START -&gt; STATE_TOP_DONE;</span>
+<span class="fc" id="L1251">            case STATE_ARRAY_EMPTY, STATE_ARRAY_NON_EMPTY -&gt; STATE_ARRAY_NON_EMPTY;</span>
+<span class="fc" id="L1252">            default -&gt; STATE_OBJECT_NON_EMPTY;</span>
+        };
+<span class="fc" id="L1254">    }</span>
+
+    /**
+     * Gets the error to be thrown at the current position.
+     *
+     * @param message description of the error.
+     * @return exception that includes the position.
+     */
+    private GeometryDataException error(final String message) {
+<span class="fc" id="L1263">        return errorAt(getPosition(), message);</span>
+    }
+
+    /**
+     * Reads the literal at the current position.
+     *
+     * @param literal expected text.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the bytes are different.
+     */
+    private void readLiteral(final String literal) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1274" title="All 2 branches covered.">        for (var i = 0; i &lt; literal.length(); i++) {</span>
+<span class="fc bfc" id="L1275" title="All 2 branches covered.">            if (readByte() != literal.charAt(i)) {</span>
+<span class="fc" id="L1276">                throw errorAt(getPosition() - 1, &quot;Invalid literal&quot;);</span>
+            }
+        }
+<span class="fc" id="L1279">    }</span>
+
+    /**
+     * Reads a string that starts at the current position, and appends it to a builder.
+     *
+     * @param out builder where characters are appended, or null to discard them.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the string is malformed or too long.
+     */
+    private void readString(final StringBuilder out) throws IOException, GeometryDataException {
+<span class="fc" id="L1289">        bufferPos++;</span>
+        int unit;
+        do {
+<span class="fc bfc" id="L1292" title="All 2 branches covered.">            if (out == null) {</span>
+<span class="fc" id="L1293">                skipPlainStringBytes();</span>
+            }
+<span class="fc" id="L1295">            unit = readStringUnit();</span>
+<span class="fc bfc" id="L1296" title="All 4 branches covered.">            if (unit != END_OF_STRING &amp;&amp; out != null) {</span>
+<span class="fc" id="L1297">                out.appendCodePoint(unit);</span>
+<span class="fc bfc" id="L1298" title="All 2 branches covered.">                if (out.length() &gt; MAX_STRING_LENGTH) {</span>
+<span class="fc" id="L1299">                    throw error(STRING_TOO_LONG);</span>
+                }
+            }
+<span class="fc bfc" id="L1302" title="All 2 branches covered.">        } while (unit != END_OF_STRING);</span>
+<span class="fc" id="L1303">    }</span>
+
+    /**
+     * Advances over the bytes of the buffer that are plain ASCII characters of a string (neither a quote, a backslash,
+     * a control character nor part of a UTF-8 sequence), so that a discarded string, such as an embedded image, is
+     * skipped with a tight loop instead of one call for each character. The rest of the string is left to
+     * {@link #readStringUnit()}, which validates it.
+     */
+    private void skipPlainStringBytes() {
+<span class="fc" id="L1312">        final var data = buffer;</span>
+<span class="fc" id="L1313">        final var limit = bufferLimit;</span>
+<span class="fc" id="L1314">        var pos = bufferPos;</span>
+<span class="fc bfc" id="L1315" title="All 2 branches covered.">        while (pos &lt; limit) {</span>
+<span class="fc" id="L1316">            final var b = data[pos] &amp; BYTE_MASK;</span>
+<span class="fc bfc" id="L1317" title="All 8 branches covered.">            if (b == '&quot;' || b == '\\' || b &lt; FIRST_NON_CONTROL || b &gt;= FIRST_NON_ASCII) {</span>
+<span class="fc" id="L1318">                break;</span>
+            }
+<span class="fc" id="L1320">            pos++;</span>
+<span class="fc" id="L1321">        }</span>
+<span class="fc" id="L1322">        bufferPos = pos;</span>
+<span class="fc" id="L1323">    }</span>
+
+    /**
+     * Reads the next character of a string, decoding escapes and UTF-8.
+     *
+     * @return code point, or {@link #END_OF_STRING} when the closing quote is consumed.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the string is malformed.
+     */
+    private int readStringUnit() throws IOException, GeometryDataException {
+<span class="fc" id="L1333">        final var b = readByte();</span>
+<span class="fc bfc" id="L1334" title="All 2 branches covered.">        if (b &lt; 0) {</span>
+<span class="fc" id="L1335">            throw error(UNTERMINATED_STRING);</span>
+        }
+<span class="fc bfc" id="L1337" title="All 2 branches covered.">        if (b == '&quot;') {</span>
+<span class="fc" id="L1338">            return END_OF_STRING;</span>
+        }
+<span class="fc bfc" id="L1340" title="All 2 branches covered.">        if (b == '\\') {</span>
+<span class="fc" id="L1341">            return readEscape();</span>
+        }
+<span class="fc bfc" id="L1343" title="All 2 branches covered.">        if (b &lt; FIRST_NON_CONTROL) {</span>
+<span class="fc" id="L1344">            throw errorAt(getPosition() - 1, &quot;Unescaped control character&quot;);</span>
+        }
+<span class="fc bfc" id="L1346" title="All 2 branches covered.">        return b &lt; FIRST_NON_ASCII ? b : readUtf8(b);</span>
+    }
+
+    /**
+     * Reads an escape sequence after the backslash.
+     *
+     * @return code point.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the escape is not valid.
+     */
+    private int readEscape() throws IOException, GeometryDataException {
+<span class="fc" id="L1357">        final var e = readByte();</span>
+<span class="fc bfc" id="L1358" title="All 11 branches covered.">        return switch (e) {</span>
+<span class="fc" id="L1359">            case '&quot;' -&gt; '&quot;';</span>
+<span class="fc" id="L1360">            case '\\' -&gt; '\\';</span>
+<span class="fc" id="L1361">            case '/' -&gt; '/';</span>
+<span class="fc" id="L1362">            case 'b' -&gt; '\b';</span>
+<span class="fc" id="L1363">            case 'f' -&gt; '\f';</span>
+<span class="fc" id="L1364">            case 'n' -&gt; '\n';</span>
+<span class="fc" id="L1365">            case 'r' -&gt; '\r';</span>
+<span class="fc" id="L1366">            case 't' -&gt; '\t';</span>
+<span class="fc" id="L1367">            case 'u' -&gt; readUnicodeEscape();</span>
+<span class="fc" id="L1368">            case -1 -&gt; throw error(UNTERMINATED_STRING);</span>
+<span class="fc" id="L1369">            default -&gt; throw errorAt(getPosition() - 1, &quot;Unknown escape&quot;);</span>
+        };
+    }
+
+    /**
+     * Reads a unicode escape after its letter u, joining surrogate pairs.
+     *
+     * @return code point. Unpaired surrogates are replaced by {@code U+FFFD}.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the escape is not valid.
+     */
+    private int readUnicodeEscape() throws IOException, GeometryDataException {
+<span class="fc" id="L1381">        var value = 0;</span>
+<span class="fc bfc" id="L1382" title="All 2 branches covered.">        for (var i = 0; i &lt; HEX_DIGITS; i++) {</span>
+<span class="fc" id="L1383">            final var digit = hexValue(readByte());</span>
+<span class="fc bfc" id="L1384" title="All 2 branches covered.">            if (digit &lt; 0) {</span>
+<span class="fc" id="L1385">                throw errorAt(getPosition() - 1, INVALID_UNICODE_ESCAPE);</span>
+            }
+<span class="fc" id="L1387">            value = (value &lt;&lt; HEX_BITS) | digit;</span>
+        }
+<span class="fc bfc" id="L1389" title="All 4 branches covered.">        if (value &gt;= HIGH_SURROGATE_MIN &amp;&amp; value &lt;= HIGH_SURROGATE_MAX) {</span>
+<span class="fc" id="L1390">            final var low = peekLowSurrogateEscape();</span>
+<span class="fc bfc" id="L1391" title="All 2 branches covered.">            if (low &lt; 0) {</span>
+<span class="fc" id="L1392">                return REPLACEMENT;</span>
+            }
+<span class="fc" id="L1394">            bufferPos += ESCAPE_LENGTH;</span>
+<span class="fc" id="L1395">            return Character.toCodePoint((char) value, (char) low);</span>
+        }
+<span class="pc bpc" id="L1397" title="1 of 4 branches missed.">        return value &gt;= LOW_SURROGATE_MIN &amp;&amp; value &lt;= LOW_SURROGATE_MAX ? REPLACEMENT : value;</span>
+    }
+
+    /**
+     * Looks, without consuming anything, for an escape of a low surrogate at the current position.
+     *
+     * @return the low surrogate, or -1 if the next bytes are not the escape of one.
+     * @throws IOException if an I/O error occurs.
+     */
+    private int peekLowSurrogateEscape() throws IOException {
+<span class="pc bpc" id="L1407" title="2 of 6 branches missed.">        if (!ensure(ESCAPE_LENGTH) || buffer[bufferPos] != '\\' || buffer[bufferPos + 1] != 'u') {</span>
+<span class="fc" id="L1408">            return -1;</span>
+        }
+<span class="fc" id="L1410">        var value = 0;</span>
+<span class="fc bfc" id="L1411" title="All 2 branches covered.">        for (var i = 0; i &lt; HEX_DIGITS; i++) {</span>
+<span class="fc" id="L1412">            final var digit = hexValue(buffer[bufferPos + ESCAPE_DIGITS_OFFSET + i]);</span>
+<span class="fc bfc" id="L1413" title="All 2 branches covered.">            if (digit &lt; 0) {</span>
+<span class="fc" id="L1414">                return -1;</span>
+            }
+<span class="fc" id="L1416">            value = (value &lt;&lt; HEX_BITS) | digit;</span>
+        }
+<span class="pc bpc" id="L1418" title="1 of 4 branches missed.">        return value &gt;= LOW_SURROGATE_MIN &amp;&amp; value &lt;= LOW_SURROGATE_MAX ? value : -1;</span>
+    }
+
+    /**
+     * Reads the rest of a UTF-8 sequence, rejecting overlong forms, surrogates and values over U+10FFFF.
+     *
+     * @param lead first byte of the sequence, over 0x7F.
+     * @return code point.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the sequence is malformed.
+     */
+    private int readUtf8(final int lead) throws IOException, GeometryDataException {
+        final int continuation;
+        int codePoint;
+<span class="fc" id="L1432">        var minSecond = CONTINUATION_MIN;</span>
+<span class="fc" id="L1433">        var maxSecond = CONTINUATION_MAX;</span>
+<span class="fc bfc" id="L1434" title="All 4 branches covered.">        if (lead &gt;= LEAD_2_MIN &amp;&amp; lead &lt;= LEAD_2_MAX) {</span>
+<span class="fc" id="L1435">            continuation = 1;</span>
+<span class="fc" id="L1436">            codePoint = lead &amp; LEAD_2_PAYLOAD;</span>
+<span class="fc bfc" id="L1437" title="All 4 branches covered.">        } else if (lead &gt;= LEAD_3_MIN &amp;&amp; lead &lt;= LEAD_3_MAX) {</span>
+<span class="fc" id="L1438">            continuation = 2;</span>
+<span class="fc" id="L1439">            codePoint = lead &amp; LEAD_3_PAYLOAD;</span>
+<span class="fc bfc" id="L1440" title="All 2 branches covered.">            if (lead == LEAD_3_OVERLONG) {</span>
+<span class="fc" id="L1441">                minSecond = LEAD_3_MIN_SECOND;</span>
+<span class="fc bfc" id="L1442" title="All 2 branches covered.">            } else if (lead == LEAD_3_SURROGATE) {</span>
+<span class="fc" id="L1443">                maxSecond = LEAD_3_SURROGATE_MAX_SECOND;</span>
+            }
+<span class="fc bfc" id="L1445" title="All 4 branches covered.">        } else if (lead &gt;= LEAD_4_MIN &amp;&amp; lead &lt;= LEAD_4_MAX) {</span>
+<span class="fc" id="L1446">            continuation = FOUR_BYTE_CONTINUATIONS;</span>
+<span class="fc" id="L1447">            codePoint = lead &amp; LEAD_4_PAYLOAD;</span>
+<span class="fc bfc" id="L1448" title="All 2 branches covered.">            if (lead == LEAD_4_MIN) {</span>
+<span class="fc" id="L1449">                minSecond = LEAD_4_MIN_SECOND;</span>
+<span class="pc bpc" id="L1450" title="1 of 2 branches missed.">            } else if (lead == LEAD_4_MAX) {</span>
+<span class="fc" id="L1451">                maxSecond = LEAD_4_MAX_SECOND;</span>
+            }
+        } else {
+<span class="fc" id="L1454">            throw errorAt(getPosition() - 1, MALFORMED_UTF8);</span>
+        }
+<span class="fc bfc" id="L1456" title="All 2 branches covered.">        for (var i = 0; i &lt; continuation; i++) {</span>
+<span class="fc" id="L1457">            final var c = readByte();</span>
+<span class="fc bfc" id="L1458" title="All 8 branches covered.">            if (c &lt; (i == 0 ? minSecond : CONTINUATION_MIN) || c &gt; (i == 0 ? maxSecond : CONTINUATION_MAX)) {</span>
+<span class="fc" id="L1459">                throw errorAt(getPosition() - 1, MALFORMED_UTF8);</span>
+            }
+<span class="fc" id="L1461">            codePoint = (codePoint &lt;&lt; CONTINUATION_BITS) | (c &amp; CONTINUATION_MASK);</span>
+        }
+<span class="fc" id="L1463">        return codePoint;</span>
+    }
+
+    /**
+     * Decodes the base64 characters of a string, from the current position up to the closing quote, giving the
+     * decoded bytes to the sink by blocks, and completes the value.
+     *
+     * @param sink receives the decoded bytes.
+     * @return number of decoded bytes.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the base64 is not valid, or the sink fails with it.
+     */
+    private long decodeBase64(final Base64Sink sink) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1476" title="All 2 branches covered.">        if (base64Block == null) {</span>
+<span class="fc" id="L1477">            base64Block = new byte[BASE64_BLOCK_SIZE];</span>
+        }
+<span class="fc" id="L1479">        var total = 0L;</span>
+<span class="fc" id="L1480">        var length = 0;</span>
+<span class="fc" id="L1481">        var accumulated = 0;</span>
+<span class="fc" id="L1482">        var digits = 0;</span>
+<span class="fc" id="L1483">        var unit = readStringUnit();</span>
+<span class="fc bfc" id="L1484" title="All 2 branches covered.">        while (unit != END_OF_STRING) {</span>
+<span class="fc bfc" id="L1485" title="All 2 branches covered.">            if (unit == '=') {</span>
+<span class="fc" id="L1486">                readBase64Padding(digits);</span>
+<span class="fc" id="L1487">                length = flushPartialGroup(accumulated, digits, length);</span>
+<span class="fc" id="L1488">                digits = 0;</span>
+<span class="fc" id="L1489">                break;</span>
+            }
+<span class="fc bfc" id="L1491" title="All 2 branches covered.">            final var value = unit &lt; ASCII_SIZE ? BASE64_VALUES[unit] : -1;</span>
+<span class="fc bfc" id="L1492" title="All 2 branches covered.">            if (value &lt; 0) {</span>
+<span class="fc" id="L1493">                throw errorAt(getPosition() - 1, INVALID_BASE64);</span>
+            }
+<span class="fc" id="L1495">            accumulated = (accumulated &lt;&lt; BASE64_BITS) | value;</span>
+<span class="fc bfc" id="L1496" title="All 2 branches covered.">            if (++digits == BASE64_GROUP) {</span>
+<span class="fc" id="L1497">                base64Block[length++] = (byte) (accumulated &gt;&gt; (2 * BYTE_BITS));</span>
+<span class="fc" id="L1498">                base64Block[length++] = (byte) (accumulated &gt;&gt; BYTE_BITS);</span>
+<span class="fc" id="L1499">                base64Block[length++] = (byte) accumulated;</span>
+<span class="fc" id="L1500">                accumulated = 0;</span>
+<span class="fc" id="L1501">                digits = 0;</span>
+<span class="fc bfc" id="L1502" title="All 2 branches covered.">                if (length == BASE64_BLOCK_SIZE) {</span>
+<span class="fc" id="L1503">                    sink.accept(base64Block, length);</span>
+<span class="fc" id="L1504">                    total += length;</span>
+<span class="fc" id="L1505">                    length = 0;</span>
+                }
+            }
+<span class="fc" id="L1508">            unit = readStringUnit();</span>
+<span class="fc" id="L1509">        }</span>
+<span class="fc bfc" id="L1510" title="All 2 branches covered.">        if (digits != 0) {</span>
+<span class="fc" id="L1511">            throw error(&quot;Base64 string without the required padding&quot;);</span>
+        }
+<span class="fc bfc" id="L1513" title="All 2 branches covered.">        if (length &gt; 0) {</span>
+<span class="fc" id="L1514">            sink.accept(base64Block, length);</span>
+<span class="fc" id="L1515">            total += length;</span>
+        }
+<span class="fc" id="L1517">        valueDone();</span>
+<span class="fc" id="L1518">        return total;</span>
+    }
+
+    /**
+     * Reads the padding characters that end a base64 string, after finding the first one.
+     *
+     * @param digits number of digits of the last group.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the padding is not valid.
+     */
+    private void readBase64Padding(final int digits) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1529" title="All 2 branches covered.">        if (digits &lt; BASE64_MIN_PADDED_DIGITS) {</span>
+<span class="fc" id="L1530">            throw errorAt(getPosition() - 1, INVALID_BASE64);</span>
+        }
+<span class="fc" id="L1532">        final var padding = BASE64_GROUP - digits;</span>
+<span class="fc bfc" id="L1533" title="All 2 branches covered.">        for (var i = 1; i &lt; padding; i++) {</span>
+<span class="fc bfc" id="L1534" title="All 2 branches covered.">            if (readStringUnit() != '=') {</span>
+<span class="fc" id="L1535">                throw errorAt(getPosition() - 1, INVALID_BASE64);</span>
+            }
+        }
+<span class="fc bfc" id="L1538" title="All 2 branches covered.">        if (readStringUnit() != END_OF_STRING) {</span>
+<span class="fc" id="L1539">            throw errorAt(getPosition() - 1, INVALID_BASE64);</span>
+        }
+<span class="fc" id="L1541">    }</span>
+
+    /**
+     * Stores the bytes of the last group of a base64 string, which has padding.
+     *
+     * @param accumulated bits of the digits of the group.
+     * @param digits      number of digits of the group (2 or 3).
+     * @param length      number of bytes already in the block.
+     * @return new number of bytes in the block.
+     */
+    private int flushPartialGroup(final int accumulated, final int digits, final int length) {
+<span class="fc" id="L1552">        var result = length;</span>
+<span class="fc" id="L1553">        final var bytes = digits - 1;</span>
+<span class="fc" id="L1554">        final var unused = digits * BASE64_BITS - bytes * BYTE_BITS;</span>
+<span class="fc bfc" id="L1555" title="All 2 branches covered.">        for (var i = 0; i &lt; bytes; i++) {</span>
+<span class="fc" id="L1556">            base64Block[result++] = (byte) (accumulated &gt;&gt; (unused + (bytes - 1 - i) * BYTE_BITS));</span>
+        }
+<span class="fc" id="L1558">        return result;</span>
+    }
+
+    /**
+     * Checks the arguments of a bulk method and consumes the beginning of the array.
+     *
+     * @param expected expected number of elements, or -1.
+     * @return initial capacity of the array to be allocated.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not an array or the expected number is impossible.
+     */
+    private int beginBulk(final int expected) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1570" title="All 2 branches covered.">        if (expected &lt; -1) {</span>
+<span class="fc" id="L1571">            throw new IllegalArgumentException();</span>
+        }
+<span class="fc" id="L1573">        beginArray();</span>
+<span class="fc bfc" id="L1574" title="All 2 branches covered.">        if (expected &lt; 0) {</span>
+<span class="fc" id="L1575">            return INITIAL_BULK_CAPACITY;</span>
+        }
+<span class="fc bfc" id="L1577" title="All 2 branches covered.">        if ((long) expected * MIN_ELEMENT_BYTES - 1 &gt; end - getPosition()) {</span>
+<span class="fc" id="L1578">            throw error(&quot;The expected &quot; + expected + &quot; elements do not fit in the bytes left&quot;);</span>
+        }
+<span class="fc" id="L1580">        return expected;</span>
+    }
+
+    /**
+     * Gets the capacity of a bulk array that is full.
+     *
+     * @param count    number of elements read.
+     * @param expected expected number of elements, or -1.
+     * @return new capacity.
+     * @throws GeometryDataException if more elements than expected are found.
+     */
+    private int grownBulkCapacity(final int count, final int expected) throws GeometryDataException {
+<span class="fc bfc" id="L1592" title="All 2 branches covered.">        if (expected &gt;= 0) {</span>
+<span class="fc" id="L1593">            throw error(&quot;The array has more than the expected &quot; + expected + &quot; elements&quot;);</span>
+        }
+<span class="fc" id="L1595">        return ChunkArrays.grow(count, (long) count + 1, ChunkArrays.MAX_ARRAY_LENGTH);</span>
+    }
+
+    /**
+     * Consumes the end of a bulk array and checks the number of elements.
+     *
+     * @param count    number of elements read.
+     * @param expected expected number of elements, or -1.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the number of elements is not the expected one.
+     */
+    private void endBulk(final int count, final int expected) throws IOException, GeometryDataException {
+<span class="fc" id="L1607">        endArray();</span>
+<span class="fc bfc" id="L1608" title="All 4 branches covered.">        if (expected &gt;= 0 &amp;&amp; count != expected) {</span>
+<span class="fc" id="L1609">            throw error(&quot;The array has &quot; + count + &quot; elements instead of the expected &quot; + expected);</span>
+        }
+<span class="fc" id="L1611">    }</span>
+
+    /**
+     * Parses the number at the current position, consuming it. The result is left in the fields of the number.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the number is malformed or too long.
+     */
+    private void scanNumber() throws IOException, GeometryDataException {
+<span class="fc" id="L1620">        numberStart = getPosition();</span>
+<span class="fc" id="L1621">        numberLength = 0;</span>
+<span class="fc" id="L1622">        negative = false;</span>
+<span class="fc" id="L1623">        integer = true;</span>
+<span class="fc" id="L1624">        inexact = false;</span>
+<span class="fc" id="L1625">        integerOverflow = false;</span>
+<span class="fc" id="L1626">        mantissa = 0;</span>
+<span class="fc" id="L1627">        integerValue = 0;</span>
+<span class="fc" id="L1628">        var fractionDigits = 0;</span>
+<span class="fc" id="L1629">        exponent = 0;</span>
+<span class="fc" id="L1630">        var c = peekByte();</span>
+<span class="fc bfc" id="L1631" title="All 2 branches covered.">        if (c == '-') {</span>
+<span class="fc" id="L1632">            negative = true;</span>
+<span class="fc" id="L1633">            c = advanceNumber();</span>
+        }
+<span class="fc bfc" id="L1635" title="All 2 branches covered.">        if (c == '0') {</span>
+<span class="fc" id="L1636">            c = advanceNumber();</span>
+<span class="fc bfc" id="L1637" title="All 2 branches covered.">            if (isDigit(c)) {</span>
+<span class="fc" id="L1638">                throw error(&quot;Leading zeros are not allowed&quot;);</span>
+            }
+<span class="fc bfc" id="L1640" title="All 2 branches covered.">        } else if (isDigit(c)) {</span>
+<span class="fc bfc" id="L1641" title="All 2 branches covered.">            while (isDigit(c)) {</span>
+<span class="fc" id="L1642">                addIntegerDigit(c - '0');</span>
+<span class="fc" id="L1643">                c = advanceNumber();</span>
+            }
+        } else {
+<span class="fc" id="L1646">            throw error(INVALID_NUMBER);</span>
+        }
+<span class="fc bfc" id="L1648" title="All 2 branches covered.">        if (c == '.') {</span>
+<span class="fc" id="L1649">            integer = false;</span>
+<span class="fc" id="L1650">            c = advanceNumber();</span>
+<span class="fc bfc" id="L1651" title="All 2 branches covered.">            if (!isDigit(c)) {</span>
+<span class="fc" id="L1652">                throw error(&quot;Digits are required after the decimal point&quot;);</span>
+            }
+<span class="fc bfc" id="L1654" title="All 2 branches covered.">            while (isDigit(c)) {</span>
+<span class="fc" id="L1655">                addMantissaDigit(c - '0');</span>
+<span class="fc" id="L1656">                fractionDigits++;</span>
+<span class="fc" id="L1657">                c = advanceNumber();</span>
+            }
+        }
+<span class="fc bfc" id="L1660" title="All 4 branches covered.">        if (c == 'e' || c == 'E') {</span>
+<span class="fc" id="L1661">            integer = false;</span>
+<span class="fc" id="L1662">            c = advanceNumber();</span>
+<span class="fc" id="L1663">            var exponentNegative = false;</span>
+<span class="fc bfc" id="L1664" title="All 4 branches covered.">            if (c == '+' || c == '-') {</span>
+<span class="fc bfc" id="L1665" title="All 2 branches covered.">                exponentNegative = c == '-';</span>
+<span class="fc" id="L1666">                c = advanceNumber();</span>
+            }
+<span class="fc bfc" id="L1668" title="All 2 branches covered.">            if (!isDigit(c)) {</span>
+<span class="fc" id="L1669">                throw error(&quot;Digits are required in the exponent&quot;);</span>
+            }
+<span class="fc" id="L1671">            var value = 0;</span>
+<span class="fc bfc" id="L1672" title="All 2 branches covered.">            while (isDigit(c)) {</span>
+<span class="fc bfc" id="L1673" title="All 2 branches covered.">                if (value &lt; MAX_EXPONENT_VALUE) {</span>
+<span class="fc" id="L1674">                    value = value * TEN + c - '0';</span>
+                }
+<span class="fc" id="L1676">                c = advanceNumber();</span>
+            }
+<span class="fc bfc" id="L1678" title="All 2 branches covered.">            exponent = exponentNegative ? -value : value;</span>
+        }
+<span class="fc" id="L1680">        exponent -= fractionDigits;</span>
+<span class="fc" id="L1681">    }</span>
+
+    /**
+     * Consumes the byte at the current position as a part of the number.
+     *
+     * @return next byte without consuming it, or -1 at the end.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the number is too long.
+     */
+    private int advanceNumber() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1691" title="All 2 branches covered.">        if (numberLength &gt;= MAX_NUMBER_LENGTH) {</span>
+<span class="fc" id="L1692">            throw errorAt(numberStart, NUMBER_TOO_LONG);</span>
+        }
+<span class="fc" id="L1694">        number[numberLength++] = buffer[bufferPos++];</span>
+<span class="fc" id="L1695">        return peekByte();</span>
+    }
+
+    /**
+     * Adds a digit of the integer part of the number.
+     *
+     * @param digit value of the digit.
+     */
+    private void addIntegerDigit(final int digit) {
+<span class="fc" id="L1704">        addMantissaDigit(digit);</span>
+<span class="fc bfc" id="L1705" title="All 2 branches covered.">        if (!integerOverflow) {</span>
+<span class="fc bfc" id="L1706" title="All 6 branches covered.">            if (integerValue &lt; MIN_LONG_DIV_10 || (integerValue == MIN_LONG_DIV_10 &amp;&amp; digit &gt; MIN_LONG_LAST_DIGIT)) {</span>
+<span class="fc" id="L1707">                integerOverflow = true;</span>
+            } else {
+<span class="fc" id="L1709">                integerValue = integerValue * TEN - digit;</span>
+            }
+        }
+<span class="fc" id="L1712">    }</span>
+
+    /**
+     * Adds a digit to the mantissa, unless it no longer fits exactly.
+     *
+     * @param digit value of the digit.
+     */
+    private void addMantissaDigit(final int digit) {
+<span class="fc bfc" id="L1720" title="All 2 branches covered.">        if (!inexact) {</span>
+<span class="fc" id="L1721">            final var next = mantissa * TEN + digit;</span>
+<span class="fc bfc" id="L1722" title="All 2 branches covered.">            if (next &gt; DecimalParser.MAX_EXACT_MANTISSA) {</span>
+<span class="fc" id="L1723">                inexact = true;</span>
+            } else {
+<span class="fc" id="L1725">                mantissa = next;</span>
+            }
+        }
+<span class="fc" id="L1728">    }</span>
+
+    /**
+     * Converts the parsed number to {@code float}.
+     *
+     * @return the value.
+     * @throws GeometryDataException if the number is too big for a {@code float}.
+     */
+    private float toFloat() throws GeometryDataException {
+<span class="fc bfc" id="L1737" title="All 2 branches covered.">        if (!inexact) {</span>
+<span class="fc bfc" id="L1738" title="All 2 branches covered.">            if (mantissa == 0) {</span>
+<span class="fc bfc" id="L1739" title="All 2 branches covered.">                return negative ? NEGATIVE_ZERO_FLOAT : 0.0f;</span>
+            }
+<span class="fc bfc" id="L1741" title="All 4 branches covered.">            if (exponent &gt;= -DecimalParser.MAX_EXACT_EXPONENT &amp;&amp; exponent &lt;= DecimalParser.MAX_EXACT_EXPONENT) {</span>
+<span class="fc" id="L1742">                final var d = DecimalParser.exactDouble(mantissa, exponent);</span>
+<span class="fc bfc" id="L1743" title="All 2 branches covered.">                if (DecimalParser.roundsToFloatOnce(d)) {</span>
+<span class="fc bfc" id="L1744" title="All 2 branches covered.">                    return negative ? -(float) d : (float) d;</span>
+                }
+            }
+        }
+<span class="fc" id="L1748">        final var result = Float.parseFloat(new String(number, 0, numberLength, StandardCharsets.ISO_8859_1));</span>
+<span class="fc bfc" id="L1749" title="All 2 branches covered.">        if (Float.isInfinite(result)) {</span>
+<span class="fc" id="L1750">            throw errorAt(numberStart, &quot;Number out of the range of a float&quot;);</span>
+        }
+<span class="fc" id="L1752">        return result;</span>
+    }
+
+    /**
+     * Converts the parsed number to {@code double}.
+     *
+     * @return the value.
+     * @throws GeometryDataException if the number is too big for a {@code double}.
+     */
+    private double toDouble() throws GeometryDataException {
+<span class="fc bfc" id="L1762" title="All 2 branches covered.">        if (!inexact) {</span>
+<span class="fc bfc" id="L1763" title="All 2 branches covered.">            if (mantissa == 0) {</span>
+<span class="fc bfc" id="L1764" title="All 2 branches covered.">                return negative ? NEGATIVE_ZERO_DOUBLE : 0.0;</span>
+            }
+<span class="fc bfc" id="L1766" title="All 4 branches covered.">            if (exponent &gt;= -DecimalParser.MAX_EXACT_EXPONENT &amp;&amp; exponent &lt;= DecimalParser.MAX_EXACT_EXPONENT) {</span>
+<span class="fc" id="L1767">                final var d = DecimalParser.exactDouble(mantissa, exponent);</span>
+<span class="fc bfc" id="L1768" title="All 2 branches covered.">                return negative ? -d : d;</span>
+            }
+        }
+<span class="fc" id="L1771">        final var result = Double.parseDouble(new String(number, 0, numberLength, StandardCharsets.ISO_8859_1));</span>
+<span class="fc bfc" id="L1772" title="All 2 branches covered.">        if (Double.isInfinite(result)) {</span>
+<span class="fc" id="L1773">            throw errorAt(numberStart, &quot;Number out of the range of a double&quot;);</span>
+        }
+<span class="fc" id="L1775">        return result;</span>
+    }
+
+    /**
+     * Skips white space.
+     *
+     * @return next byte without consuming it, or -1 at the end of the range.
+     * @throws IOException if an I/O error occurs.
+     */
+    private int skipWhitespace() throws IOException {
+<span class="fc" id="L1785">        var c = peekByte();</span>
+<span class="fc bfc" id="L1786" title="All 8 branches covered.">        while (c == ' ' || c == '\n' || c == '\r' || c == '\t') {</span>
+<span class="fc" id="L1787">            bufferPos++;</span>
+<span class="fc" id="L1788">            c = peekByte();</span>
+        }
+<span class="fc" id="L1790">        return c;</span>
+    }
+
+    /**
+     * Gets the next byte without consuming it.
+     *
+     * @return unsigned value of the byte, or -1 at the end of the range.
+     * @throws IOException if an I/O error occurs.
+     */
+    private int peekByte() throws IOException {
+<span class="fc bfc" id="L1800" title="All 4 branches covered.">        if (bufferPos &lt; bufferLimit || refill()) {</span>
+<span class="fc" id="L1801">            return buffer[bufferPos] &amp; BYTE_MASK;</span>
+        }
+<span class="fc" id="L1803">        return -1;</span>
+    }
+
+    /**
+     * Consumes the next byte.
+     *
+     * @return unsigned value of the byte, or -1 at the end of the range.
+     * @throws IOException if an I/O error occurs.
+     */
+    private int readByte() throws IOException {
+<span class="fc bfc" id="L1813" title="All 4 branches covered.">        if (bufferPos &lt; bufferLimit || refill()) {</span>
+<span class="fc" id="L1814">            return buffer[bufferPos++] &amp; BYTE_MASK;</span>
+        }
+<span class="fc" id="L1816">        return -1;</span>
+    }
+
+    /**
+     * Discards the buffer, which has been completely consumed, and reads more bytes.
+     *
+     * @return true if some bytes were read.
+     * @throws IOException if an I/O error occurs.
+     */
+    private boolean refill() throws IOException {
+<span class="fc" id="L1826">        bufferStart += bufferLimit;</span>
+<span class="fc" id="L1827">        bufferPos = 0;</span>
+<span class="fc" id="L1828">        bufferLimit = 0;</span>
+<span class="fc" id="L1829">        return readMore();</span>
+    }
+
+    /**
+     * Makes sure that a number of bytes are available in the buffer, keeping the pending ones.
+     *
+     * @param count number of bytes required, much lower than the size of the buffer.
+     * @return true if the bytes are available, false if the range ends before.
+     * @throws IOException if an I/O error occurs.
+     */
+    private boolean ensure(final int count) throws IOException {
+<span class="fc bfc" id="L1840" title="All 2 branches covered.">        if (bufferLimit - bufferPos &gt;= count) {</span>
+<span class="fc" id="L1841">            return true;</span>
+        }
+<span class="fc bfc" id="L1843" title="All 2 branches covered.">        if (bufferPos &gt; 0) {</span>
+<span class="fc" id="L1844">            System.arraycopy(buffer, bufferPos, buffer, 0, bufferLimit - bufferPos);</span>
+<span class="fc" id="L1845">            bufferStart += bufferPos;</span>
+<span class="fc" id="L1846">            bufferLimit -= bufferPos;</span>
+<span class="fc" id="L1847">            bufferPos = 0;</span>
+        }
+<span class="fc" id="L1849">        var more = true;</span>
+<span class="fc bfc" id="L1850" title="All 4 branches covered.">        while (bufferLimit &lt; count &amp;&amp; more) {</span>
+<span class="fc" id="L1851">            more = readMore();</span>
+        }
+<span class="fc bfc" id="L1853" title="All 2 branches covered.">        return bufferLimit &gt;= count;</span>
+    }
+
+    /**
+     * Appends bytes of the range to the buffer, skipping the byte order mark at the start.
+     *
+     * @return true if some bytes were read.
+     * @throws IOException if an I/O error occurs.
+     */
+    private boolean readMore() throws IOException {
+<span class="fc" id="L1863">        final var position = bufferStart + bufferLimit;</span>
+<span class="fc" id="L1864">        final var wanted = (int) Math.min(buffer.length - bufferLimit, end - position);</span>
+<span class="fc bfc" id="L1865" title="All 2 branches covered.">        if (wanted &lt;= 0) {</span>
+<span class="fc" id="L1866">            return false;</span>
+        }
+<span class="fc" id="L1868">        fileAccess.seek(position);</span>
+<span class="fc" id="L1869">        final var count = fileAccess.read(buffer, bufferLimit, wanted);</span>
+<span class="pc bpc" id="L1870" title="1 of 2 branches missed.">        if (count &lt;= 0) {</span>
+<span class="nc" id="L1871">            return false;</span>
+        }
+<span class="fc" id="L1873">        bufferLimit += count;</span>
+<span class="fc bfc" id="L1874" title="All 2 branches covered.">        if (!started) {</span>
+<span class="fc" id="L1875">            started = true;</span>
+<span class="fc" id="L1876">            skipByteOrderMark();</span>
+        }
+<span class="fc" id="L1878">        return true;</span>
+    }
+
+    /**
+     * Skips the UTF-8 byte order mark at the start of the range.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    private void skipByteOrderMark() throws IOException {
+<span class="fc" id="L1887">        var more = true;</span>
+<span class="fc bfc" id="L1888" title="All 4 branches covered.">        while (bufferLimit &lt; BOM_LENGTH &amp;&amp; more) {</span>
+<span class="fc" id="L1889">            more = readMore();</span>
+        }
+<span class="pc bpc" id="L1891" title="2 of 8 branches missed.">        if (bufferLimit &gt;= BOM_LENGTH &amp;&amp; (buffer[0] &amp; BYTE_MASK) == BOM_FIRST</span>
+                &amp;&amp; (buffer[1] &amp; BYTE_MASK) == BOM_SECOND &amp;&amp; (buffer[2] &amp; BYTE_MASK) == BOM_THIRD) {
+<span class="fc" id="L1893">            bufferPos = BOM_LENGTH;</span>
+        }
+<span class="fc" id="L1895">    }</span>
+
+    /**
+     * Types of tokens.
+     */
+<span class="fc" id="L1900">    public enum Token {</span>
+        /**
+         * Beginning of an object.
+         */
+<span class="fc" id="L1904">        BEGIN_OBJECT,</span>
+
+        /**
+         * End of an object.
+         */
+<span class="fc" id="L1909">        END_OBJECT,</span>
+
+        /**
+         * Beginning of an array.
+         */
+<span class="fc" id="L1914">        BEGIN_ARRAY,</span>
+
+        /**
+         * End of an array.
+         */
+<span class="fc" id="L1919">        END_ARRAY,</span>
+
+        /**
+         * Name of a member of an object.
+         */
+<span class="fc" id="L1924">        NAME,</span>
+
+        /**
+         * String value.
+         */
+<span class="fc" id="L1929">        STRING,</span>
+
+        /**
+         * Number value.
+         */
+<span class="fc" id="L1934">        NUMBER,</span>
+
+        /**
+         * Boolean value.
+         */
+<span class="fc" id="L1939">        BOOLEAN,</span>
+
+        /**
+         * Null value.
+         */
+<span class="fc" id="L1944">        NULL,</span>
+
+        /**
+         * End of the document: only white space follows the value.
+         */
+<span class="fc" id="L1949">        END_DOCUMENT</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

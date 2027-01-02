@@ -1,0 +1,505 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>USDACamera.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.usd</a> &gt; <span class="el_source">USDACamera.java</span></div><h1>USDACamera.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.usd;
+
+import com.irurueta.geometry.io.AnimationChannel;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.SceneCamera;
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+
+/**
+ * Camera of a {@code Camera} prim: keeps its default values and time samples, and gives its {@link SceneCamera} and the
+ * curves of its animated values.
+ * &lt;p&gt;
+ * A camera looks towards -Z with +Y up, as the ones of a scene. The vertical field of view of a perspective camera is
+ * {@code 2 * atan(verticalAperture / (2 * focalLength))} and its aspect ratio is
+ * {@code horizontalAperture / verticalAperture}. The half sizes of an orthographic camera are the apertures divided by
+ * 20, in units of the scene.
+ * &lt;p&gt;
+ * The value of an attribute of the camera is its default value, or its earliest sample if it has no default, or else
+ * the fallback of USD: a perspective projection, a focal length of 50, apertures of 20.955 and 15.2908, no aperture
+ * offsets and a clipping range from 1 to 1000000.
+ * &lt;p&gt;
+ * Keeping values never fails: they are only checked by {@link #camera(String)} and {@link #curves(USDATimeline)}, so
+ * that a reading that does not need cameras is not affected by them.
+ */
+final class USDACamera {
+
+    /**
+     * Name of the attribute of the projection.
+     */
+    private static final String PROJECTION = &quot;projection&quot;;
+
+    /**
+     * Name of the attribute of the focal length.
+     */
+    private static final String FOCAL_LENGTH = &quot;focalLength&quot;;
+
+    /**
+     * Name of the attribute of the horizontal aperture.
+     */
+    private static final String HORIZONTAL_APERTURE = &quot;horizontalAperture&quot;;
+
+    /**
+     * Name of the attribute of the vertical aperture.
+     */
+    private static final String VERTICAL_APERTURE = &quot;verticalAperture&quot;;
+
+    /**
+     * Names of the attributes of the aperture offsets.
+     */
+<span class="fc" id="L69">    private static final List&lt;String&gt; APERTURE_OFFSETS =</span>
+<span class="fc" id="L70">            List.of(&quot;horizontalApertureOffset&quot;, &quot;verticalApertureOffset&quot;);</span>
+
+    /**
+     * Name of the attribute of the clipping range.
+     */
+    private static final String CLIPPING_RANGE = &quot;clippingRange&quot;;
+
+    /**
+     * Token of a perspective projection.
+     */
+    private static final String PERSPECTIVE = &quot;perspective&quot;;
+
+    /**
+     * Token of an orthographic projection.
+     */
+    private static final String ORTHOGRAPHIC = &quot;orthographic&quot;;
+
+    /**
+     * Focal length of a camera that does not declare it.
+     */
+    private static final double DEFAULT_FOCAL_LENGTH = 50.0;
+
+    /**
+     * Horizontal aperture of a camera that does not declare it.
+     */
+    private static final double DEFAULT_HORIZONTAL_APERTURE = 20.955;
+
+    /**
+     * Vertical aperture of a camera that does not declare it.
+     */
+    private static final double DEFAULT_VERTICAL_APERTURE = 15.2908;
+
+    /**
+     * Near and far distances of a camera that does not declare them.
+     */
+<span class="fc" id="L105">    private static final double[] DEFAULT_CLIPPING_RANGE = {1.0, 1000000.0};</span>
+
+    /**
+     * Divisor of an aperture that gives the half size of an orthographic camera: apertures are in tenths of a unit of
+     * the scene.
+     */
+    private static final double APERTURE_PER_HALF_SIZE = 20.0;
+
+    /**
+     * End of the error message of a value that is not a number.
+     */
+    private static final String MUST_BE_NUMBERS = &quot; must have numbers: &quot;;
+
+    /**
+     * Text between the name of an attribute and the number of values that it needs.
+     */
+    private static final String MUST_HAVE = &quot; must have &quot;;
+
+    /**
+     * Creates the exception of an error from its message.
+     */
+    private final Function&lt;String, GeometryDataException&gt; errors;
+
+    /**
+     * Default values by attribute name, without the ones that are {@code None}.
+     */
+<span class="fc" id="L131">    private final Map&lt;String, Object&gt; defaults = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Time samples by attribute name, without empty ones.
+     */
+<span class="fc" id="L136">    private final Map&lt;String, USDASamples&gt; samples = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Creates the camera of a prim.
+     *
+     * @param errors creates the exception of an error from its message; it is expected to add the path of the prim.
+     */
+<span class="fc" id="L143">    USDACamera(final Function&lt;String, GeometryDataException&gt; errors) {</span>
+<span class="fc" id="L144">        this.errors = errors;</span>
+<span class="fc" id="L145">    }</span>
+
+    /**
+     * Keeps the default value of an attribute of the prim. Attributes that a camera does not use are ignored.
+     *
+     * @param name  name of the attribute.
+     * @param value value as given by the parser (a number, a token or a list of numbers), or null if it is
+     *              {@code None}.
+     */
+    void attribute(final String name, final Object value) {
+<span class="fc bfc" id="L155" title="All 2 branches covered.">        if (value != null) {</span>
+<span class="fc" id="L156">            defaults.put(name, value);</span>
+        }
+<span class="fc" id="L158">    }</span>
+
+    /**
+     * Keeps the time samples of an attribute of the prim. Attributes that a camera does not use are ignored.
+     *
+     * @param attributeSamples samples of the attribute, all of them given.
+     */
+    void timeSamples(final USDASamples attributeSamples) {
+<span class="fc bfc" id="L166" title="All 2 branches covered.">        if (!attributeSamples.isEmpty()) {</span>
+<span class="fc" id="L167">            samples.put(attributeSamples.name(), attributeSamples);</span>
+        }
+<span class="fc" id="L169">    }</span>
+
+    /**
+     * Gets the camera with the values of the rest pose.
+     *
+     * @param name name of the camera, or null.
+     * @return the camera.
+     * @throws GeometryDataException if the projection is unknown or changes, there is an aperture offset other than 0,
+     *                               or the values do not make a camera.
+     */
+    SceneCamera camera(final String name) throws GeometryDataException {
+<span class="fc" id="L180">        final var orthographic = isOrthographic();</span>
+<span class="fc" id="L181">        checkApertureOffsets();</span>
+<span class="fc" id="L182">        final var horizontal = positive(HORIZONTAL_APERTURE, DEFAULT_HORIZONTAL_APERTURE);</span>
+<span class="fc" id="L183">        final var vertical = positive(VERTICAL_APERTURE, DEFAULT_VERTICAL_APERTURE);</span>
+<span class="fc" id="L184">        final var range = restValues(CLIPPING_RANGE, DEFAULT_CLIPPING_RANGE);</span>
+        try {
+<span class="fc bfc" id="L186" title="All 2 branches covered.">            if (orthographic) {</span>
+<span class="fc" id="L187">                return SceneCamera.orthographic(name, horizontal / APERTURE_PER_HALF_SIZE,</span>
+                        vertical / APERTURE_PER_HALF_SIZE, range[0], range[1]);
+            }
+<span class="fc" id="L190">            final var focalLength = positive(FOCAL_LENGTH, DEFAULT_FOCAL_LENGTH);</span>
+<span class="fc" id="L191">            return SceneCamera.perspective(name, fieldOfView(focalLength, vertical), horizontal / vertical, range[0],</span>
+                    range[1]);
+<span class="fc" id="L193">        } catch (final IllegalArgumentException e) {</span>
+<span class="fc" id="L194">            throw errors.apply(&quot;The values do not make a camera: &quot; + e.getMessage());</span>
+        }
+    }
+
+    /**
+     * Gets the curves of the animated values of the camera, one for each animated property of a camera. A curve has a
+     * single value at each time. The field of view and the aspect ratio are resampled, because they are not linear
+     * between the samples of the attributes that give them.
+     * &lt;p&gt;
+     * Of the values of the rest pose only the ones that are joined with animated ones are checked here, the others are
+     * by {@link #camera(String)}.
+     *
+     * @param timeline times of the layer.
+     * @return the curves by property, which is empty if no value of the camera is animated.
+     * @throws GeometryDataException if the projection is unknown or changes, there is an aperture offset other than 0,
+     *                               a sample is blocked, a sample or a value joined with it does not make a camera, or
+     *                               a resampled curve needs too many keyframes.
+     */
+    Map&lt;AnimationChannel.Property, USDACurve&gt; curves(final USDATimeline timeline) throws GeometryDataException {
+<span class="fc" id="L213">        final var orthographic = isOrthographic();</span>
+<span class="fc" id="L214">        checkApertureOffsets();</span>
+<span class="fc" id="L215">        final var result = new EnumMap&lt;AnimationChannel.Property, USDACurve&gt;(AnimationChannel.Property.class);</span>
+<span class="fc" id="L216">        final var horizontal = positiveCurve(HORIZONTAL_APERTURE, timeline);</span>
+<span class="fc" id="L217">        final var vertical = positiveCurve(VERTICAL_APERTURE, timeline);</span>
+<span class="fc bfc" id="L218" title="All 2 branches covered.">        if (orthographic) {</span>
+<span class="fc" id="L219">            final var factor = 1.0 / APERTURE_PER_HALF_SIZE;</span>
+<span class="fc bfc" id="L220" title="All 2 branches covered.">            if (horizontal != null) {</span>
+<span class="fc" id="L221">                result.put(AnimationChannel.Property.HALF_WIDTH, horizontal.scale(factor));</span>
+            }
+<span class="fc bfc" id="L223" title="All 2 branches covered.">            if (vertical != null) {</span>
+<span class="fc" id="L224">                result.put(AnimationChannel.Property.HALF_HEIGHT, vertical.scale(factor));</span>
+            }
+<span class="fc" id="L226">        } else {</span>
+<span class="fc" id="L227">            addPerspectiveCurves(positiveCurve(FOCAL_LENGTH, timeline), horizontal, vertical, result);</span>
+        }
+<span class="fc" id="L229">        addClippingCurves(orthographic, timeline, result);</span>
+<span class="fc" id="L230">        return Collections.unmodifiableMap(result);</span>
+    }
+
+    /**
+     * Adds the curves of the field of view and the aspect ratio, if they are animated.
+     *
+     * @param focalLength curve of the focal length, or null if it is not animated.
+     * @param horizontal  curve of the horizontal aperture, or null if it is not animated.
+     * @param vertical    curve of the vertical aperture, or null if it is not animated.
+     * @param result      curves where they are added.
+     * @throws GeometryDataException if the curves cannot be computed.
+     */
+    private void addPerspectiveCurves(final USDACurve focalLength, final USDACurve horizontal,
+                                      final USDACurve vertical,
+                                      final Map&lt;AnimationChannel.Property, USDACurve&gt; result)
+            throws GeometryDataException {
+<span class="fc bfc" id="L246" title="All 4 branches covered.">        if (focalLength != null || vertical != null) {</span>
+            // a constant curve takes the first time of the other one, so that it adds no keyframe
+<span class="fc bfc" id="L248" title="All 2 branches covered.">            final var time = (focalLength != null ? focalLength : vertical).times()[0];</span>
+<span class="fc bfc" id="L249" title="All 2 branches covered.">            final var first = focalLength != null ? focalLength</span>
+<span class="fc" id="L250">                    : constant(FOCAL_LENGTH, DEFAULT_FOCAL_LENGTH, time);</span>
+<span class="fc bfc" id="L251" title="All 2 branches covered.">            final var second = vertical != null ? vertical</span>
+<span class="fc" id="L252">                    : constant(VERTICAL_APERTURE, DEFAULT_VERTICAL_APERTURE, time);</span>
+<span class="fc" id="L253">            result.put(AnimationChannel.Property.VERTICAL_FIELD_OF_VIEW, first.merge(second).resample(values -&gt; {</span>
+<span class="fc" id="L254">                final var angle = fieldOfView(values[0], values[1]);</span>
+<span class="pc bpc" id="L255" title="1 of 4 branches missed.">                if (!(angle &gt; 0.0 &amp;&amp; angle &lt; Math.PI)) {</span>
+<span class="fc" id="L256">                    throw errors.apply(&quot;The focal length &quot; + values[0] + &quot; and the vertical aperture &quot; + values[1]</span>
+                            + &quot; do not make a field of view&quot;);
+                }
+<span class="fc" id="L259">                return new double[]{angle};</span>
+            }, USDACurve.MAX_KEYFRAMES));
+        }
+<span class="fc bfc" id="L262" title="All 4 branches covered.">        if (horizontal != null || vertical != null) {</span>
+<span class="fc bfc" id="L263" title="All 2 branches covered.">            final var time = (horizontal != null ? horizontal : vertical).times()[0];</span>
+<span class="fc bfc" id="L264" title="All 2 branches covered.">            final var first = horizontal != null ? horizontal</span>
+<span class="fc" id="L265">                    : constant(HORIZONTAL_APERTURE, DEFAULT_HORIZONTAL_APERTURE, time);</span>
+<span class="fc bfc" id="L266" title="All 2 branches covered.">            final var second = vertical != null ? vertical</span>
+<span class="fc" id="L267">                    : constant(VERTICAL_APERTURE, DEFAULT_VERTICAL_APERTURE, time);</span>
+<span class="fc" id="L268">            result.put(AnimationChannel.Property.ASPECT_RATIO, first.merge(second)</span>
+<span class="fc" id="L269">                    .resample(values -&gt; new double[]{values[0] / values[1]}, USDACurve.MAX_KEYFRAMES));</span>
+        }
+<span class="fc" id="L271">    }</span>
+
+    /**
+     * Adds the curves of the clipping planes, if they are animated.
+     *
+     * @param orthographic whether the camera is orthographic.
+     * @param timeline     times of the layer.
+     * @param result       curves where they are added.
+     * @throws GeometryDataException if a sample is not a valid clipping range.
+     */
+    private void addClippingCurves(final boolean orthographic, final USDATimeline timeline,
+                                   final Map&lt;AnimationChannel.Property, USDACurve&gt; result)
+            throws GeometryDataException {
+<span class="fc" id="L284">        final var curve = curve(CLIPPING_RANGE, DEFAULT_CLIPPING_RANGE.length, timeline);</span>
+<span class="fc bfc" id="L285" title="All 2 branches covered.">        if (curve == null) {</span>
+<span class="fc" id="L286">            return;</span>
+        }
+        // both planes are linear over the same times, hence checking the keyframes is enough
+<span class="fc bfc" id="L289" title="All 2 branches covered.">        for (final var time : curve.times()) {</span>
+<span class="fc" id="L290">            final var range = curve.valuesAt(time);</span>
+<span class="fc bfc" id="L291" title="All 6 branches covered.">            if (!(range[1] &gt; range[0] &amp;&amp; (orthographic || range[0] &gt; 0.0))) {</span>
+<span class="fc" id="L292">                throw errors.apply(CLIPPING_RANGE + &quot; has a sample that does not make a camera: (&quot; + range[0] + &quot;, &quot;</span>
+                        + range[1] + &quot;)&quot;);
+            }
+        }
+<span class="fc" id="L296">        result.put(AnimationChannel.Property.NEAR, curve.select(0));</span>
+<span class="fc" id="L297">        result.put(AnimationChannel.Property.FAR, curve.select(1));</span>
+<span class="fc" id="L298">    }</span>
+
+    /**
+     * Gets the projection, checking that all its samples give the same one.
+     *
+     * @return true if it is orthographic.
+     * @throws GeometryDataException if a projection is unknown, a sample is blocked or the projection changes.
+     */
+    private boolean isOrthographic() throws GeometryDataException {
+<span class="fc" id="L307">        final var attributeSamples = samples.get(PROJECTION);</span>
+<span class="fc" id="L308">        var projection = defaults.get(PROJECTION);</span>
+<span class="fc bfc" id="L309" title="All 2 branches covered.">        if (attributeSamples != null) {</span>
+<span class="fc bfc" id="L310" title="All 2 branches covered.">            for (var i = 0; i &lt; attributeSamples.size(); i++) {</span>
+<span class="fc" id="L311">                final var token = attributeSamples.tokenAt(i);</span>
+<span class="fc bfc" id="L312" title="All 2 branches covered.">                if (token == null) {</span>
+<span class="fc" id="L313">                    throw errors.apply(PROJECTION + &quot; has a sample that is blocked or is not a token&quot;);</span>
+                }
+<span class="fc bfc" id="L315" title="All 2 branches covered.">                if (projection == null) {</span>
+<span class="fc" id="L316">                    projection = token;</span>
+<span class="fc bfc" id="L317" title="All 2 branches covered.">                } else if (!projection.equals(token)) {</span>
+<span class="fc" id="L318">                    throw errors.apply(&quot;The projection of a camera cannot change: &quot; + projection + &quot; and &quot; + token);</span>
+                }
+            }
+        }
+<span class="fc bfc" id="L322" title="All 4 branches covered.">        if (projection == null || PERSPECTIVE.equals(projection)) {</span>
+<span class="fc" id="L323">            return false;</span>
+        }
+<span class="fc bfc" id="L325" title="All 2 branches covered.">        if (ORTHOGRAPHIC.equals(projection)) {</span>
+<span class="fc" id="L326">            return true;</span>
+        }
+<span class="fc" id="L328">        throw errors.apply(&quot;Unknown &quot; + PROJECTION + &quot;: &quot; + projection);</span>
+    }
+
+    /**
+     * Checks that the aperture offsets are 0, both their default values and their samples.
+     *
+     * @throws GeometryDataException if an offset is not 0 or a sample is blocked.
+     */
+    private void checkApertureOffsets() throws GeometryDataException {
+<span class="fc bfc" id="L337" title="All 2 branches covered.">        for (final var name : APERTURE_OFFSETS) {</span>
+<span class="fc bfc" id="L338" title="All 2 branches covered.">            var offset = defaults.containsKey(name) ? number(name, defaults.get(name)) : 0.0;</span>
+<span class="fc" id="L339">            final var attributeSamples = samples.get(name);</span>
+<span class="fc bfc" id="L340" title="All 2 branches covered.">            if (attributeSamples != null) {</span>
+<span class="pc bpc" id="L341" title="1 of 4 branches missed.">                for (var i = 0; i &lt; attributeSamples.size() &amp;&amp; offset == 0.0; i++) {</span>
+<span class="fc" id="L342">                    offset = sample(attributeSamples, i, 1)[0];</span>
+                }
+            }
+<span class="fc bfc" id="L345" title="All 2 branches covered.">            if (offset != 0.0) {</span>
+<span class="fc" id="L346">                throw errors.apply(&quot;Aperture offsets are not supported: &quot; + name + &quot; is &quot; + offset);</span>
+            }
+<span class="fc" id="L348">        }</span>
+<span class="fc" id="L349">    }</span>
+
+    /**
+     * Gets the rest value of an attribute that must be positive and finite.
+     *
+     * @param name     name of the attribute.
+     * @param fallback value if the attribute has no default and no samples.
+     * @return the value.
+     * @throws GeometryDataException if the value is not positive and finite.
+     */
+    private double positive(final String name, final double fallback) throws GeometryDataException {
+<span class="fc" id="L360">        return checkPositive(name, restValues(name, new double[]{fallback})[0]);</span>
+    }
+
+    /**
+     * Gets the rest values of a numeric attribute.
+     *
+     * @param name     name of the attribute.
+     * @param fallback values if the attribute has no default and no samples, which tell how many there must be.
+     * @return the default values, else those of the earliest sample, else the fallback.
+     * @throws GeometryDataException if there is another number of values, they are not numbers or the earliest sample
+     *                               is blocked.
+     */
+    private double[] restValues(final String name, final double[] fallback) throws GeometryDataException {
+<span class="fc" id="L373">        final var value = defaults.get(name);</span>
+<span class="fc bfc" id="L374" title="All 2 branches covered.">        if (value == null) {</span>
+<span class="fc" id="L375">            final var attributeSamples = samples.get(name);</span>
+<span class="fc bfc" id="L376" title="All 2 branches covered.">            return attributeSamples == null ? fallback : sample(attributeSamples, 0, fallback.length);</span>
+        }
+<span class="fc bfc" id="L378" title="All 2 branches covered.">        if (fallback.length == 1) {</span>
+<span class="fc" id="L379">            return new double[]{number(name, value)};</span>
+        }
+<span class="fc bfc" id="L381" title="All 4 branches covered.">        if (!(value instanceof List&lt;?&gt; list) || list.size() != fallback.length) {</span>
+<span class="fc" id="L382">            throw errors.apply(name + MUST_HAVE + fallback.length + &quot; values: &quot; + value);</span>
+        }
+<span class="fc" id="L384">        final var result = new double[fallback.length];</span>
+<span class="fc bfc" id="L385" title="All 2 branches covered.">        for (var i = 0; i &lt; result.length; i++) {</span>
+<span class="fc" id="L386">            result[i] = number(name, list.get(i));</span>
+        }
+<span class="fc" id="L388">        return result;</span>
+    }
+
+    /**
+     * Gets the values of a sample.
+     *
+     * @param attributeSamples samples of an attribute.
+     * @param index            position of the sample by time.
+     * @param width            number of values that it must have.
+     * @return the values.
+     * @throws GeometryDataException if the sample is blocked, is not numeric or has another number of values.
+     */
+    private double[] sample(final USDASamples attributeSamples, final int index, final int width)
+            throws GeometryDataException {
+<span class="fc" id="L402">        final var result = attributeSamples.valuesAt(index);</span>
+<span class="fc bfc" id="L403" title="All 4 branches covered.">        if (result == null || result.length != width) {</span>
+<span class="fc" id="L404">            throw errors.apply(attributeSamples.name() + MUST_HAVE + width + &quot; numbers in its sample at time &quot;</span>
+<span class="fc" id="L405">                    + attributeSamples.timeAt(index));</span>
+        }
+<span class="fc" id="L407">        return result;</span>
+    }
+
+    /**
+     * Converts a value of the parser into a number.
+     *
+     * @param name  name of the attribute.
+     * @param value value.
+     * @return the number.
+     * @throws GeometryDataException if it is not a number.
+     */
+    private double number(final String name, final Object value) throws GeometryDataException {
+<span class="fc bfc" id="L419" title="All 2 branches covered.">        if (!(value instanceof Number number)) {</span>
+<span class="fc" id="L420">            throw errors.apply(name + MUST_BE_NUMBERS + value);</span>
+        }
+<span class="fc" id="L422">        return number.doubleValue();</span>
+    }
+
+    /**
+     * Checks that a value is positive and finite.
+     *
+     * @param name  name of the attribute.
+     * @param value value.
+     * @return the value.
+     * @throws GeometryDataException if it is not.
+     */
+    private double checkPositive(final String name, final double value) throws GeometryDataException {
+<span class="fc bfc" id="L434" title="All 4 branches covered.">        if (!(value &gt; 0.0 &amp;&amp; Double.isFinite(value))) {</span>
+<span class="fc" id="L435">            throw errors.apply(name + &quot; must be positive and finite: &quot; + value);</span>
+        }
+<span class="fc" id="L437">        return value;</span>
+    }
+
+    /**
+     * Gets the curve of the samples of an attribute.
+     *
+     * @param name     name of the attribute.
+     * @param width    number of values that each sample must have.
+     * @param timeline times of the layer.
+     * @return the curve, or null if the attribute has no samples.
+     * @throws GeometryDataException if a sample is blocked, is not numeric or has another number of values.
+     */
+    private USDACurve curve(final String name, final int width, final USDATimeline timeline)
+            throws GeometryDataException {
+<span class="fc" id="L451">        final var attributeSamples = samples.get(name);</span>
+<span class="fc bfc" id="L452" title="All 2 branches covered.">        if (attributeSamples == null) {</span>
+<span class="fc" id="L453">            return null;</span>
+        }
+<span class="fc" id="L455">        final var result = USDACurve.of(attributeSamples, timeline, errors);</span>
+<span class="fc bfc" id="L456" title="All 2 branches covered.">        if (result.componentCount() != width) {</span>
+<span class="fc" id="L457">            throw errors.apply(name + MUST_HAVE + width + &quot; numbers in each sample&quot;);</span>
+        }
+<span class="fc" id="L459">        return result;</span>
+    }
+
+    /**
+     * Gets the curve of the samples of an attribute of one value that must be positive.
+     *
+     * @param name     name of the attribute.
+     * @param timeline times of the layer.
+     * @return the curve, or null if the attribute has no samples.
+     * @throws GeometryDataException if a sample is blocked or is not a positive number.
+     */
+    private USDACurve positiveCurve(final String name, final USDATimeline timeline) throws GeometryDataException {
+<span class="fc" id="L471">        final var result = curve(name, 1, timeline);</span>
+<span class="fc bfc" id="L472" title="All 2 branches covered.">        if (result != null) {</span>
+<span class="fc bfc" id="L473" title="All 2 branches covered.">            for (final var value : result.values()) {</span>
+<span class="fc" id="L474">                checkPositive(name, value);</span>
+            }
+        }
+<span class="fc" id="L477">        return result;</span>
+    }
+
+    /**
+     * Gets the curve of an attribute that is not animated, to be joined with an animated one.
+     *
+     * @param name     name of the attribute.
+     * @param fallback value if the attribute has no default.
+     * @param time     time of its only keyframe, which must be one of the other curve to add none.
+     * @return the curve.
+     * @throws GeometryDataException if the value is not positive and finite.
+     */
+    private USDACurve constant(final String name, final double fallback, final double time)
+            throws GeometryDataException {
+<span class="fc" id="L491">        return USDACurve.linear(name, new double[]{time}, new double[]{positive(name, fallback)}, errors);</span>
+    }
+
+    /**
+     * Gets the vertical field of view of a perspective camera.
+     *
+     * @param focalLength focal length.
+     * @param aperture    vertical aperture, in the same unit.
+     * @return angle in radians.
+     */
+    private static double fieldOfView(final double focalLength, final double aperture) {
+<span class="fc" id="L502">        return 2.0 * Math.atan(aperture / (2.0 * focalLength));</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

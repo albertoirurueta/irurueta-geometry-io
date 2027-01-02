@@ -1,0 +1,203 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>JointPalette.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">JointPalette.java</span></div><h1>JointPalette.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import com.irurueta.geometry.io.DataChunk;
+import java.util.Arrays;
+import java.util.BitSet;
+
+/**
+ * Joints of the skin that a chunk uses, which form its joint palette: the positions in it are what the joint indices of
+ * the chunk refer to. Joints are unsigned, and only those with a weight over 0 belong to the palette, so the free
+ * places of a vertex do not take a position in it.
+ * &lt;p&gt;
+ * An instance can be reused from one chunk to the next by clearing it. Its memory only depends on the number of joints
+ * and on the largest joint, never on the number of vertices. It is not thread safe.
+ */
+public final class JointPalette {
+
+    /**
+     * Initial length of the array of members.
+     */
+    private static final int INITIAL_CAPACITY = 16;
+
+    /**
+     * Mask to read a joint as unsigned.
+     */
+    private static final int UNSIGNED_SHORT_MASK = 0xffff;
+
+    /**
+     * Maximum number of joints of the palette.
+     */
+    private final int maxJoints;
+
+    /**
+     * Joints of the palette, whose iteration gives their ascending order.
+     */
+<span class="fc" id="L50">    private final BitSet members = new BitSet();</span>
+
+    /**
+     * Joints of the palette in the order they were added, to be able to remove those of a rejected addition.
+     */
+<span class="fc" id="L55">    private int[] added = new int[INITIAL_CAPACITY];</span>
+
+    /**
+     * Position in the palette of each joint of the skin, only filled for the members while remapping.
+     */
+<span class="fc" id="L60">    private int[] positions = new int[0];</span>
+
+    /**
+     * Number of joints of the palette.
+     */
+    private int size;
+
+    /**
+     * Constructor.
+     *
+     * @param maxJoints maximum number of joints of the palette.
+     * @throws IllegalArgumentException if the maximum is less than 1.
+     */
+<span class="fc" id="L73">    JointPalette(final int maxJoints) {</span>
+<span class="fc bfc" id="L74" title="All 2 branches covered.">        if (maxJoints &lt; 1) {</span>
+<span class="fc" id="L75">            throw new IllegalArgumentException();</span>
+        }
+<span class="fc" id="L77">        this.maxJoints = maxJoints;</span>
+<span class="fc" id="L78">    }</span>
+
+    /**
+     * Gives a chunk its joint palette, if the joints that it uses fit in the limit: the palette is set and the joint
+     * indices are replaced in place with positions in it. Weights and the order of the influences of each vertex do not
+     * change. A chunk without joint indices or weights is left as it is.
+     *
+     * @param chunk     chunk whose joint indices are joints of the skin, without a palette.
+     * @param maxJoints maximum number of joints of the palette.
+     * @return false if the chunk needs more joints than the limit, in which case it does not change; true otherwise.
+     * @throws IllegalArgumentException if the maximum is less than 1.
+     */
+    public static boolean compact(final DataChunk chunk, final int maxJoints) {
+<span class="fc" id="L91">        final var palette = new JointPalette(maxJoints);</span>
+<span class="fc" id="L92">        final var joints = chunk.getJointIndicesData();</span>
+<span class="fc" id="L93">        final var weights = chunk.getJointWeightsData();</span>
+<span class="fc bfc" id="L94" title="All 4 branches covered.">        if (joints == null || weights == null) {</span>
+<span class="fc" id="L95">            return true;</span>
+        }
+<span class="fc bfc" id="L97" title="All 2 branches covered.">        if (!palette.add(joints, weights, 0, joints.length)) {</span>
+<span class="fc" id="L98">            return false;</span>
+        }
+<span class="fc" id="L100">        palette.remap(joints, weights);</span>
+<span class="fc" id="L101">        chunk.setJointPalette(palette.toArray());</span>
+<span class="fc" id="L102">        return true;</span>
+    }
+
+    /**
+     * Adds the joints with a weight over 0 of a range of influences. Either all of them are added or none is.
+     *
+     * @param joints  unsigned joints of the skin.
+     * @param weights weight of each joint.
+     * @param offset  position of the first influence.
+     * @param count   number of influences.
+     * @return true if they were added, false if they do not fit, in which case the palette does not change.
+     */
+    boolean add(final short[] joints, final float[] weights, final int offset, final int count) {
+<span class="fc" id="L115">        final var previousSize = size;</span>
+<span class="fc" id="L116">        final var end = offset + count;</span>
+<span class="fc bfc" id="L117" title="All 2 branches covered.">        for (var i = offset; i &lt; end; i++) {</span>
+<span class="fc" id="L118">            final var joint = joints[i] &amp; UNSIGNED_SHORT_MASK;</span>
+<span class="fc bfc" id="L119" title="All 4 branches covered.">            if (weights[i] &gt; 0.0f &amp;&amp; !members.get(joint)) {</span>
+<span class="fc bfc" id="L120" title="All 2 branches covered.">                if (size == maxJoints) {</span>
+<span class="fc" id="L121">                    removeFrom(previousSize);</span>
+<span class="fc" id="L122">                    return false;</span>
+                }
+<span class="fc" id="L124">                append(joint);</span>
+            }
+        }
+<span class="fc" id="L127">        return true;</span>
+    }
+
+    /**
+     * Removes every joint from the palette.
+     */
+    void clear() {
+<span class="fc" id="L134">        members.clear();</span>
+<span class="fc" id="L135">        size = 0;</span>
+<span class="fc" id="L136">    }</span>
+
+    /**
+     * Returns the number of joints of the palette.
+     *
+     * @return number of joints.
+     */
+    int size() {
+<span class="fc" id="L144">        return size;</span>
+    }
+
+    /**
+     * Returns the palette.
+     *
+     * @return a new array with the joints of the skin in ascending order.
+     */
+    int[] toArray() {
+<span class="fc" id="L153">        final var result = Arrays.copyOf(added, size);</span>
+<span class="fc" id="L154">        Arrays.sort(result);</span>
+<span class="fc" id="L155">        return result;</span>
+    }
+
+    /**
+     * Replaces in place joints of the skin with their positions in the palette, as given by {@link #toArray()}.
+     * Influences whose weight is not over 0 get position 0. Every joint with a weight over 0 must have been added.
+     *
+     * @param joints  unsigned joints of the skin, which are replaced with positions in the palette.
+     * @param weights weight of each joint, which does not change.
+     */
+    void remap(final short[] joints, final float[] weights) {
+<span class="fc bfc" id="L166" title="All 2 branches covered.">        if (positions.length &lt; members.length()) {</span>
+<span class="fc" id="L167">            positions = new int[members.length()];</span>
+        }
+<span class="fc" id="L169">        var position = 0;</span>
+<span class="fc bfc" id="L170" title="All 2 branches covered.">        for (var joint = members.nextSetBit(0); joint &gt;= 0; joint = members.nextSetBit(joint + 1)) {</span>
+<span class="fc" id="L171">            positions[joint] = position++;</span>
+        }
+
+<span class="fc bfc" id="L174" title="All 2 branches covered.">        for (var i = 0; i &lt; joints.length; i++) {</span>
+<span class="fc bfc" id="L175" title="All 2 branches covered.">            joints[i] = weights[i] &gt; 0.0f ? (short) positions[joints[i] &amp; UNSIGNED_SHORT_MASK] : 0;</span>
+        }
+<span class="fc" id="L177">    }</span>
+
+    /**
+     * Appends a joint that is not in the palette yet.
+     *
+     * @param joint joint of the skin.
+     */
+    private void append(final int joint) {
+<span class="fc bfc" id="L185" title="All 2 branches covered.">        if (size == added.length) {</span>
+<span class="fc" id="L186">            added = Arrays.copyOf(added, 2 * size);</span>
+        }
+<span class="fc" id="L188">        added[size++] = joint;</span>
+<span class="fc" id="L189">        members.set(joint);</span>
+<span class="fc" id="L190">    }</span>
+
+    /**
+     * Removes the joints added after the palette had a given size.
+     *
+     * @param previousSize size to go back to.
+     */
+    private void removeFrom(final int previousSize) {
+<span class="fc bfc" id="L198" title="All 2 branches covered.">        while (size &gt; previousSize) {</span>
+<span class="fc" id="L199">            members.clear(added[--size]);</span>
+        }
+<span class="fc" id="L201">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

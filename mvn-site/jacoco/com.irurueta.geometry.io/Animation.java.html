@@ -1,0 +1,201 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>Animation.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">Animation.java</span></div><h1>Animation.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Objects;
+import java.util.TreeMap;
+
+/**
+ * Animation of a scene: a set of channels, each of which animates one property of one target.
+ * &lt;p&gt;
+ * The animation goes from time 0 to {@link #getDuration()}, in seconds. Keyframes of its channels can be out of that
+ * range.
+ * &lt;p&gt;
+ * Instances are immutable, hence they can be shared by several threads. Keyframes are held in the heap, taking about
+ * twice their size in {@code double} values.
+ */
+public final class Animation {
+
+    /**
+     * Name, or null.
+     */
+    private final String name;
+
+    /**
+     * Unmodifiable list of channels.
+     */
+    private final List&lt;AnimationChannel&gt; channels;
+
+    /**
+     * Duration in seconds.
+     */
+    private final double duration;
+
+    /**
+     * Constructor of an animation whose duration is the time of the last keyframe of its channels.
+     *
+     * @param name     name of the animation, or null.
+     * @param channels channels of the animation, which may be empty. The list is copied.
+     * @throws IllegalArgumentException if the list or a channel is null, or two channels animate the same value: they
+     *                                  have the same property, index and operation, and their ranges of values
+     *                                  overlap.
+     */
+    public Animation(final String name, final List&lt;AnimationChannel&gt; channels) {
+<span class="fc" id="L59">        this(name, channels, lastTimeOf(channels));</span>
+<span class="fc" id="L60">    }</span>
+
+    /**
+     * Constructor of an animation with a given duration. Channels can have keyframes after it or before 0.
+     *
+     * @param name     name of the animation, or null.
+     * @param channels channels of the animation, which may be empty. The list is copied.
+     * @param duration duration in seconds, finite and not negative.
+     * @throws IllegalArgumentException if the list or a channel is null, two channels animate the same value (they
+     *                                  have the same property, index and operation, and their ranges of values
+     *                                  overlap), or the duration is negative or not finite.
+     */
+<span class="fc" id="L72">    public Animation(final String name, final List&lt;AnimationChannel&gt; channels, final double duration) {</span>
+<span class="fc" id="L73">        checkChannels(channels);</span>
+<span class="fc bfc" id="L74" title="All 4 branches covered.">        if (!Double.isFinite(duration) || duration &lt; 0.0) {</span>
+<span class="fc" id="L75">            throw new IllegalArgumentException(&quot;duration must be finite and not negative: &quot; + duration);</span>
+        }
+<span class="fc" id="L77">        this.name = name;</span>
+<span class="fc" id="L78">        this.channels = List.copyOf(channels);</span>
+<span class="fc" id="L79">        this.duration = duration;</span>
+<span class="fc" id="L80">        checkRepeated(this.channels);</span>
+<span class="fc" id="L81">    }</span>
+
+    /**
+     * Gets the name of this animation.
+     *
+     * @return name, or null.
+     */
+    public String getName() {
+<span class="fc" id="L89">        return name;</span>
+    }
+
+    /**
+     * Gets the channels of this animation.
+     *
+     * @return unmodifiable list of channels.
+     */
+    public List&lt;AnimationChannel&gt; getChannels() {
+<span class="fc" id="L98">        return channels;</span>
+    }
+
+    /**
+     * Gets the duration of this animation: the one given to the constructor or, without it, the time of the last
+     * keyframe of its channels.
+     *
+     * @return duration in seconds. Without a given one, it is 0 if there are no channels or the time of the last
+     * keyframe is negative.
+     */
+    public double getDuration() {
+<span class="fc" id="L109">        return duration;</span>
+    }
+
+    /**
+     * Checks that a list of channels is given.
+     *
+     * @param channels the list.
+     * @throws IllegalArgumentException if the list or a channel is null.
+     */
+    private static void checkChannels(final List&lt;AnimationChannel&gt; channels) {
+<span class="fc bfc" id="L119" title="All 4 branches covered.">        if (channels == null || channels.stream().anyMatch(Objects::isNull)) {</span>
+<span class="fc" id="L120">            throw new IllegalArgumentException(&quot;channels must not be null&quot;);</span>
+        }
+<span class="fc" id="L122">    }</span>
+
+    /**
+     * Gets the time of the last keyframe of some channels.
+     *
+     * @param channels the channels.
+     * @return the time in seconds, or 0 if there are no channels or it is negative.
+     * @throws IllegalArgumentException if the list or a channel is null.
+     */
+    private static double lastTimeOf(final List&lt;AnimationChannel&gt; channels) {
+<span class="fc" id="L132">        checkChannels(channels);</span>
+<span class="fc" id="L133">        var last = 0.0;</span>
+<span class="fc bfc" id="L134" title="All 2 branches covered.">        for (final var channel : channels) {</span>
+<span class="fc" id="L135">            last = Math.max(last, channel.getLastTime());</span>
+<span class="fc" id="L136">        }</span>
+<span class="fc" id="L137">        return last;</span>
+    }
+
+    /**
+     * Checks that no value is animated by two channels, in a time that does not grow quadratically with the number of
+     * channels.
+     *
+     * @param channels the channels.
+     * @throws IllegalArgumentException if two channels animate the same value.
+     */
+    private static void checkRepeated(final List&lt;AnimationChannel&gt; channels) {
+        // bits of the values that are animated: a property or an operation has at most 16
+<span class="fc" id="L149">        final var animated = new HashMap&lt;Key, Integer&gt;();</span>
+        // ranges of the morph weights of each node that are animated, as the end of each range by its first weight
+<span class="fc" id="L151">        final var weights = new HashMap&lt;Integer, TreeMap&lt;Integer, Integer&gt;&gt;();</span>
+<span class="fc bfc" id="L152" title="All 2 branches covered.">        for (final var channel : channels) {</span>
+<span class="fc" id="L153">            final var target = channel.getTarget();</span>
+<span class="fc" id="L154">            final var property = target.getProperty();</span>
+            final boolean repeated;
+<span class="fc bfc" id="L156" title="All 2 branches covered.">            if (property == AnimationChannel.Property.MORPH_WEIGHTS) {</span>
+<span class="fc bfc" id="L157" title="All 2 branches covered.">                repeated = !addRange(weights.computeIfAbsent(target.getIndex(), node -&gt; new TreeMap&lt;&gt;()), target);</span>
+            } else {
+<span class="fc" id="L159">                final var values = ((1 &lt;&lt; target.getComponentCount()) - 1) &lt;&lt; target.getFirstComponent();</span>
+<span class="fc" id="L160">                final var key = new Key(property, target.getIndex(), target.getOperation());</span>
+<span class="fc" id="L161">                final int previous = animated.getOrDefault(key, 0);</span>
+<span class="fc bfc" id="L162" title="All 2 branches covered.">                repeated = (previous &amp; values) != 0;</span>
+<span class="fc" id="L163">                animated.put(key, previous | values);</span>
+            }
+<span class="fc bfc" id="L165" title="All 2 branches covered.">            if (repeated) {</span>
+<span class="fc" id="L166">                throw new IllegalArgumentException(&quot;two channels animate the property &quot; + property + &quot; of the &quot;</span>
+<span class="fc" id="L167">                        + property.getTargetType() + &quot; &quot; + target.getIndex());</span>
+            }
+<span class="fc" id="L169">        }</span>
+<span class="fc" id="L170">    }</span>
+
+    /**
+     * Adds the range of morph weights of a target to those of its node, unless it overlaps one of them.
+     *
+     * @param ranges ranges of a node that do not overlap: the end of each one by its first weight.
+     * @param target target of morph weights. All the weights of a node overlap any other range.
+     * @return false if the range overlaps another one.
+     */
+    private static boolean addRange(final TreeMap&lt;Integer, Integer&gt; ranges, final AnimationTarget target) {
+<span class="fc" id="L180">        final var first = target.getFirstComponent();</span>
+<span class="fc bfc" id="L181" title="All 2 branches covered.">        final var end = target.getComponentCount() == 0 ? Integer.MAX_VALUE : first + target.getComponentCount();</span>
+        // ranges do not overlap, so only the last one that starts before the end of this one can reach it
+<span class="fc" id="L183">        final var previous = ranges.lowerEntry(end);</span>
+<span class="fc bfc" id="L184" title="All 4 branches covered.">        if (previous != null &amp;&amp; previous.getValue() &gt; first) {</span>
+<span class="fc" id="L185">            return false;</span>
+        }
+<span class="fc" id="L187">        ranges.put(first, end);</span>
+<span class="fc" id="L188">        return true;</span>
+    }
+
+    /**
+     * Property or operation of a target, whose values can be animated by one channel each.
+     *
+     * @param property  animated property.
+     * @param index     index of the target.
+     * @param operation position of the operation, or {@link AnimationTarget#NO_OPERATION}.
+     */
+<span class="fc" id="L198">    private record Key(AnimationChannel.Property property, int index, int operation) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

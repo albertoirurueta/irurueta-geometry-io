@@ -1,0 +1,472 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GLTFMaterialDecoder.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.gltf</a> &gt; <span class="el_source">GLTFMaterialDecoder.java</span></div><h1>GLTFMaterialDecoder.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.gltf;
+
+import com.irurueta.geometry.io.AlphaMode;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.Illumination;
+import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.MaterialConverter;
+import com.irurueta.geometry.io.Texture;
+import com.irurueta.geometry.io.TextureWrapMode;
+import com.irurueta.geometry.io.internal.core.SRGBColors;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+
+/**
+ * Converts the materials of a glTF document into {@link Material} instances. It reads what {@link GLTFMaterialWriter}
+ * writes, and also the materials written by other tools.
+ * &lt;p&gt;
+ * The decoder does not parse JSON: it takes the already parsed elements of the document as the records of this class
+ * ({@link MaterialData}, {@link TextureInfo}, {@link Image}, {@link Sampler} and {@link TextureData}), so it does not
+ * depend on how the document is parsed. Indices that are -1 mean that the property is not present.
+ * &lt;p&gt;
+ * Rules:
+ * &lt;ul&gt;
+ *     &lt;li&gt;The defaults of glTF are set explicitly: base color (1, 1, 1, 1), metallic and roughness 1, emissive
+ *     (0, 0, 0), alpha mode {@code OPAQUE}, alpha cutoff 0.5 and single sided.&lt;/li&gt;
+ *     &lt;li&gt;Each map gets its own {@link Texture}, because its sampling can differ. Its id is the index of the image,
+ *     and its file name the percent-decoded URI of an external image. An image stored in a buffer view or in a data
+ *     URI has no file name. A remote URI is kept as the name. The metallic and roughness maps are two textures with
+ *     the same id, because glTF holds both in one image (roughness in green and metallic in blue).&lt;/li&gt;
+ *     &lt;li&gt;Scale and offset come from {@code KHR_texture_transform}. As the library keeps V with its origin at the
+ *     bottom and glTF at the top, the offset of V is converted back ({@code 1 - scaleV - offsetV}). A rotation cannot
+ *     be held by {@link Texture}, so it is ignored. The {@code texCoord} of the transform overrides that of the
+ *     reference.&lt;/li&gt;
+ *     &lt;li&gt;A map that uses a set of texture coordinates other than 0 or 1, or whose texture has no image, cannot be
+ *     held and is ignored.&lt;/li&gt;
+ *     &lt;li&gt;{@code KHR_materials_emissive_strength}: the emissive factor is multiplied by the strength.&lt;/li&gt;
+ *     &lt;li&gt;{@code KHR_materials_unlit}: the illumination is {@link Illumination#COLOR_AND_AMBIENT_OFF}, which is the
+ *     constant color of the material.&lt;/li&gt;
+ *     &lt;li&gt;{@code KHR_materials_pbrSpecularGlossiness}: it replaces the base color (diffuse factor and texture), and
+ *     sets the metallic factor to 0 and the roughness to {@code 1 - glossiness}. It also fills the Phong fields:
+ *     diffuse color and map, specular color and map (its image has the glossiness in alpha) and the specular
+ *     coefficient {@code 2 / roughness^4 - 2}, as {@link MaterialConverter} does.&lt;/li&gt;
+ *     &lt;li&gt;The scale of the normal map, the strength of the occlusion map, and the other {@code KHR_materials_*}
+ *     extensions are ignored, because {@link Material} cannot hold them.&lt;/li&gt;
+ * &lt;/ul&gt;
+ * This class is kept apart from {@link MaterialConverter} because it reads the structures of glTF, which are only
+ * meaningful here.
+ */
+public class GLTFMaterialDecoder {
+
+    /**
+     * Default alpha cutoff of glTF.
+     */
+    private static final float DEFAULT_ALPHA_CUTOFF = 0.5f;
+
+    /**
+     * Number of components of a color.
+     */
+    private static final int RGB = 3;
+
+    /**
+     * Largest roughness, which is 1 (a glossiness of 0).
+     */
+    private static final float MAX_ROUGHNESS = 1.0f;
+
+    /**
+     * Exponent of the roughness in the conversion to a specular coefficient.
+     */
+    private static final int ROUGHNESS_POWER = 4;
+
+    /**
+     * Offset of the specular coefficient in the conversion from roughness.
+     */
+    private static final float COEFFICIENT_OFFSET = 2.0f;
+
+    /**
+     * Largest specular coefficient, as in {@link MaterialConverter}.
+     */
+    private static final float MAX_SPECULAR_COEFFICIENT = 1000.0f;
+
+    /**
+     * Radix of the percent encoding.
+     */
+    private static final int HEX_RADIX = 16;
+
+    /**
+     * Length of a percent escape (the percent sign and two digits).
+     */
+    private static final int ESCAPE_LENGTH = 3;
+
+    /**
+     * Images of the document.
+     */
+    private final List&lt;Image&gt; images;
+
+    /**
+     * Samplers of the document.
+     */
+    private final List&lt;Sampler&gt; samplers;
+
+    /**
+     * Textures of the document.
+     */
+    private final List&lt;TextureData&gt; textures;
+
+    /**
+     * Constructor.
+     *
+     * @param images   images of the document.
+     * @param samplers samplers of the document.
+     * @param textures textures of the document.
+     * @throws IllegalArgumentException if any list is null.
+     */
+    public GLTFMaterialDecoder(final List&lt;Image&gt; images, final List&lt;Sampler&gt; samplers,
+<span class="fc" id="L131">            final List&lt;TextureData&gt; textures) {</span>
+<span class="fc bfc" id="L132" title="All 6 branches covered.">        if (images == null || samplers == null || textures == null) {</span>
+<span class="fc" id="L133">            throw new IllegalArgumentException(&quot;lists must not be null&quot;);</span>
+        }
+<span class="fc" id="L135">        this.images = List.copyOf(images);</span>
+<span class="fc" id="L136">        this.samplers = List.copyOf(samplers);</span>
+<span class="fc" id="L137">        this.textures = List.copyOf(textures);</span>
+<span class="fc" id="L138">    }</span>
+
+    /**
+     * Converts a glTF material.
+     *
+     * @param data parsed material.
+     * @return material, with the defaults of glTF set explicitly.
+     * @throws GeometryDataException if an index of a texture, sampler or image is out of range, or a URI is badly
+     *                               encoded.
+     */
+    public Material read(final MaterialData data) throws GeometryDataException {
+<span class="fc" id="L149">        final var material = new Material();</span>
+<span class="fc" id="L150">        applyDefaults(material);</span>
+
+<span class="fc" id="L152">        final var base = data.baseColorFactor();</span>
+<span class="fc bfc" id="L153" title="All 2 branches covered.">        if (base != null) {</span>
+<span class="fc" id="L154">            material.setBaseColor(base.get(0), base.get(1), base.get(2), base.get(RGB));</span>
+        }
+<span class="fc bfc" id="L156" title="All 2 branches covered.">        if (data.metallicFactor() != null) {</span>
+<span class="fc" id="L157">            material.setMetallicFactor(data.metallicFactor());</span>
+        }
+<span class="fc bfc" id="L159" title="All 2 branches covered.">        if (data.roughnessFactor() != null) {</span>
+<span class="fc" id="L160">            material.setRoughnessFactor(data.roughnessFactor());</span>
+        }
+<span class="fc bfc" id="L162" title="All 2 branches covered.">        if (data.alphaCutoff() != null) {</span>
+<span class="fc" id="L163">            material.setAlphaCutoff(data.alphaCutoff());</span>
+        }
+<span class="fc bfc" id="L165" title="All 2 branches covered.">        if (data.alphaMode() != null) {</span>
+<span class="fc" id="L166">            material.setAlphaMode(alphaModeOf(data.alphaMode()));</span>
+        }
+<span class="fc" id="L168">        material.setDoubleSided(data.doubleSided());</span>
+
+<span class="fc" id="L170">        final var emissive = data.emissiveFactor();</span>
+<span class="fc bfc" id="L171" title="All 2 branches covered.">        if (emissive != null) {</span>
+<span class="fc bfc" id="L172" title="All 2 branches covered.">            final var strength = data.emissiveStrength() != null ? data.emissiveStrength() : 1.0f;</span>
+<span class="fc" id="L173">            material.setEmissiveColor(emissive.get(0) * strength, emissive.get(1) * strength,</span>
+<span class="fc" id="L174">                    emissive.get(2) * strength);</span>
+        }
+
+<span class="fc" id="L177">        material.setBaseColorTextureMap(textureOf(data.baseColorTexture()));</span>
+<span class="fc" id="L178">        final var metallicRoughness = data.metallicRoughnessTexture();</span>
+<span class="fc" id="L179">        material.setMetallicTextureMap(textureOf(metallicRoughness));</span>
+<span class="fc" id="L180">        material.setRoughnessTextureMap(textureOf(metallicRoughness));</span>
+<span class="fc" id="L181">        material.setNormalTextureMap(textureOf(data.normalTexture()));</span>
+<span class="fc" id="L182">        material.setOcclusionTextureMap(textureOf(data.occlusionTexture()));</span>
+<span class="fc" id="L183">        material.setEmissiveTextureMap(textureOf(data.emissiveTexture()));</span>
+
+<span class="fc bfc" id="L185" title="All 2 branches covered.">        if (data.unlit()) {</span>
+<span class="fc" id="L186">            material.setIllumination(Illumination.COLOR_AND_AMBIENT_OFF);</span>
+        }
+<span class="fc bfc" id="L188" title="All 2 branches covered.">        if (data.specularGlossiness() != null) {</span>
+<span class="fc" id="L189">            applySpecularGlossiness(material, data.specularGlossiness());</span>
+        }
+<span class="fc" id="L191">        return material;</span>
+    }
+
+    /**
+     * Gets the file name that the textures of an image have. The same name identifies the image when it is delivered,
+     * so that a writer can relate both.
+     *
+     * @param uri URI of the image as written in the file, or null.
+     * @return decoded URI, or null if the image is stored in the file (in a buffer view or in a data URI).
+     * @throws GeometryDataException if the URI has a malformed escape.
+     */
+    public static String fileNameOf(final String uri) throws GeometryDataException {
+<span class="fc bfc" id="L203" title="All 4 branches covered.">        return uri == null || uri.startsWith(GLTFFormat.DATA_URI_PREFIX) ? null : decode(uri);</span>
+    }
+
+    /**
+     * Decodes a percent-encoded URI. Unlike a form decoder, a plus sign is kept.
+     *
+     * @param uri encoded URI.
+     * @return decoded text, from UTF-8.
+     * @throws GeometryDataException if an escape is incomplete or is not hexadecimal.
+     */
+    static String decode(final String uri) throws GeometryDataException {
+<span class="fc bfc" id="L214" title="All 2 branches covered.">        if (uri.indexOf('%') &lt; 0) {</span>
+<span class="fc" id="L215">            return uri;</span>
+        }
+<span class="fc" id="L217">        final var bytes = uri.getBytes(StandardCharsets.UTF_8);</span>
+<span class="fc" id="L218">        final var out = new ByteArrayOutputStream(bytes.length);</span>
+<span class="fc" id="L219">        var i = 0;</span>
+<span class="fc bfc" id="L220" title="All 2 branches covered.">        while (i &lt; bytes.length) {</span>
+<span class="fc bfc" id="L221" title="All 2 branches covered.">            if (bytes[i] != '%') {</span>
+<span class="fc" id="L222">                out.write(bytes[i]);</span>
+<span class="fc" id="L223">                i++;</span>
+<span class="fc" id="L224">                continue;</span>
+            }
+<span class="fc bfc" id="L226" title="All 2 branches covered.">            if (i + ESCAPE_LENGTH &gt; bytes.length) {</span>
+<span class="fc" id="L227">                throw new GeometryDataException(&quot;incomplete percent escape in URI: &quot; + uri);</span>
+            }
+<span class="fc" id="L229">            final var high = Character.digit(bytes[i + 1], HEX_RADIX);</span>
+<span class="fc" id="L230">            final var low = Character.digit(bytes[i + 2], HEX_RADIX);</span>
+<span class="pc bpc" id="L231" title="1 of 4 branches missed.">            if (high &lt; 0 || low &lt; 0) {</span>
+<span class="fc" id="L232">                throw new GeometryDataException(&quot;invalid percent escape in URI: &quot; + uri);</span>
+            }
+<span class="fc" id="L234">            out.write(high * HEX_RADIX + low);</span>
+<span class="fc" id="L235">            i += ESCAPE_LENGTH;</span>
+<span class="fc" id="L236">        }</span>
+<span class="fc" id="L237">        return out.toString(StandardCharsets.UTF_8);</span>
+    }
+
+    /**
+     * Sets the defaults of glTF in a material.
+     *
+     * @param material material to be updated.
+     */
+    private static void applyDefaults(final Material material) {
+<span class="fc" id="L246">        material.setBaseColor(1.0f, 1.0f, 1.0f, 1.0f);</span>
+<span class="fc" id="L247">        material.setMetallicFactor(1.0f);</span>
+<span class="fc" id="L248">        material.setRoughnessFactor(1.0f);</span>
+<span class="fc" id="L249">        material.setEmissiveColor(0.0f, 0.0f, 0.0f);</span>
+<span class="fc" id="L250">        material.setAlphaMode(AlphaMode.OPAQUE);</span>
+<span class="fc" id="L251">        material.setAlphaCutoff(DEFAULT_ALPHA_CUTOFF);</span>
+<span class="fc" id="L252">        material.setDoubleSided(false);</span>
+<span class="fc" id="L253">    }</span>
+
+    /**
+     * Applies the specular-glossiness extension, which replaces the metallic-roughness workflow.
+     *
+     * @param material material to be updated.
+     * @param extension parsed extension.
+     * @throws GeometryDataException if a texture cannot be resolved.
+     */
+    private void applySpecularGlossiness(final Material material, final SpecularGlossiness extension)
+            throws GeometryDataException {
+<span class="fc" id="L264">        final var diffuse = extension.diffuseFactor();</span>
+<span class="fc bfc" id="L265" title="All 2 branches covered.">        final var red = diffuse != null ? diffuse.get(0) : 1.0f;</span>
+<span class="fc bfc" id="L266" title="All 2 branches covered.">        final var green = diffuse != null ? diffuse.get(1) : 1.0f;</span>
+<span class="fc bfc" id="L267" title="All 2 branches covered.">        final var blue = diffuse != null ? diffuse.get(2) : 1.0f;</span>
+<span class="fc bfc" id="L268" title="All 2 branches covered.">        final var alpha = diffuse != null ? diffuse.get(RGB) : 1.0f;</span>
+<span class="fc bfc" id="L269" title="All 2 branches covered.">        final var glossiness = extension.glossinessFactor() != null ? extension.glossinessFactor() : 1.0f;</span>
+<span class="fc" id="L270">        final var roughness = Math.min(Math.max(MAX_ROUGHNESS - glossiness, 0.0f), MAX_ROUGHNESS);</span>
+
+<span class="fc" id="L272">        material.setBaseColor(red, green, blue, alpha);</span>
+<span class="fc" id="L273">        material.setMetallicFactor(0.0f);</span>
+<span class="fc" id="L274">        material.setRoughnessFactor(roughness);</span>
+<span class="fc" id="L275">        material.setMetallicTextureMap(null);</span>
+<span class="fc" id="L276">        material.setRoughnessTextureMap(null);</span>
+<span class="fc" id="L277">        final var diffuseMap = textureOf(extension.diffuseTexture());</span>
+<span class="fc" id="L278">        material.setBaseColorTextureMap(diffuseMap);</span>
+
+<span class="fc" id="L280">        material.setDiffuseColor(SRGBColors.toSrgb(red), SRGBColors.toSrgb(green),</span>
+<span class="fc" id="L281">                SRGBColors.toSrgb(blue));</span>
+<span class="fc" id="L282">        material.setDiffuseTextureMap(textureOf(extension.diffuseTexture()));</span>
+
+<span class="fc" id="L284">        final var specular = extension.specularFactor();</span>
+<span class="fc bfc" id="L285" title="All 2 branches covered.">        material.setSpecularColor(SRGBColors.toSrgb(specular != null ? specular.get(0) : 1.0f),</span>
+<span class="fc bfc" id="L286" title="All 2 branches covered.">                SRGBColors.toSrgb(specular != null ? specular.get(1) : 1.0f),</span>
+<span class="fc bfc" id="L287" title="All 2 branches covered.">                SRGBColors.toSrgb(specular != null ? specular.get(2) : 1.0f));</span>
+<span class="fc" id="L288">        material.setSpecularTextureMap(textureOf(extension.specularGlossinessTexture()));</span>
+<span class="fc bfc" id="L289" title="All 2 branches covered.">        final var coefficient = roughness &lt;= 0.0f ? MAX_SPECULAR_COEFFICIENT</span>
+<span class="fc" id="L290">                : COEFFICIENT_OFFSET / (float) Math.pow(roughness, ROUGHNESS_POWER) - COEFFICIENT_OFFSET;</span>
+<span class="fc" id="L291">        material.setSpecularCoefficient(Math.min(Math.max(coefficient, 0.0f), MAX_SPECULAR_COEFFICIENT));</span>
+<span class="fc" id="L292">    }</span>
+
+    /**
+     * Converts a texture reference into a texture.
+     *
+     * @param info reference, which can be null.
+     * @return texture, or null if there is no reference or the map cannot be held.
+     * @throws GeometryDataException if an index is out of range or the URI is badly encoded.
+     */
+    private Texture textureOf(final TextureInfo info) throws GeometryDataException {
+<span class="fc bfc" id="L302" title="All 2 branches covered.">        if (info == null) {</span>
+<span class="fc" id="L303">            return null;</span>
+        }
+<span class="fc bfc" id="L305" title="All 4 branches covered.">        if (info.index() &lt; 0 || info.index() &gt;= textures.size()) {</span>
+<span class="fc" id="L306">            throw new GeometryDataException(&quot;texture index out of range: &quot; + info.index());</span>
+        }
+<span class="fc" id="L308">        final var data = textures.get(info.index());</span>
+<span class="fc bfc" id="L309" title="All 2 branches covered.">        if (data.source() &lt; 0) {</span>
+<span class="fc" id="L310">            return null;</span>
+        }
+<span class="fc bfc" id="L312" title="All 2 branches covered.">        if (data.source() &gt;= images.size()) {</span>
+<span class="fc" id="L313">            throw new GeometryDataException(&quot;image index out of range: &quot; + data.source());</span>
+        }
+<span class="fc" id="L315">        final var transform = info.transform();</span>
+<span class="fc bfc" id="L316" title="All 4 branches covered.">        final var set = transform != null &amp;&amp; transform.texCoord() &gt;= 0 ? transform.texCoord() : info.texCoord();</span>
+<span class="pc bpc" id="L317" title="1 of 4 branches missed.">        if (set &lt; 0 || set &gt; 1) {</span>
+<span class="fc" id="L318">            return null;</span>
+        }
+
+<span class="fc" id="L321">        final var fileName = fileNameOf(images.get(data.source()).uri());</span>
+<span class="fc bfc" id="L322" title="All 2 branches covered.">        final var texture = fileName == null ? new Texture(data.source()) : new Texture(fileName, data.source());</span>
+<span class="fc" id="L323">        texture.setTextureCoordinatesSet(set);</span>
+<span class="fc bfc" id="L324" title="All 2 branches covered.">        if (transform != null) {</span>
+<span class="fc" id="L325">            texture.setScaleU(transform.scaleU());</span>
+<span class="fc" id="L326">            texture.setScaleV(transform.scaleV());</span>
+<span class="fc" id="L327">            texture.setOffsetU(transform.offsetU());</span>
+<span class="fc" id="L328">            texture.setOffsetV(1.0f - transform.scaleV() - transform.offsetV());</span>
+        }
+<span class="fc bfc" id="L330" title="All 2 branches covered.">        if (data.sampler() &gt;= 0) {</span>
+<span class="fc bfc" id="L331" title="All 2 branches covered.">            if (data.sampler() &gt;= samplers.size()) {</span>
+<span class="fc" id="L332">                throw new GeometryDataException(&quot;sampler index out of range: &quot; + data.sampler());</span>
+            }
+<span class="fc" id="L334">            final var sampler = samplers.get(data.sampler());</span>
+<span class="fc" id="L335">            texture.setWrapModeU(wrapModeOf(sampler.wrapS()));</span>
+<span class="fc" id="L336">            texture.setWrapModeV(wrapModeOf(sampler.wrapT()));</span>
+        }
+<span class="fc" id="L338">        return texture;</span>
+    }
+
+    /**
+     * Gets the wrap mode of a glTF value.
+     *
+     * @param value glTF value. Any unknown one is the default, repeat.
+     * @return wrap mode.
+     */
+    private static TextureWrapMode wrapModeOf(final int value) {
+<span class="fc bfc" id="L348" title="All 3 branches covered.">        return switch (value) {</span>
+<span class="fc" id="L349">            case GLTFFormat.WRAP_CLAMP_TO_EDGE -&gt; TextureWrapMode.CLAMP_TO_EDGE;</span>
+<span class="fc" id="L350">            case GLTFFormat.WRAP_MIRRORED_REPEAT -&gt; TextureWrapMode.MIRRORED_REPEAT;</span>
+<span class="fc" id="L351">            default -&gt; TextureWrapMode.REPEAT;</span>
+        };
+    }
+
+    /**
+     * Gets the alpha mode of its glTF name.
+     *
+     * @param name name of the mode. Any unknown one is {@code OPAQUE}.
+     * @return alpha mode.
+     */
+    private static AlphaMode alphaModeOf(final String name) {
+<span class="fc bfc" id="L362" title="All 3 branches covered.">        return switch (name) {</span>
+<span class="fc" id="L363">            case GLTFFormat.ALPHA_MASK -&gt; AlphaMode.MASK;</span>
+<span class="fc" id="L364">            case GLTFFormat.ALPHA_BLEND -&gt; AlphaMode.BLEND;</span>
+<span class="fc" id="L365">            default -&gt; AlphaMode.OPAQUE;</span>
+        };
+    }
+
+    /**
+     * Image of the document.
+     *
+     * @param uri URI of the image, still encoded, or null if the image is stored in a buffer view.
+     */
+<span class="fc" id="L374">    public record Image(String uri) {</span>
+    }
+
+    /**
+     * Sampler of the document.
+     *
+     * @param wrapS glTF wrap mode of U.
+     * @param wrapT glTF wrap mode of V.
+     */
+<span class="fc" id="L383">    public record Sampler(int wrapS, int wrapT) {</span>
+    }
+
+    /**
+     * Texture of the document.
+     *
+     * @param source  index of the image, or -1 if it has none.
+     * @param sampler index of the sampler, or -1 if it has none (repeat in both directions).
+     */
+<span class="fc" id="L392">    public record TextureData(int source, int sampler) {</span>
+    }
+
+    /**
+     * Values of {@code KHR_texture_transform}. The rotation is not included, because it is ignored.
+     *
+     * @param offsetU offset of U.
+     * @param offsetV offset of V, with the origin at the top.
+     * @param scaleU  scale of U.
+     * @param scaleV  scale of V.
+     * @param texCoord set of texture coordinates that overrides that of the reference, or -1 to keep it.
+     */
+<span class="fc" id="L404">    public record TextureTransform(float offsetU, float offsetV, float scaleU, float scaleV, int texCoord) {</span>
+    }
+
+    /**
+     * Reference to a texture made by a material.
+     *
+     * @param index     index of the texture.
+     * @param texCoord  set of texture coordinates.
+     * @param transform texture transform, or null if the reference has none.
+     */
+<span class="fc" id="L414">    public record TextureInfo(int index, int texCoord, TextureTransform transform) {</span>
+    }
+
+    /**
+     * Values of {@code KHR_materials_pbrSpecularGlossiness}.
+     *
+     * @param diffuseFactor             red, green, blue and alpha, or null for the default (1, 1, 1, 1).
+     * @param diffuseTexture            diffuse map, or null.
+     * @param specularFactor            red, green and blue, or null for the default (1, 1, 1).
+     * @param glossinessFactor          glossiness, or null for the default (1).
+     * @param specularGlossinessTexture specular and glossiness map, or null.
+     */
+    public record SpecularGlossiness(List&lt;Float&gt; diffuseFactor, TextureInfo diffuseTexture, List&lt;Float&gt; specularFactor,
+                              Float glossinessFactor, TextureInfo specularGlossinessTexture) {
+
+        /**
+         * Constructor that copies the lists.
+         */
+<span class="fc" id="L432">        public SpecularGlossiness {</span>
+<span class="fc bfc" id="L433" title="All 2 branches covered.">            diffuseFactor = diffuseFactor != null ? List.copyOf(diffuseFactor) : null;</span>
+<span class="fc bfc" id="L434" title="All 2 branches covered.">            specularFactor = specularFactor != null ? List.copyOf(specularFactor) : null;</span>
+<span class="fc" id="L435">        }</span>
+    }
+
+    /**
+     * Parsed material. Null values mean that the property is not present, and the default is used.
+     *
+     * @param baseColorFactor            red, green, blue and alpha, or null.
+     * @param baseColorTexture           base color map, or null.
+     * @param metallicFactor             metallic factor, or null.
+     * @param roughnessFactor            roughness factor, or null.
+     * @param metallicRoughnessTexture   map of metallic and roughness, or null.
+     * @param normalTexture              normal map, or null.
+     * @param occlusionTexture           occlusion map, or null.
+     * @param emissiveTexture            emissive map, or null.
+     * @param emissiveFactor             red, green and blue, or null.
+     * @param alphaMode                  name of the alpha mode, or null.
+     * @param alphaCutoff                alpha cutoff, or null.
+     * @param doubleSided                true if the material is double sided.
+     * @param emissiveStrength           value of {@code KHR_materials_emissive_strength}, or null.
+     * @param unlit                      true if {@code KHR_materials_unlit} is present.
+     * @param specularGlossiness         {@code KHR_materials_pbrSpecularGlossiness}, or null.
+     */
+    public record MaterialData(List&lt;Float&gt; baseColorFactor, TextureInfo baseColorTexture, Float metallicFactor,
+                        Float roughnessFactor, TextureInfo metallicRoughnessTexture, TextureInfo normalTexture,
+                        TextureInfo occlusionTexture, TextureInfo emissiveTexture, List&lt;Float&gt; emissiveFactor,
+                        String alphaMode, Float alphaCutoff, boolean doubleSided, Float emissiveStrength,
+                        boolean unlit, SpecularGlossiness specularGlossiness) {
+
+        /**
+         * Constructor that copies the lists.
+         */
+<span class="fc" id="L466">        public MaterialData {</span>
+<span class="fc bfc" id="L467" title="All 2 branches covered.">            baseColorFactor = baseColorFactor != null ? List.copyOf(baseColorFactor) : null;</span>
+<span class="fc bfc" id="L468" title="All 2 branches covered.">            emissiveFactor = emissiveFactor != null ? List.copyOf(emissiveFactor) : null;</span>
+<span class="fc" id="L469">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

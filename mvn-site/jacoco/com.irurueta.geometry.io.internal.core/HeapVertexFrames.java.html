@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>HeapVertexFrames.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">HeapVertexFrames.java</span></div><h1>HeapVertexFrames.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2027 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import com.irurueta.geometry.io.VertexFrames;
+
+/**
+ * Frames of a vertex animation that are held in the heap, one array of {@code float} for each frame with the x, y and
+ * z of every element.
+ * &lt;p&gt;
+ * Reading does not allocate memory and is safe for several threads. The arrays are kept by reference and must not be
+ * changed.
+ */
+public final class HeapVertexFrames implements VertexFrames {
+
+    /**
+     * Number of values of each element.
+     */
+    private static final int COMPONENTS = 3;
+
+    /**
+     * Number of frames.
+     */
+    private final int frameCount;
+
+    /**
+     * Number of elements of each frame.
+     */
+    private final int elementCount;
+
+    /**
+     * Values of each frame, or null once closed.
+     */
+    private volatile float[][] frames;
+
+    /**
+     * Constructor.
+     *
+     * @param frames values of each frame, with the x, y and z of each element. The outer array is copied, and the ones
+     *               of each frame are kept by reference.
+     * @throws IllegalArgumentException if there are no frames, a frame is null, their lengths differ, or their length
+     *                                  is not a multiple of 3.
+     */
+<span class="fc" id="L57">    public HeapVertexFrames(final float[][] frames) {</span>
+<span class="fc bfc" id="L58" title="All 4 branches covered.">        if (frames == null || frames.length == 0) {</span>
+<span class="fc" id="L59">            throw new IllegalArgumentException(&quot;there must be at least one frame&quot;);</span>
+        }
+<span class="fc" id="L61">        final var copy = frames.clone();</span>
+<span class="fc bfc" id="L62" title="All 2 branches covered.">        for (final var values : copy) {</span>
+<span class="fc bfc" id="L63" title="All 6 branches covered.">            if (values == null || values.length != copy[0].length || values.length % COMPONENTS != 0) {</span>
+<span class="fc" id="L64">                throw new IllegalArgumentException(&quot;all frames must have the x, y and z of the same elements&quot;);</span>
+            }
+        }
+<span class="fc" id="L67">        this.frames = copy;</span>
+<span class="fc" id="L68">        frameCount = copy.length;</span>
+<span class="fc" id="L69">        elementCount = copy[0].length / COMPONENTS;</span>
+<span class="fc" id="L70">    }</span>
+
+    @Override
+    public int getFrameCount() {
+<span class="fc" id="L74">        return frameCount;</span>
+    }
+
+    @Override
+    public long getElementCount() {
+<span class="fc" id="L79">        return elementCount;</span>
+    }
+
+    @Override
+    public boolean isInMemory() {
+<span class="fc" id="L84">        return true;</span>
+    }
+
+    @Override
+    public void read(final int frame, final int[] elements, final int[] order, final float[] result) {
+<span class="fc" id="L89">        final var current = frames;</span>
+<span class="fc bfc" id="L90" title="All 2 branches covered.">        if (current == null) {</span>
+<span class="fc" id="L91">            throw new IllegalStateException(&quot;frames are closed&quot;);</span>
+        }
+<span class="fc bfc" id="L93" title="All 4 branches covered.">        if (frame &lt; 0 || frame &gt;= frameCount) {</span>
+<span class="fc" id="L94">            throw new IllegalArgumentException(&quot;there is no frame &quot; + frame);</span>
+        }
+<span class="fc bfc" id="L96" title="All 6 branches covered.">        if (elements == null || result == null || result.length / COMPONENTS &lt; elements.length) {</span>
+<span class="fc" id="L97">            throw new IllegalArgumentException(&quot;elements and a result with room for them are needed&quot;);</span>
+        }
+<span class="fc" id="L99">        final var values = current[frame];</span>
+<span class="fc bfc" id="L100" title="All 2 branches covered.">        for (var i = 0; i &lt; elements.length; i++) {</span>
+<span class="fc" id="L101">            final var element = elements[i];</span>
+<span class="fc bfc" id="L102" title="All 4 branches covered.">            if (element &lt; 0 || element &gt;= elementCount) {</span>
+<span class="fc" id="L103">                throw new IllegalArgumentException(&quot;there is no element &quot; + element);</span>
+            }
+<span class="fc" id="L105">            System.arraycopy(values, element * COMPONENTS, result, i * COMPONENTS, COMPONENTS);</span>
+        }
+<span class="fc" id="L107">    }</span>
+
+    @Override
+    public void close() {
+<span class="fc" id="L111">        frames = null;</span>
+<span class="fc" id="L112">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

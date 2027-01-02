@@ -1,0 +1,1126 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>USDATokenizer.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.usd</a> &gt; <span class="el_source">USDATokenizer.java</span></div><h1>USDATokenizer.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.usd;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.internal.core.UTF8Encoder;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+
+/**
+ * Tokenizer of the text of a USDA layer.
+ * &lt;p&gt;
+ * It reads from an {@link InputStream} through one reusable buffer (64 KB by default) and never by lines, so an
+ * array of several GB written in one line is read with a constant memory. Tokens that cross the end of the buffer
+ * are handled transparently. Lines end in LF, CRLF or a lone CR. It gives the line and the byte position for errors.
+ * &lt;p&gt;
+ * Numbers are converted here instead of sharing the code of {@code JsonParser}, because that code is tied to the
+ * state of the JSON parser (strict grammar, no {@code inf} or {@code nan}, tokens of a different kind). The same
+ * strategy is followed: integers up to 18 digits are accumulated in a {@code long}, decimals with at most 18
+ * significant digits and a decimal exponent up to 22 are exact products or quotients of doubles, and anything else
+ * is delegated to {@link Double#parseDouble(String)}.
+ */
+final class USDATokenizer {
+
+    /**
+     * Default size in bytes of the buffer.
+     */
+    static final int DEFAULT_BUFFER_SIZE = 64 * 1024;
+
+    /**
+     * Maximum number of bytes of an identifier, string, asset path or path.
+     */
+    static final int MAX_TEXT_LENGTH = 16 * 1024 * 1024;
+
+    /**
+     * Maximum number of characters of a number.
+     */
+    static final int MAX_NUMBER_LENGTH = 1024;
+
+    /**
+     * Maximum number of bytes of the first line (the header).
+     */
+    static final int MAX_HEADER_LENGTH = 256;
+
+    /**
+     * Maximum number of significant digits accumulated in a {@code long}.
+     */
+    private static final int MAX_MANTISSA_DIGITS = 18;
+
+    /**
+     * Suffix of the messages about a limit.
+     */
+    private static final String BYTES_SUFFIX = &quot; bytes&quot;;
+
+    /**
+     * Prefix of the location of an error.
+     */
+    private static final String LINE_PREFIX = &quot;Line &quot;;
+
+    /**
+     * Separator between the line and the position of an error.
+     */
+    private static final String BYTE_INFIX = &quot;, byte &quot;;
+
+    /**
+     * Separator between the location of an error and its message.
+     */
+    private static final String MESSAGE_SEPARATOR = &quot;: &quot;;
+
+    /**
+     * Text of an infinite number.
+     */
+    private static final String INF = &quot;inf&quot;;
+
+    /**
+     * Text of a number that is not a number.
+     */
+    private static final String NAN = &quot;nan&quot;;
+
+    /**
+     * Number of bits of the significand of a double.
+     */
+    private static final int MANTISSA_EXACT_BITS = 53;
+
+    /**
+     * Largest mantissa for which a product or a quotient of doubles is exact (2^53).
+     */
+    private static final long MAX_EXACT_MANTISSA = 1L &lt;&lt; MANTISSA_EXACT_BITS;
+
+    /**
+     * Largest power of ten that is exactly representable as a double.
+     */
+    private static final int MAX_EXACT_EXPONENT = 22;
+
+    /**
+     * Value from which the exponent stops being accumulated.
+     */
+    private static final int EXPONENT_LIMIT = 100000;
+
+    /**
+     * Radix of decimal numbers.
+     */
+    private static final int DECIMAL = 10;
+
+    /**
+     * Radix of hexadecimal numbers.
+     */
+    private static final int HEXADECIMAL = 16;
+
+    /**
+     * Number of hexadecimal digits of the hexadecimal byte escape.
+     */
+    private static final int HEX_ESCAPE_DIGITS = 2;
+
+    /**
+     * Number of hexadecimal digits of the short unicode escape.
+     */
+    private static final int SHORT_UNICODE_DIGITS = 4;
+
+    /**
+     * Number of hexadecimal digits of the long unicode escape.
+     */
+    private static final int LONG_UNICODE_DIGITS = 8;
+
+    /**
+     * Largest code point.
+     */
+    private static final int MAX_CODE_POINT = 0x10FFFF;
+
+    /**
+     * First high surrogate.
+     */
+    private static final int FIRST_SURROGATE = 0xD800;
+
+    /**
+     * Last low surrogate.
+     */
+    private static final int LAST_SURROGATE = 0xDFFF;
+
+    /**
+     * Replacement character.
+     */
+    private static final int REPLACEMENT = 0xFFFD;
+
+    /**
+     * First byte that is not ASCII.
+     */
+    private static final int FIRST_NON_ASCII = 0x80;
+
+    /**
+     * Mask of a byte.
+     */
+    private static final int BYTE_MASK = 0xFF;
+
+    /**
+     * Vertical tab.
+     */
+    private static final int VERTICAL_TAB = 0x0B;
+
+    /**
+     * Form feed.
+     */
+    private static final int FORM_FEED = 0x0C;
+
+    /**
+     * Backspace.
+     */
+    private static final int BACKSPACE = 0x08;
+
+    /**
+     * Bell.
+     */
+    private static final int BELL = 0x07;
+
+    /**
+     * Initial capacity of the buffer of text.
+     */
+    private static final int INITIAL_TEXT_CAPACITY = 64;
+
+    /**
+     * Message of an invalid number.
+     */
+    private static final String INVALID_NUMBER = &quot;Invalid number&quot;;
+
+    /**
+     * Message of an unterminated string.
+     */
+    private static final String UNTERMINATED_STRING = &quot;Unterminated string&quot;;
+
+    /**
+     * Message of a text over the limit.
+     */
+    private static final String TEXT_TOO_LONG = &quot;Text over the limit of &quot; + MAX_TEXT_LENGTH + BYTES_SUFFIX;
+
+    /**
+     * UTF-8 byte order mark.
+     */
+<span class="fc" id="L213">    private static final int[] BOM = {0xEF, 0xBB, 0xBF};</span>
+
+    /**
+     * Powers of ten exactly representable as a double.
+     */
+<span class="fc" id="L218">    private static final double[] POW10 = buildPowersOfTen();</span>
+
+    /**
+     * Kinds of tokens.
+     */
+<span class="fc" id="L223">    enum Token {</span>
+        /**
+         * Identifier, which can contain {@code :} and {@code .}.
+         */
+<span class="fc" id="L227">        IDENTIFIER,</span>
+
+        /**
+         * Number, including {@code inf}, {@code -inf} and {@code nan}.
+         */
+<span class="fc" id="L232">        NUMBER,</span>
+
+        /**
+         * String with its escapes resolved.
+         */
+<span class="fc" id="L237">        STRING,</span>
+
+        /**
+         * Asset path, without the {@code @} delimiters.
+         */
+<span class="fc" id="L242">        ASSET,</span>
+
+        /**
+         * Path, without the {@code &lt;} and {@code &gt;} delimiters.
+         */
+<span class="fc" id="L247">        PATH,</span>
+
+        /**
+         * Punctuation character.
+         */
+<span class="fc" id="L252">        PUNCTUATION,</span>
+
+        /**
+         * End of the input.
+         */
+<span class="fc" id="L257">        END</span>
+    }
+
+    /**
+     * Input.
+     */
+    private final InputStream input;
+
+    /**
+     * Reusable buffer.
+     */
+    private final byte[] buffer;
+
+    /**
+     * Bytes of the text of the current token.
+     */
+<span class="fc" id="L273">    private byte[] textBytes = new byte[INITIAL_TEXT_CAPACITY];</span>
+
+    /**
+     * Characters of the number being parsed.
+     */
+<span class="fc" id="L278">    private final byte[] numberBytes = new byte[MAX_NUMBER_LENGTH];</span>
+
+    /**
+     * Temporary array to encode code points.
+     */
+<span class="fc" id="L283">    private final byte[] encoded = new byte[UTF8Encoder.MAX_BYTES];</span>
+
+    /**
+     * Number of bytes in {@link #textBytes}.
+     */
+    private int textLength;
+
+    /**
+     * Position of the next byte to read in the buffer.
+     */
+    private int position;
+
+    /**
+     * Number of valid bytes of the buffer.
+     */
+    private int limit;
+
+    /**
+     * Number of bytes read before the buffer.
+     */
+    private long consumedBefore;
+
+    /**
+     * Current line, starting at 1.
+     */
+<span class="fc" id="L308">    private long line = 1;</span>
+
+    /**
+     * Indicates that the last byte read was a carriage return.
+     */
+    private boolean previousWasCarriageReturn;
+
+    /**
+     * Indicates that the end of the input was reached.
+     */
+    private boolean exhausted;
+
+    /**
+     * Indicates that the current token has been read and not consumed.
+     */
+    private boolean peeked;
+
+    /**
+     * Kind of the current token.
+     */
+<span class="fc" id="L328">    private Token token = Token.END;</span>
+
+    /**
+     * Text of the current identifier, string, asset path or path.
+     */
+<span class="fc" id="L333">    private String text = &quot;&quot;;</span>
+
+    /**
+     * Character of the current punctuation token.
+     */
+    private char punctuation;
+
+    /**
+     * Indicates that the current number is an integer.
+     */
+    private boolean integer;
+
+    /**
+     * Value of the current number when it is an integer.
+     */
+    private long longValue;
+
+    /**
+     * Value of the current number.
+     */
+    private double doubleValue;
+
+    /**
+     * Line where the current token starts.
+     */
+<span class="fc" id="L358">    private long tokenLine = 1;</span>
+
+    /**
+     * Position where the current token starts.
+     */
+    private long tokenPosition;
+
+    /**
+     * Constructor.
+     *
+     * @param input input to read from, which is not closed.
+     */
+    USDATokenizer(final InputStream input) {
+<span class="fc" id="L371">        this(input, DEFAULT_BUFFER_SIZE);</span>
+<span class="fc" id="L372">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param input      input to read from, which is not closed.
+     * @param bufferSize size in bytes of the buffer, at least 1.
+     * @throws IllegalArgumentException if the size of the buffer is not positive.
+     */
+<span class="fc" id="L381">    USDATokenizer(final InputStream input, final int bufferSize) {</span>
+<span class="fc bfc" id="L382" title="All 2 branches covered.">        if (bufferSize &lt;= 0) {</span>
+<span class="fc" id="L383">            throw new IllegalArgumentException(&quot;Buffer size must be positive&quot;);</span>
+        }
+<span class="fc" id="L385">        this.input = input;</span>
+<span class="fc" id="L386">        this.buffer = new byte[bufferSize];</span>
+<span class="fc" id="L387">    }</span>
+
+    /**
+     * Gets the line being read, starting at 1.
+     *
+     * @return line.
+     */
+    long getLine() {
+<span class="fc" id="L395">        return line;</span>
+    }
+
+    /**
+     * Gets the number of bytes consumed so far.
+     *
+     * @return byte position.
+     */
+    long getPosition() {
+<span class="fc" id="L404">        return consumedBefore + position;</span>
+    }
+
+    /**
+     * Gets the line where the current token starts.
+     *
+     * @return line of the token.
+     */
+    long getTokenLine() {
+<span class="fc" id="L413">        return tokenLine;</span>
+    }
+
+    /**
+     * Gets the byte position where the current token starts.
+     *
+     * @return position of the token.
+     */
+    long getTokenPosition() {
+<span class="fc" id="L422">        return tokenPosition;</span>
+    }
+
+    /**
+     * Gets the kind of the current token, the last one read.
+     *
+     * @return kind of token.
+     */
+    Token currentToken() {
+<span class="fc" id="L431">        return token;</span>
+    }
+
+    /**
+     * Gets the text of the current identifier, string, asset path or path.
+     *
+     * @return text.
+     */
+    String getText() {
+<span class="fc" id="L440">        return text;</span>
+    }
+
+    /**
+     * Gets the character of the current punctuation token.
+     *
+     * @return punctuation character.
+     */
+    char getPunctuation() {
+<span class="fc" id="L449">        return punctuation;</span>
+    }
+
+    /**
+     * Indicates whether the current number is an integer that fits a {@code long}.
+     *
+     * @return true if it is an integer.
+     */
+    boolean isInteger() {
+<span class="fc" id="L458">        return integer;</span>
+    }
+
+    /**
+     * Gets the current number as a {@code long}, valid only when {@link #isInteger()} is true.
+     *
+     * @return integer value.
+     */
+    long getLongValue() {
+<span class="fc" id="L467">        return longValue;</span>
+    }
+
+    /**
+     * Gets the current number as a {@code double}.
+     *
+     * @return value.
+     */
+    double getDoubleValue() {
+<span class="fc" id="L476">        return doubleValue;</span>
+    }
+
+    /**
+     * Creates an exception that tells the line and the byte position.
+     *
+     * @param message description of the problem.
+     * @return exception to throw.
+     */
+    GeometryDataException error(final String message) {
+<span class="fc" id="L486">        return new GeometryDataException(LINE_PREFIX + line + BYTE_INFIX + getPosition() + MESSAGE_SEPARATOR + message);</span>
+    }
+
+    /**
+     * Creates an exception that tells the line and the byte position where the current token starts.
+     *
+     * @param message description of the problem.
+     * @return exception to throw.
+     */
+    GeometryDataException errorAtToken(final String message) {
+<span class="fc" id="L496">        return new GeometryDataException(LINE_PREFIX + tokenLine + BYTE_INFIX + tokenPosition + MESSAGE_SEPARATOR</span>
+                + message);
+    }
+
+    /**
+     * Reads the first line of the input (a header such as {@code #usda 1.0}) without its line ending. A UTF-8 byte
+     * order mark is skipped. It must be called before any token is read.
+     *
+     * @return the first line.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the line is too long.
+     */
+    String readFirstLine() throws IOException, GeometryDataException {
+<span class="fc" id="L509">        var index = 0;</span>
+<span class="fc bfc" id="L510" title="All 4 branches covered.">        while (index &lt; BOM.length &amp;&amp; peekByte() == BOM[index]) {</span>
+<span class="fc" id="L511">            readByte();</span>
+<span class="fc" id="L512">            index++;</span>
+        }
+<span class="fc bfc" id="L514" title="All 4 branches covered.">        if (index != 0 &amp;&amp; index != BOM.length) {</span>
+<span class="fc" id="L515">            throw error(&quot;Invalid byte order mark&quot;);</span>
+        }
+<span class="fc" id="L517">        textLength = 0;</span>
+        while (true) {
+<span class="fc" id="L519">            final var c = peekByte();</span>
+<span class="fc bfc" id="L520" title="All 6 branches covered.">            if (c &lt; 0 || c == '\n' || c == '\r') {</span>
+<span class="fc" id="L521">                break;</span>
+            }
+<span class="fc" id="L523">            readByte();</span>
+<span class="fc" id="L524">            appendText(c);</span>
+<span class="fc bfc" id="L525" title="All 2 branches covered.">            if (textLength &gt; MAX_HEADER_LENGTH) {</span>
+<span class="fc" id="L526">                throw error(&quot;Header over the limit of &quot; + MAX_HEADER_LENGTH + BYTES_SUFFIX);</span>
+            }
+<span class="fc" id="L528">        }</span>
+<span class="fc" id="L529">        return new String(textBytes, 0, textLength, StandardCharsets.UTF_8);</span>
+    }
+
+    /**
+     * Gets the kind of the next token without consuming it.
+     *
+     * @return kind of token.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    Token peek() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L540" title="All 2 branches covered.">        if (!peeked) {</span>
+<span class="fc" id="L541">            readToken();</span>
+<span class="fc" id="L542">            peeked = true;</span>
+        }
+<span class="fc" id="L544">        return token;</span>
+    }
+
+    /**
+     * Consumes the current token. Its values stay available until the next call to {@link #peek()} or
+     * {@link #next()}.
+     */
+    void consume() {
+<span class="fc" id="L552">        peeked = false;</span>
+<span class="fc" id="L553">    }</span>
+
+    /**
+     * Reads and consumes the next token.
+     *
+     * @return kind of token.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    Token next() throws IOException, GeometryDataException {
+<span class="fc" id="L563">        final var result = peek();</span>
+<span class="fc" id="L564">        consume();</span>
+<span class="fc" id="L565">        return result;</span>
+    }
+
+    /**
+     * Reads the next token into the fields of this instance.
+     *
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    private void readToken() throws IOException, GeometryDataException {
+<span class="fc" id="L575">        skipBlanks();</span>
+<span class="fc" id="L576">        tokenLine = line;</span>
+<span class="fc" id="L577">        tokenPosition = getPosition();</span>
+<span class="fc" id="L578">        final var c = peekByte();</span>
+<span class="fc bfc" id="L579" title="All 2 branches covered.">        if (c &lt; 0) {</span>
+<span class="fc" id="L580">            token = Token.END;</span>
+<span class="fc bfc" id="L581" title="All 2 branches covered.">        } else if (isIdentifierStart(c)) {</span>
+<span class="fc" id="L582">            scanIdentifier();</span>
+<span class="fc bfc" id="L583" title="All 8 branches covered.">        } else if (isDigit(c) || c == '.' || c == '-' || c == '+') {</span>
+<span class="fc" id="L584">            scanNumber();</span>
+<span class="fc bfc" id="L585" title="All 4 branches covered.">        } else if (c == '&quot;' || c == '\'') {</span>
+<span class="fc" id="L586">            readByte();</span>
+<span class="fc" id="L587">            scanString(c);</span>
+<span class="fc bfc" id="L588" title="All 2 branches covered.">        } else if (c == '@') {</span>
+<span class="fc" id="L589">            readByte();</span>
+<span class="fc" id="L590">            scanAsset();</span>
+<span class="fc bfc" id="L591" title="All 2 branches covered.">        } else if (c == '&lt;') {</span>
+<span class="fc" id="L592">            readByte();</span>
+<span class="fc" id="L593">            scanPath();</span>
+        } else {
+<span class="fc" id="L595">            readByte();</span>
+<span class="fc" id="L596">            token = Token.PUNCTUATION;</span>
+<span class="fc" id="L597">            punctuation = (char) c;</span>
+        }
+<span class="fc" id="L599">    }</span>
+
+    /**
+     * Skips spaces, line endings and comments.
+     *
+     * @throws IOException if reading fails.
+     */
+    private void skipBlanks() throws IOException {
+        while (true) {
+<span class="fc" id="L608">            final var c = peekByte();</span>
+<span class="pc bpc" id="L609" title="3 of 12 branches missed.">            if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == VERTICAL_TAB || c == FORM_FEED) {</span>
+<span class="fc" id="L610">                readByte();</span>
+<span class="fc bfc" id="L611" title="All 2 branches covered.">            } else if (c == '#') {</span>
+<span class="fc" id="L612">                var d = c;</span>
+<span class="pc bpc" id="L613" title="1 of 6 branches missed.">                while (d &gt;= 0 &amp;&amp; d != '\n' &amp;&amp; d != '\r') {</span>
+<span class="fc" id="L614">                    readByte();</span>
+<span class="fc" id="L615">                    d = peekByte();</span>
+                }
+<span class="fc" id="L617">            } else {</span>
+<span class="fc" id="L618">                return;</span>
+            }
+<span class="fc" id="L620">        }</span>
+    }
+
+    /**
+     * Reads an identifier, or {@code inf} and {@code nan}.
+     *
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the identifier is too long.
+     */
+    private void scanIdentifier() throws IOException, GeometryDataException {
+<span class="fc" id="L630">        textLength = 0;</span>
+<span class="fc bfc" id="L631" title="All 2 branches covered.">        while (isIdentifierPart(peekByte())) {</span>
+<span class="fc" id="L632">            appendText(readByte());</span>
+        }
+<span class="fc" id="L634">        text = new String(textBytes, 0, textLength, StandardCharsets.UTF_8);</span>
+<span class="fc bfc" id="L635" title="All 2 branches covered.">        if (INF.equals(text)) {</span>
+<span class="fc" id="L636">            setSpecialNumber(Double.POSITIVE_INFINITY);</span>
+<span class="fc bfc" id="L637" title="All 2 branches covered.">        } else if (NAN.equals(text)) {</span>
+<span class="fc" id="L638">            setSpecialNumber(Double.NaN);</span>
+        } else {
+<span class="fc" id="L640">            token = Token.IDENTIFIER;</span>
+        }
+<span class="fc" id="L642">    }</span>
+
+    /**
+     * Sets the current token to a number that is not an integer.
+     *
+     * @param value value of the number.
+     */
+    private void setSpecialNumber(final double value) {
+<span class="fc" id="L650">        token = Token.NUMBER;</span>
+<span class="fc" id="L651">        integer = false;</span>
+<span class="fc" id="L652">        doubleValue = value;</span>
+<span class="fc" id="L653">    }</span>
+
+    /**
+     * Reads a number.
+     *
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the number is malformed.
+     */
+    private void scanNumber() throws IOException, GeometryDataException {
+<span class="fc" id="L662">        var count = 0;</span>
+<span class="fc" id="L663">        var negative = false;</span>
+<span class="fc" id="L664">        var c = peekByte();</span>
+<span class="fc bfc" id="L665" title="All 4 branches covered.">        if (c == '-' || c == '+') {</span>
+<span class="fc bfc" id="L666" title="All 2 branches covered.">            negative = c == '-';</span>
+<span class="fc" id="L667">            readByte();</span>
+<span class="fc" id="L668">            numberBytes[count++] = (byte) c;</span>
+<span class="fc" id="L669">            c = peekByte();</span>
+<span class="fc bfc" id="L670" title="All 2 branches covered.">            if (isIdentifierStart(c)) {</span>
+<span class="fc" id="L671">                scanSignedSpecial(negative);</span>
+<span class="fc" id="L672">                return;</span>
+            }
+        }
+
+<span class="fc" id="L676">        var mantissa = 0L;</span>
+<span class="fc" id="L677">        var digits = 0;</span>
+<span class="fc" id="L678">        var exponent = 0;</span>
+<span class="fc" id="L679">        var inexact = false;</span>
+<span class="fc" id="L680">        var anyDigit = false;</span>
+<span class="fc" id="L681">        var decimal = false;</span>
+
+<span class="fc" id="L683">        c = peekByte();</span>
+<span class="fc bfc" id="L684" title="All 2 branches covered.">        while (isDigit(c)) {</span>
+<span class="fc" id="L685">            anyDigit = true;</span>
+<span class="fc" id="L686">            count = store(count, readByte());</span>
+<span class="fc bfc" id="L687" title="All 2 branches covered.">            if (digits &lt; MAX_MANTISSA_DIGITS) {</span>
+<span class="fc" id="L688">                mantissa = mantissa * DECIMAL + c - '0';</span>
+<span class="fc bfc" id="L689" title="All 2 branches covered.">                if (mantissa != 0) {</span>
+<span class="fc" id="L690">                    digits++;</span>
+                }
+            } else {
+<span class="fc" id="L693">                exponent++;</span>
+<span class="fc" id="L694">                inexact = true;</span>
+            }
+<span class="fc" id="L696">            c = peekByte();</span>
+        }
+<span class="fc bfc" id="L698" title="All 2 branches covered.">        if (c == '.') {</span>
+<span class="fc" id="L699">            decimal = true;</span>
+<span class="fc" id="L700">            count = store(count, readByte());</span>
+<span class="fc" id="L701">            c = peekByte();</span>
+<span class="fc bfc" id="L702" title="All 2 branches covered.">            while (isDigit(c)) {</span>
+<span class="fc" id="L703">                anyDigit = true;</span>
+<span class="fc" id="L704">                count = store(count, readByte());</span>
+<span class="fc bfc" id="L705" title="All 2 branches covered.">                if (digits &lt; MAX_MANTISSA_DIGITS) {</span>
+<span class="fc" id="L706">                    mantissa = mantissa * DECIMAL + c - '0';</span>
+<span class="fc bfc" id="L707" title="All 2 branches covered.">                    if (mantissa != 0) {</span>
+<span class="fc" id="L708">                        digits++;</span>
+                    }
+<span class="fc" id="L710">                    exponent--;</span>
+                } else {
+<span class="fc" id="L712">                    inexact = true;</span>
+                }
+<span class="fc" id="L714">                c = peekByte();</span>
+            }
+        }
+<span class="fc bfc" id="L717" title="All 2 branches covered.">        if (!anyDigit) {</span>
+<span class="fc" id="L718">            throw error(INVALID_NUMBER);</span>
+        }
+<span class="fc bfc" id="L720" title="All 4 branches covered.">        if (c == 'e' || c == 'E') {</span>
+<span class="fc" id="L721">            decimal = true;</span>
+<span class="fc" id="L722">            count = store(count, readByte());</span>
+<span class="fc" id="L723">            var exponentNegative = false;</span>
+<span class="fc" id="L724">            c = peekByte();</span>
+<span class="fc bfc" id="L725" title="All 4 branches covered.">            if (c == '-' || c == '+') {</span>
+<span class="fc bfc" id="L726" title="All 2 branches covered.">                exponentNegative = c == '-';</span>
+<span class="fc" id="L727">                count = store(count, readByte());</span>
+<span class="fc" id="L728">                c = peekByte();</span>
+            }
+<span class="fc bfc" id="L730" title="All 2 branches covered.">            if (!isDigit(c)) {</span>
+<span class="fc" id="L731">                throw error(INVALID_NUMBER);</span>
+            }
+<span class="fc" id="L733">            var explicit = 0;</span>
+<span class="fc bfc" id="L734" title="All 2 branches covered.">            while (isDigit(c)) {</span>
+<span class="fc" id="L735">                count = store(count, readByte());</span>
+<span class="pc bpc" id="L736" title="1 of 2 branches missed.">                if (explicit &lt; EXPONENT_LIMIT) {</span>
+<span class="fc" id="L737">                    explicit = explicit * DECIMAL + c - '0';</span>
+                }
+<span class="fc" id="L739">                c = peekByte();</span>
+            }
+<span class="fc bfc" id="L741" title="All 2 branches covered.">            exponent += exponentNegative ? -explicit : explicit;</span>
+        }
+<span class="fc bfc" id="L743" title="All 2 branches covered.">        if (isIdentifierStart(c)) {</span>
+<span class="fc" id="L744">            throw error(INVALID_NUMBER);</span>
+        }
+
+<span class="fc" id="L747">        token = Token.NUMBER;</span>
+<span class="fc bfc" id="L748" title="All 4 branches covered.">        if (!decimal &amp;&amp; !inexact) {</span>
+<span class="fc" id="L749">            integer = true;</span>
+<span class="fc bfc" id="L750" title="All 2 branches covered.">            longValue = negative ? -mantissa : mantissa;</span>
+<span class="fc" id="L751">            doubleValue = longValue;</span>
+<span class="fc" id="L752">            return;</span>
+        }
+<span class="fc" id="L754">        integer = false;</span>
+        final double value;
+<span class="fc bfc" id="L756" title="All 6 branches covered.">        if (!inexact &amp;&amp; mantissa &lt;= MAX_EXACT_MANTISSA &amp;&amp; Math.abs(exponent) &lt;= MAX_EXACT_EXPONENT) {</span>
+<span class="fc bfc" id="L757" title="All 2 branches covered.">            value = exponent &lt; 0 ? mantissa / POW10[-exponent] : mantissa * POW10[exponent];</span>
+        } else {
+            try {
+<span class="fc" id="L760">                final var parsed = Double.parseDouble(new String(numberBytes, 0, count, StandardCharsets.US_ASCII));</span>
+<span class="fc" id="L761">                doubleValue = parsed;</span>
+<span class="fc" id="L762">                return;</span>
+<span class="nc" id="L763">            } catch (final NumberFormatException e) {</span>
+<span class="nc" id="L764">                throw error(INVALID_NUMBER);</span>
+            }
+        }
+<span class="fc bfc" id="L767" title="All 2 branches covered.">        doubleValue = negative ? -value : value;</span>
+<span class="fc" id="L768">    }</span>
+
+    /**
+     * Reads {@code inf} or {@code nan} after a sign.
+     *
+     * @param negative true if the sign is a minus.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the word is not {@code inf} or {@code nan}.
+     */
+    private void scanSignedSpecial(final boolean negative) throws IOException, GeometryDataException {
+<span class="fc" id="L778">        textLength = 0;</span>
+<span class="fc bfc" id="L779" title="All 2 branches covered.">        while (isIdentifierPart(peekByte())) {</span>
+<span class="fc" id="L780">            appendText(readByte());</span>
+        }
+<span class="fc" id="L782">        final var word = new String(textBytes, 0, textLength, StandardCharsets.UTF_8);</span>
+<span class="fc bfc" id="L783" title="All 2 branches covered.">        if (INF.equals(word)) {</span>
+<span class="fc bfc" id="L784" title="All 2 branches covered.">            setSpecialNumber(negative ? Double.NEGATIVE_INFINITY : Double.POSITIVE_INFINITY);</span>
+<span class="fc bfc" id="L785" title="All 2 branches covered.">        } else if (NAN.equals(word)) {</span>
+<span class="fc" id="L786">            setSpecialNumber(Double.NaN);</span>
+        } else {
+<span class="fc" id="L788">            throw error(INVALID_NUMBER);</span>
+        }
+<span class="fc" id="L790">    }</span>
+
+    /**
+     * Stores a character of a number.
+     *
+     * @param count number of characters stored so far.
+     * @param c     character to store.
+     * @return new number of characters.
+     * @throws GeometryDataException if the number is too long.
+     */
+    private int store(final int count, final int c) throws GeometryDataException {
+<span class="fc bfc" id="L801" title="All 2 branches covered.">        if (count &gt;= MAX_NUMBER_LENGTH) {</span>
+<span class="fc" id="L802">            throw error(&quot;Number over the limit of &quot; + MAX_NUMBER_LENGTH + &quot; characters&quot;);</span>
+        }
+<span class="fc" id="L804">        numberBytes[count] = (byte) c;</span>
+<span class="fc" id="L805">        return count + 1;</span>
+    }
+
+    /**
+     * Reads a string after its opening quote.
+     *
+     * @param quote the quote character, which is one or three times at both ends.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the string is malformed.
+     */
+    private void scanString(final int quote) throws IOException, GeometryDataException {
+<span class="fc" id="L816">        textLength = 0;</span>
+<span class="fc" id="L817">        var triple = false;</span>
+<span class="fc bfc" id="L818" title="All 2 branches covered.">        if (peekByte() == quote) {</span>
+<span class="fc" id="L819">            readByte();</span>
+<span class="fc bfc" id="L820" title="All 2 branches covered.">            if (peekByte() == quote) {</span>
+<span class="fc" id="L821">                readByte();</span>
+<span class="fc" id="L822">                triple = true;</span>
+            } else {
+<span class="fc" id="L824">                finishText(Token.STRING);</span>
+<span class="fc" id="L825">                return;</span>
+            }
+        }
+        while (true) {
+<span class="fc" id="L829">            final var c = readByte();</span>
+<span class="fc bfc" id="L830" title="All 2 branches covered.">            if (c &lt; 0) {</span>
+<span class="fc" id="L831">                throw error(UNTERMINATED_STRING);</span>
+            }
+<span class="fc bfc" id="L833" title="All 2 branches covered.">            if (c == quote) {</span>
+<span class="fc bfc" id="L834" title="All 2 branches covered.">                if (!triple) {</span>
+<span class="fc" id="L835">                    break;</span>
+                }
+<span class="fc bfc" id="L837" title="All 2 branches covered.">                if (closesTriple(quote)) {</span>
+<span class="fc" id="L838">                    break;</span>
+                }
+<span class="fc bfc" id="L840" title="All 2 branches covered.">            } else if (c == '\\') {</span>
+<span class="fc" id="L841">                scanEscape();</span>
+<span class="fc bfc" id="L842" title="All 6 branches covered.">            } else if (!triple &amp;&amp; (c == '\n' || c == '\r')) {</span>
+<span class="fc" id="L843">                throw error(UNTERMINATED_STRING);</span>
+            } else {
+<span class="fc" id="L845">                appendText(c);</span>
+            }
+<span class="fc" id="L847">        }</span>
+<span class="fc" id="L848">        finishText(Token.STRING);</span>
+<span class="fc" id="L849">    }</span>
+
+    /**
+     * Checks whether a quote read inside a triple quoted string closes it. Quotes that do not are added to the text.
+     *
+     * @param quote the quote character already read.
+     * @return true if the string is closed.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the text is too long.
+     */
+    private boolean closesTriple(final int quote) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L860" title="All 2 branches covered.">        if (peekByte() != quote) {</span>
+<span class="fc" id="L861">            appendText(quote);</span>
+<span class="fc" id="L862">            return false;</span>
+        }
+<span class="fc" id="L864">        readByte();</span>
+<span class="fc bfc" id="L865" title="All 2 branches covered.">        if (peekByte() == quote) {</span>
+<span class="fc" id="L866">            readByte();</span>
+<span class="fc" id="L867">            return true;</span>
+        }
+<span class="fc" id="L869">        appendText(quote);</span>
+<span class="fc" id="L870">        appendText(quote);</span>
+<span class="fc" id="L871">        return false;</span>
+    }
+
+    /**
+     * Reads an escape sequence after the backslash and adds its character to the text.
+     *
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the escape is invalid.
+     */
+    private void scanEscape() throws IOException, GeometryDataException {
+<span class="fc" id="L881">        final var e = readByte();</span>
+<span class="fc bfc" id="L882" title="All 14 branches covered.">        switch (e) {</span>
+<span class="fc" id="L883">            case 'n' -&gt; appendText('\n');</span>
+<span class="fc" id="L884">            case 't' -&gt; appendText('\t');</span>
+<span class="fc" id="L885">            case 'r' -&gt; appendText('\r');</span>
+<span class="fc" id="L886">            case 'b' -&gt; appendText(BACKSPACE);</span>
+<span class="fc" id="L887">            case 'f' -&gt; appendText(FORM_FEED);</span>
+<span class="fc" id="L888">            case 'v' -&gt; appendText(VERTICAL_TAB);</span>
+<span class="fc" id="L889">            case 'a' -&gt; appendText(BELL);</span>
+<span class="fc" id="L890">            case '0' -&gt; appendText(0);</span>
+<span class="fc" id="L891">            case '\\', '\'', '&quot;', '?' -&gt; appendText(e);</span>
+            case '\n', '\r' -&gt; {
+                // line continuation
+<span class="fc" id="L894">            }</span>
+<span class="fc" id="L895">            case 'x' -&gt; appendCodePoint(readHex(HEX_ESCAPE_DIGITS));</span>
+<span class="fc" id="L896">            case 'u' -&gt; appendCodePoint(readHex(SHORT_UNICODE_DIGITS));</span>
+<span class="fc" id="L897">            case 'U' -&gt; appendCodePoint(readHex(LONG_UNICODE_DIGITS));</span>
+<span class="fc" id="L898">            default -&gt; throw error(&quot;Invalid escape sequence&quot;);</span>
+        }
+<span class="fc" id="L900">    }</span>
+
+    /**
+     * Reads hexadecimal digits.
+     *
+     * @param count number of digits.
+     * @return value.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if a digit is not hexadecimal.
+     */
+    private int readHex(final int count) throws IOException, GeometryDataException {
+<span class="fc" id="L911">        var value = 0L;</span>
+<span class="fc bfc" id="L912" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L913">            final var digit = Character.digit(readByte(), HEXADECIMAL);</span>
+<span class="fc bfc" id="L914" title="All 2 branches covered.">            if (digit &lt; 0) {</span>
+<span class="fc" id="L915">                throw error(&quot;Invalid hexadecimal digit in escape sequence&quot;);</span>
+            }
+<span class="fc" id="L917">            value = value * HEXADECIMAL + digit;</span>
+        }
+<span class="pc bpc" id="L919" title="1 of 2 branches missed.">        return value &gt; MAX_CODE_POINT ? REPLACEMENT : (int) value;</span>
+    }
+
+    /**
+     * Appends a code point, replacing surrogates.
+     *
+     * @param codePoint code point.
+     * @throws GeometryDataException if the text is too long.
+     */
+    private void appendCodePoint(final int codePoint) throws GeometryDataException {
+<span class="fc bfc" id="L929" title="All 4 branches covered.">        final var valid = codePoint &gt;= FIRST_SURROGATE &amp;&amp; codePoint &lt;= LAST_SURROGATE ? REPLACEMENT : codePoint;</span>
+<span class="fc" id="L930">        final var n = UTF8Encoder.encode(valid, encoded);</span>
+<span class="fc bfc" id="L931" title="All 2 branches covered.">        for (var i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L932">            appendText(encoded[i] &amp; BYTE_MASK);</span>
+        }
+<span class="fc" id="L934">    }</span>
+
+    /**
+     * Reads an asset path after its opening {@code @}.
+     *
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the asset path is malformed.
+     */
+    private void scanAsset() throws IOException, GeometryDataException {
+<span class="fc" id="L943">        textLength = 0;</span>
+<span class="fc" id="L944">        var triple = false;</span>
+<span class="fc bfc" id="L945" title="All 2 branches covered.">        if (peekByte() == '@') {</span>
+<span class="fc" id="L946">            readByte();</span>
+<span class="fc bfc" id="L947" title="All 2 branches covered.">            if (peekByte() == '@') {</span>
+<span class="fc" id="L948">                readByte();</span>
+<span class="fc" id="L949">                triple = true;</span>
+            } else {
+<span class="fc" id="L951">                finishText(Token.ASSET);</span>
+<span class="fc" id="L952">                return;</span>
+            }
+        }
+        while (true) {
+<span class="fc" id="L956">            final var c = readByte();</span>
+<span class="pc bpc" id="L957" title="1 of 8 branches missed.">            if (c &lt; 0 || !triple &amp;&amp; (c == '\n' || c == '\r')) {</span>
+<span class="fc" id="L958">                throw error(&quot;Unterminated asset path&quot;);</span>
+            }
+<span class="fc bfc" id="L960" title="All 2 branches covered.">            if (c == '@') {</span>
+<span class="fc bfc" id="L961" title="All 2 branches covered.">                if (!triple) {</span>
+<span class="fc" id="L962">                    break;</span>
+                }
+<span class="fc bfc" id="L964" title="All 2 branches covered.">                if (closesTriple('@')) {</span>
+<span class="fc" id="L965">                    break;</span>
+                }
+            } else {
+<span class="fc" id="L968">                appendText(c);</span>
+            }
+<span class="fc" id="L970">        }</span>
+<span class="fc" id="L971">        finishText(Token.ASSET);</span>
+<span class="fc" id="L972">    }</span>
+
+    /**
+     * Reads a path after its opening {@code &lt;}.
+     *
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the path is malformed.
+     */
+    private void scanPath() throws IOException, GeometryDataException {
+<span class="fc" id="L981">        textLength = 0;</span>
+        while (true) {
+<span class="fc" id="L983">            final var c = readByte();</span>
+<span class="pc bpc" id="L984" title="1 of 6 branches missed.">            if (c &lt; 0 || c == '\n' || c == '\r') {</span>
+<span class="fc" id="L985">                throw error(&quot;Unterminated path&quot;);</span>
+            }
+<span class="fc bfc" id="L987" title="All 2 branches covered.">            if (c == '&gt;') {</span>
+<span class="fc" id="L988">                break;</span>
+            }
+<span class="fc" id="L990">            appendText(c);</span>
+<span class="fc" id="L991">        }</span>
+<span class="fc" id="L992">        finishText(Token.PATH);</span>
+<span class="fc" id="L993">    }</span>
+
+    /**
+     * Sets the current token to a text.
+     *
+     * @param kind kind of the token.
+     */
+    private void finishText(final Token kind) {
+<span class="fc" id="L1001">        token = kind;</span>
+<span class="fc" id="L1002">        text = new String(textBytes, 0, textLength, StandardCharsets.UTF_8);</span>
+<span class="fc" id="L1003">    }</span>
+
+    /**
+     * Appends a byte to the text of the token.
+     *
+     * @param c byte to append.
+     * @throws GeometryDataException if the text is too long.
+     */
+    private void appendText(final int c) throws GeometryDataException {
+<span class="fc bfc" id="L1012" title="All 2 branches covered.">        if (textLength == textBytes.length) {</span>
+<span class="fc bfc" id="L1013" title="All 2 branches covered.">            if (textLength &gt;= MAX_TEXT_LENGTH) {</span>
+<span class="fc" id="L1014">                throw error(TEXT_TOO_LONG);</span>
+            }
+<span class="fc" id="L1016">            textBytes = Arrays.copyOf(textBytes, (int) Math.min((long) textLength * 2, MAX_TEXT_LENGTH));</span>
+        }
+<span class="fc" id="L1018">        textBytes[textLength++] = (byte) c;</span>
+<span class="fc" id="L1019">    }</span>
+
+    /**
+     * Gets the next byte without consuming it.
+     *
+     * @return the byte, or -1 at the end of the input.
+     * @throws IOException if reading fails.
+     */
+    private int peekByte() throws IOException {
+<span class="fc bfc" id="L1028" title="All 4 branches covered.">        if (position == limit &amp;&amp; !fill()) {</span>
+<span class="fc" id="L1029">            return -1;</span>
+        }
+<span class="fc" id="L1031">        return buffer[position] &amp; BYTE_MASK;</span>
+    }
+
+    /**
+     * Consumes the next byte, counting lines.
+     *
+     * @return the byte, or -1 at the end of the input.
+     * @throws IOException if reading fails.
+     */
+    private int readByte() throws IOException {
+<span class="fc" id="L1041">        final var c = peekByte();</span>
+<span class="fc bfc" id="L1042" title="All 2 branches covered.">        if (c &lt; 0) {</span>
+<span class="fc" id="L1043">            return c;</span>
+        }
+<span class="fc" id="L1045">        position++;</span>
+<span class="fc bfc" id="L1046" title="All 2 branches covered.">        if (c == '\r') {</span>
+<span class="fc" id="L1047">            line++;</span>
+<span class="fc" id="L1048">            previousWasCarriageReturn = true;</span>
+        } else {
+<span class="fc bfc" id="L1050" title="All 4 branches covered.">            if (c == '\n' &amp;&amp; !previousWasCarriageReturn) {</span>
+<span class="fc" id="L1051">                line++;</span>
+            }
+<span class="fc" id="L1053">            previousWasCarriageReturn = false;</span>
+        }
+<span class="fc" id="L1055">        return c;</span>
+    }
+
+    /**
+     * Fills the buffer.
+     *
+     * @return false if there is no more data.
+     * @throws IOException if reading fails.
+     */
+    private boolean fill() throws IOException {
+<span class="fc bfc" id="L1065" title="All 2 branches covered.">        if (exhausted) {</span>
+<span class="fc" id="L1066">            return false;</span>
+        }
+<span class="fc" id="L1068">        consumedBefore += limit;</span>
+<span class="fc" id="L1069">        position = 0;</span>
+<span class="fc" id="L1070">        limit = 0;</span>
+<span class="fc bfc" id="L1071" title="All 2 branches covered.">        while (limit == 0) {</span>
+<span class="fc" id="L1072">            final var n = input.read(buffer, 0, buffer.length);</span>
+<span class="fc bfc" id="L1073" title="All 2 branches covered.">            if (n &lt; 0) {</span>
+<span class="fc" id="L1074">                exhausted = true;</span>
+<span class="fc" id="L1075">                return false;</span>
+            }
+<span class="fc" id="L1077">            limit = n;</span>
+<span class="fc" id="L1078">        }</span>
+<span class="fc" id="L1079">        return true;</span>
+    }
+
+    /**
+     * Checks whether a byte can start an identifier.
+     *
+     * @param c byte.
+     * @return true if it can.
+     */
+    private static boolean isIdentifierStart(final int c) {
+<span class="fc bfc" id="L1089" title="All 12 branches covered.">        return c &gt;= 'a' &amp;&amp; c &lt;= 'z' || c &gt;= 'A' &amp;&amp; c &lt;= 'Z' || c == '_' || c &gt;= FIRST_NON_ASCII;</span>
+    }
+
+    /**
+     * Checks whether a byte can be part of an identifier.
+     *
+     * @param c byte.
+     * @return true if it can.
+     */
+    private static boolean isIdentifierPart(final int c) {
+<span class="fc bfc" id="L1099" title="All 8 branches covered.">        return isIdentifierStart(c) || isDigit(c) || c == ':' || c == '.';</span>
+    }
+
+    /**
+     * Checks whether a byte is a decimal digit.
+     *
+     * @param c byte.
+     * @return true if it is.
+     */
+    private static boolean isDigit(final int c) {
+<span class="fc bfc" id="L1109" title="All 4 branches covered.">        return c &gt;= '0' &amp;&amp; c &lt;= '9';</span>
+    }
+
+    /**
+     * Builds the table of powers of ten.
+     *
+     * @return table.
+     */
+    private static double[] buildPowersOfTen() {
+<span class="fc" id="L1118">        final var table = new double[MAX_EXACT_EXPONENT + 1];</span>
+<span class="fc" id="L1119">        table[0] = 1.0;</span>
+<span class="fc bfc" id="L1120" title="All 2 branches covered.">        for (var i = 1; i &lt; table.length; i++) {</span>
+<span class="fc" id="L1121">            table[i] = table[i - 1] * DECIMAL;</span>
+        }
+<span class="fc" id="L1123">        return table;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

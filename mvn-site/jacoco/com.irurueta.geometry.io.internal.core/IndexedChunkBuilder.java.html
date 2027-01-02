@@ -1,0 +1,988 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>IndexedChunkBuilder.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">IndexedChunkBuilder.java</span></div><h1>IndexedChunkBuilder.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2025 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import com.irurueta.geometry.io.AnimatableReader;
+import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.MorphTarget;
+import com.irurueta.geometry.io.PrimitiveType;
+import com.irurueta.geometry.io.VertexAnimationBinding;
+import com.irurueta.geometry.io.VertexAttribute;
+import com.irurueta.geometry.io.internal.core.StagedMesh.PrimitiveGroup;
+import com.irurueta.geometry.io.internal.core.StagedMesh.StagedArray;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.NoSuchElementException;
+import java.util.function.Function;
+
+/**
+ * Builds the chunks of a {@link StagedMesh}, one group of primitives after another, each one with at most a maximum
+ * number of vertices.
+ * &lt;p&gt;
+ * The corners of a primitive have several indices (the position, and those of the arrays that are indexed apart, such
+ * as the normals or the texture coordinates of an OBJ file). A vertex of a chunk is a distinct tuple of those indices,
+ * so a corner that is shared by several primitives with the same data gives one vertex, and one that has different
+ * normals or colors gives several. Tuples are found in a map of primitive arrays that is reused between chunks, and
+ * the elements of each array that the vertices of a chunk need are read in ascending order through windows
+ * ({@link StagedGather}), so memory depends on the size of a chunk and not on the size of the mesh, and no
+ * quadratic time is needed whatever the order of the vertices. Points are not shared: each one is a vertex, and its
+ * chunks have no indices. An array with the slot {@link StagedMesh#CONSTANT} is not part of the tuples: every vertex
+ * gets its element 0.
+ * &lt;p&gt;
+ * A {@link StagedDeformation} adds joint influences and morph targets to the vertices. They depend only on the position
+ * of a vertex, whose index is already the first integer of its tuple, so they are not part of the tuple: they cannot
+ * split vertices, and they follow them when they are shared, repeated or divided between chunks. The normal deltas of a
+ * target are only read when the mesh has normals. With a limit of
+ * joints, a chunk also ends when the joints of the next primitive do not fit in its {@link JointPalette}.
+ * &lt;p&gt;
+ * With a vertex animation, each chunk has a {@link VertexAnimationBinding} with the position of each of its vertices
+ * and, if normals are animated, the element of the normals of each one. Like influences, they do not split vertices.
+ *
+ * @param &lt;K&gt; type of the key of the groups of the mesh.
+ */
+public final class IndexedChunkBuilder&lt;K&gt; {
+
+    /**
+     * Number of components of a position or a normal.
+     */
+    private static final int XYZ_COMPONENTS = 3;
+
+    /**
+     * Number of components of a texture coordinate.
+     */
+    private static final int UV_COMPONENTS = 2;
+
+    /**
+     * Number of components of a color with opacity.
+     */
+    private static final int RGBA_COMPONENTS = 4;
+
+    /**
+     * Value of the table of tuples for a free slot.
+     */
+    private static final int EMPTY = -1;
+
+    /**
+     * Multiplier of the hash of tuples.
+     */
+    private static final int HASH_MULTIPLIER = 0x9E3779B1;
+
+    /**
+     * Minimum number of slots of the table of tuples.
+     */
+    private static final int MIN_TABLE_LENGTH = 16;
+
+    /**
+     * Maximum number of primitives read at once from the staging of primitives.
+     */
+    private static final int PRIMITIVES_PER_READ = 1024;
+
+    /**
+     * Mesh whose chunks are built.
+     */
+    private final StagedMesh&lt;K&gt; mesh;
+
+    /**
+     * Gives the material of the key of a group.
+     */
+    private final Function&lt;K, Material&gt; materials;
+
+    /**
+     * Maximum number of vertices of a chunk.
+     */
+    private final int maxVertices;
+
+    /**
+     * Groups of primitives.
+     */
+    private final List&lt;PrimitiveGroup&lt;K&gt;&gt; groups;
+
+    /**
+     * Integers of a corner that make a vertex different: always the position, and the slots of the other arrays.
+     */
+    private final int[] slots;
+
+    /**
+     * Positions of the integers of a stored tuple.
+     */
+    private final int[] identity;
+
+    /**
+     * Number of primitives of all the groups.
+     */
+    private final long totalPrimitives;
+
+    /**
+     * Number of primitives returned so far.
+     */
+    private long returnedPrimitives;
+
+    /**
+     * Indicates whether the file accesses to the stagings have been opened.
+     */
+    private boolean opened;
+
+    /**
+     * Index of the group being returned.
+     */
+    private int groupIndex;
+
+    /**
+     * Index of the block of the group being returned.
+     */
+    private int block;
+
+    /**
+     * Primitives of the current block that have been read from the staging.
+     */
+    private int readInBlock;
+
+    /**
+     * Integers of the primitives read and not yet consumed.
+     */
+<span class="fc" id="L160">    private int[] buffer = new int[0];</span>
+
+    /**
+     * Number of primitives of the buffer.
+     */
+    private int bufferCount;
+
+    /**
+     * Position of the next primitive of the buffer.
+     */
+    private int bufferPosition;
+
+    /**
+     * Tuples of the vertices of the chunk, {@code slots.length} integers each.
+     */
+    private int[] tuples;
+
+    /**
+     * Indices of the chunk.
+     */
+    private int[] indices;
+
+    /**
+     * Number of vertices of the chunk.
+     */
+    private int vertexCount;
+
+    /**
+     * Number of indices of the chunk.
+     */
+    private int indexCount;
+
+    /**
+     * Table of the vertices by tuple: the vertex or {@link #EMPTY}.
+     */
+    private int[] table;
+
+    /**
+     * What deforms the mesh, or null.
+     */
+    private final StagedDeformation deformation;
+
+    /**
+     * Joints of the chunk, or null if the number of joints is not limited.
+     */
+    private final JointPalette palette;
+
+    /**
+     * Influences read while the chunk is collected, or null if the number of joints is not limited.
+     */
+    private final InfluenceCache influenceCache;
+
+    /**
+     * Joints of the new vertices of a primitive, or null if the number of joints is not limited.
+     */
+    private final short[] primitiveJoints;
+
+    /**
+     * Weights of the new vertices of a primitive, or null if the number of joints is not limited.
+     */
+    private final float[] primitiveWeights;
+
+    /**
+     * Constructor.
+     *
+     * @param mesh        mesh to be read, whose arrays and primitives must stay available.
+     * @param materials   gives the material of the key of a group, which can be {@code null}.
+     * @param maxVertices maximum number of vertices of a chunk.
+     * @throws GeometryDataException if the limit cannot hold a primitive of the mesh.
+     */
+    public IndexedChunkBuilder(final StagedMesh&lt;K&gt; mesh, final Function&lt;K, Material&gt; materials, final int maxVertices)
+            throws GeometryDataException {
+<span class="fc" id="L232">        this(mesh, materials, maxVertices, null, AnimatableReader.UNLIMITED_JOINTS);</span>
+<span class="fc" id="L233">    }</span>
+
+    /**
+     * Constructor of the builder of a mesh that can be deformed.
+     *
+     * @param mesh        mesh to be read, whose arrays and primitives must stay available.
+     * @param materials   gives the material of the key of a group, which can be {@code null}.
+     * @param maxVertices maximum number of vertices of a chunk.
+     * @param deformation what deforms the mesh, whose files must stay available, or {@code null}.
+     * @param maxJoints   maximum number of joints of a chunk of a skinned mesh, or
+     *                    {@link AnimatableReader#UNLIMITED_JOINTS}. With a limit, chunks have a joint palette.
+     * @throws GeometryDataException    if the limit of vertices cannot hold a primitive of the mesh.
+     * @throws IllegalArgumentException if the vertex animation animates normals and the mesh has none.
+     */
+    public IndexedChunkBuilder(final StagedMesh&lt;K&gt; mesh, final Function&lt;K, Material&gt; materials, final int maxVertices,
+                               final StagedDeformation deformation, final int maxJoints)
+<span class="fc" id="L249">            throws GeometryDataException {</span>
+<span class="fc bfc" id="L250" title="All 4 branches covered.">        if (deformation != null &amp;&amp; deformation.animation() != null</span>
+<span class="fc bfc" id="L251" title="All 4 branches covered.">                &amp;&amp; deformation.animation().getNormalFrameCount() &gt; 0 &amp;&amp; mesh.getNormals() == null) {</span>
+<span class="fc" id="L252">            throw new IllegalArgumentException(&quot;animated normals need a mesh with normals&quot;);</span>
+        }
+<span class="fc" id="L254">        this.mesh = mesh;</span>
+<span class="fc" id="L255">        this.deformation = deformation;</span>
+<span class="fc bfc" id="L256" title="All 6 branches covered.">        if (deformation != null &amp;&amp; deformation.skin() != null &amp;&amp; maxJoints != AnimatableReader.UNLIMITED_JOINTS) {</span>
+<span class="fc" id="L257">            final var influences = deformation.influences();</span>
+<span class="fc" id="L258">            palette = new JointPalette(maxJoints);</span>
+<span class="fc" id="L259">            influenceCache = new InfluenceCache(influences, mesh.getPositions().count());</span>
+<span class="fc" id="L260">            final var length = StagedMesh.PrimitiveType.TRIANGLE.getCorners() * influences.influencesPerVertex();</span>
+<span class="fc" id="L261">            primitiveJoints = new short[length];</span>
+<span class="fc" id="L262">            primitiveWeights = new float[length];</span>
+<span class="fc" id="L263">        } else {</span>
+<span class="fc" id="L264">            palette = null;</span>
+<span class="fc" id="L265">            influenceCache = null;</span>
+<span class="fc" id="L266">            primitiveJoints = null;</span>
+<span class="fc" id="L267">            primitiveWeights = null;</span>
+        }
+<span class="fc" id="L269">        this.materials = materials;</span>
+<span class="fc" id="L270">        this.maxVertices = maxVertices;</span>
+<span class="fc" id="L271">        groups = mesh.getGroups();</span>
+<span class="fc" id="L272">        slots = slotsOf(mesh);</span>
+<span class="fc" id="L273">        identity = new int[slots.length];</span>
+<span class="fc" id="L274">        Arrays.setAll(identity, i -&gt; i);</span>
+
+<span class="fc" id="L276">        var total = 0L;</span>
+<span class="fc bfc" id="L277" title="All 2 branches covered.">        for (final var group : groups) {</span>
+<span class="fc bfc" id="L278" title="All 2 branches covered.">            if (maxVertices &lt; group.type().getCorners()) {</span>
+<span class="fc" id="L279">                throw new GeometryDataException(&quot;The limit of vertices cannot hold a primitive&quot;);</span>
+            }
+<span class="fc bfc" id="L281" title="All 2 branches covered.">            for (final var count : group.counts()) {</span>
+<span class="fc" id="L282">                total += count;</span>
+            }
+<span class="fc" id="L284">        }</span>
+<span class="fc" id="L285">        totalPrimitives = total;</span>
+<span class="fc" id="L286">        final var capacity = ChunkArrays.initialCapacity(maxVertices);</span>
+<span class="fc" id="L287">        tuples = new int[capacity * slots.length];</span>
+<span class="fc" id="L288">        indices = new int[capacity];</span>
+<span class="fc" id="L289">        table = new int[MIN_TABLE_LENGTH];</span>
+<span class="fc" id="L290">    }</span>
+
+    /**
+     * Indicates whether there are more chunks.
+     *
+     * @return true if there are more chunks.
+     */
+    public boolean hasNext() {
+<span class="pc bpc" id="L298" title="1 of 4 branches missed.">        while (groupIndex &lt; groups.size() &amp;&amp; groupIsEmpty(groups.get(groupIndex))) {</span>
+<span class="nc" id="L299">            nextGroup();</span>
+        }
+<span class="fc bfc" id="L301" title="All 2 branches covered.">        return groupIndex &lt; groups.size();</span>
+    }
+
+    /**
+     * Gets the number of primitives of the mesh.
+     *
+     * @return number of primitives.
+     */
+    public long getTotalPrimitives() {
+<span class="fc" id="L310">        return totalPrimitives;</span>
+    }
+
+    /**
+     * Gets the number of primitives that are in the chunks that have been returned.
+     *
+     * @return number of primitives.
+     */
+    public long getReturnedPrimitives() {
+<span class="fc" id="L319">        return returnedPrimitives;</span>
+    }
+
+    /**
+     * Builds the next chunk.
+     *
+     * @return chunk, with its type, name, material, positions, indices (but for points), normals, texture
+     * coordinates, second texture coordinates, colors (bytes, or floats, which have 4 components if there are
+     * opacities), attributes and bounds, and those of the deformation: skin, joints, weights, joint palette, morph
+     * targets and vertex animation.
+     * @throws NoSuchElementException if there are no more chunks.
+     * @throws IOException            if an I/O error occurs.
+     * @throws GeometryDataException  if the staged data cannot be read, or the limit of joints cannot hold a
+     *                                primitive.
+     */
+    public DataChunk next() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L335" title="All 2 branches covered.">        if (!hasNext()) {</span>
+<span class="fc" id="L336">            throw new NoSuchElementException();</span>
+        }
+<span class="fc" id="L338">        open();</span>
+<span class="fc" id="L339">        final var group = groups.get(groupIndex);</span>
+<span class="fc" id="L340">        final var corners = group.type().getCorners();</span>
+<span class="fc bfc" id="L341" title="All 2 branches covered.">        final var points = group.type() == StagedMesh.PrimitiveType.POINT;</span>
+
+<span class="fc" id="L343">        vertexCount = 0;</span>
+<span class="fc" id="L344">        indexCount = 0;</span>
+<span class="fc" id="L345">        Arrays.fill(table, EMPTY);</span>
+<span class="fc bfc" id="L346" title="All 2 branches covered.">        if (palette != null) {</span>
+<span class="fc" id="L347">            palette.clear();</span>
+        }
+<span class="fc" id="L349">        final var primitive = new int[corners * mesh.getCornerInts()];</span>
+<span class="fc" id="L350">        var added = 0;</span>
+<span class="fc bfc" id="L351" title="All 4 branches covered.">        while (peek(primitive) &amp;&amp; add(primitive, corners, points)) {</span>
+<span class="fc" id="L352">            bufferPosition++;</span>
+<span class="fc" id="L353">            added++;</span>
+        }
+<span class="fc bfc" id="L355" title="All 2 branches covered.">        if (added == 0) {</span>
+<span class="fc" id="L356">            throw new GeometryDataException(&quot;The limit of joints cannot hold a primitive&quot;);</span>
+        }
+<span class="fc" id="L358">        returnedPrimitives += added;</span>
+<span class="fc" id="L359">        final var chunk = buildChunk(group, points);</span>
+<span class="fc bfc" id="L360" title="All 2 branches covered.">        if (!hasMore()) {</span>
+<span class="fc" id="L361">            nextGroup();</span>
+        }
+<span class="fc" id="L363">        return chunk;</span>
+    }
+
+    /**
+     * Gets the integers of a corner that make vertices different.
+     *
+     * @param mesh mesh.
+     * @return offsets inside a corner, in ascending order, the first one being 0.
+     */
+    private static int[] slotsOf(final StagedMesh&lt;?&gt; mesh) {
+<span class="fc" id="L373">        final var used = new boolean[mesh.getCornerInts()];</span>
+<span class="fc" id="L374">        used[StagedMesh.BY_VERTEX] = true;</span>
+<span class="fc bfc" id="L375" title="All 2 branches covered.">        for (final var array : allArrays(mesh)) {</span>
+<span class="fc bfc" id="L376" title="All 2 branches covered.">            if (array.slot() != StagedMesh.CONSTANT) {</span>
+<span class="fc" id="L377">                used[array.slot()] = true;</span>
+            }
+<span class="fc" id="L379">        }</span>
+<span class="fc" id="L380">        var count = 0;</span>
+<span class="fc bfc" id="L381" title="All 2 branches covered.">        for (final var slot : used) {</span>
+<span class="pc bpc" id="L382" title="1 of 2 branches missed.">            if (slot) {</span>
+<span class="fc" id="L383">                count++;</span>
+            }
+        }
+<span class="fc" id="L386">        final var result = new int[count];</span>
+<span class="fc" id="L387">        var next = 0;</span>
+<span class="fc bfc" id="L388" title="All 2 branches covered.">        for (var i = 0; i &lt; used.length; i++) {</span>
+<span class="pc bpc" id="L389" title="1 of 2 branches missed.">            if (used[i]) {</span>
+<span class="fc" id="L390">                result[next++] = i;</span>
+            }
+        }
+<span class="fc" id="L393">        return result;</span>
+    }
+
+    /**
+     * Gets all the arrays of a mesh.
+     *
+     * @param mesh mesh.
+     * @return arrays.
+     */
+    private static List&lt;StagedArray&gt; allArrays(final StagedMesh&lt;?&gt; mesh) {
+<span class="fc" id="L403">        final var result = new ArrayList&lt;StagedArray&gt;();</span>
+<span class="fc bfc" id="L404" title="All 2 branches covered.">        for (final var array : new StagedArray[]{mesh.getNormals(), mesh.getTextureCoordinates(),</span>
+<span class="fc" id="L405">                mesh.getColors(), mesh.getFloatColors(), mesh.getOpacities(), mesh.getSecondTextureCoordinates()}) {</span>
+<span class="fc bfc" id="L406" title="All 2 branches covered.">            if (array != null) {</span>
+<span class="fc" id="L407">                result.add(array);</span>
+            }
+        }
+<span class="fc" id="L410">        result.addAll(mesh.getAttributes());</span>
+<span class="fc" id="L411">        return result;</span>
+    }
+
+    /**
+     * Indicates whether a group has no primitives.
+     *
+     * @param group group.
+     * @return true if it is empty.
+     */
+    private static boolean groupIsEmpty(final PrimitiveGroup&lt;?&gt; group) {
+<span class="pc bpc" id="L421" title="1 of 2 branches missed.">        for (final var count : group.counts()) {</span>
+<span class="pc bpc" id="L422" title="1 of 2 branches missed.">            if (count &gt; 0) {</span>
+<span class="fc" id="L423">                return false;</span>
+            }
+        }
+<span class="nc" id="L426">        return true;</span>
+    }
+
+    /**
+     * Opens the file accesses to the stagings, once.
+     *
+     * @throws IOException if a file cannot be opened.
+     */
+    private void open() throws IOException {
+<span class="fc bfc" id="L435" title="All 2 branches covered.">        if (opened) {</span>
+<span class="fc" id="L436">            return;</span>
+        }
+<span class="fc" id="L438">        mesh.getPrimitives().openFileAccess();</span>
+<span class="fc" id="L439">        mesh.getPositions().staging().openFileAccess();</span>
+<span class="fc bfc" id="L440" title="All 2 branches covered.">        for (final var array : allArrays(mesh)) {</span>
+<span class="fc" id="L441">            array.staging().openFileAccess();</span>
+<span class="fc" id="L442">        }</span>
+<span class="fc bfc" id="L443" title="All 2 branches covered.">        if (deformation != null) {</span>
+<span class="fc" id="L444">            openDeformation();</span>
+        }
+<span class="fc" id="L446">        opened = true;</span>
+<span class="fc" id="L447">    }</span>
+
+    /**
+     * Opens the file accesses to the stagings of the deformation.
+     *
+     * @throws IOException if a file cannot be opened.
+     */
+    private void openDeformation() throws IOException {
+<span class="fc" id="L455">        final var influences = deformation.influences();</span>
+<span class="fc bfc" id="L456" title="All 2 branches covered.">        if (influences != null) {</span>
+<span class="fc" id="L457">            influences.joints().openFileAccess();</span>
+<span class="fc" id="L458">            influences.weights().openFileAccess();</span>
+        }
+<span class="fc bfc" id="L460" title="All 2 branches covered.">        for (final var target : deformation.targets()) {</span>
+<span class="fc" id="L461">            target.positions().staging().openFileAccess();</span>
+<span class="fc bfc" id="L462" title="All 4 branches covered.">            if (mesh.getNormals() != null &amp;&amp; target.normals() != null) {</span>
+<span class="fc" id="L463">                target.normals().staging().openFileAccess();</span>
+            }
+<span class="fc" id="L465">        }</span>
+<span class="fc" id="L466">    }</span>
+
+    /**
+     * Moves to the next group.
+     */
+    private void nextGroup() {
+<span class="fc" id="L472">        groupIndex++;</span>
+<span class="fc" id="L473">        block = 0;</span>
+<span class="fc" id="L474">        readInBlock = 0;</span>
+<span class="fc" id="L475">        bufferCount = 0;</span>
+<span class="fc" id="L476">        bufferPosition = 0;</span>
+<span class="fc" id="L477">    }</span>
+
+    /**
+     * Reads more primitives if the buffer is exhausted.
+     *
+     * @return true if there is a primitive in the buffer.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data cannot be read.
+     */
+    private boolean hasMore() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L487" title="All 2 branches covered.">        if (bufferPosition &lt; bufferCount) {</span>
+<span class="fc" id="L488">            return true;</span>
+        }
+<span class="fc" id="L490">        final var group = groups.get(groupIndex);</span>
+<span class="fc bfc" id="L491" title="All 4 branches covered.">        while (block &lt; group.counts().length &amp;&amp; readInBlock &gt;= group.counts()[block]) {</span>
+<span class="fc" id="L492">            block++;</span>
+<span class="fc" id="L493">            readInBlock = 0;</span>
+        }
+<span class="fc bfc" id="L495" title="All 2 branches covered.">        if (block &gt;= group.counts().length) {</span>
+<span class="fc" id="L496">            return false;</span>
+        }
+<span class="fc" id="L498">        final var primitiveInts = group.type().getCorners() * mesh.getCornerInts();</span>
+<span class="fc" id="L499">        final var count = Math.min(PRIMITIVES_PER_READ, group.counts()[block] - readInBlock);</span>
+<span class="fc" id="L500">        final var offset = group.positions()[block] + (long) readInBlock * primitiveInts * Integer.BYTES;</span>
+<span class="fc" id="L501">        buffer = mesh.getPrimitives().readInts(offset, Integer.BYTES, count * primitiveInts);</span>
+<span class="fc" id="L502">        bufferCount = count;</span>
+<span class="fc" id="L503">        bufferPosition = 0;</span>
+<span class="fc" id="L504">        readInBlock += count;</span>
+<span class="fc" id="L505">        return true;</span>
+    }
+
+    /**
+     * Copies the next primitive without consuming it.
+     *
+     * @param primitive destination.
+     * @return false if there are no more primitives in the group.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data cannot be read.
+     */
+    private boolean peek(final int[] primitive) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L517" title="All 2 branches covered.">        if (!hasMore()) {</span>
+<span class="fc" id="L518">            return false;</span>
+        }
+<span class="fc" id="L520">        System.arraycopy(buffer, bufferPosition * primitive.length, primitive, 0, primitive.length);</span>
+<span class="fc" id="L521">        return true;</span>
+    }
+
+    /**
+     * Adds a primitive to the chunk.
+     *
+     * @param primitive integers of the corners.
+     * @param corners   number of corners.
+     * @param points    true if corners are never shared.
+     * @return false if the chunk is full.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the chunk cannot grow or the influences cannot be read.
+     */
+    private boolean add(final int[] primitive, final int corners, final boolean points)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L536">        final var cornerInts = mesh.getCornerInts();</span>
+<span class="fc" id="L537">        var needed = 0;</span>
+<span class="fc bfc" id="L538" title="All 2 branches covered.">        if (points) {</span>
+<span class="fc" id="L539">            needed = 1;</span>
+        } else {
+<span class="fc bfc" id="L541" title="All 2 branches covered.">            for (var c = 0; c &lt; corners; c++) {</span>
+<span class="fc bfc" id="L542" title="All 4 branches covered.">                if (find(primitive, c * cornerInts) &lt; 0 &amp;&amp; !repeated(primitive, c)) {</span>
+<span class="fc" id="L543">                    needed++;</span>
+                }
+            }
+        }
+<span class="pc bpc" id="L547" title="1 of 4 branches missed.">        if (vertexCount + needed &gt; maxVertices || indexCount + corners &gt; ChunkArrays.MAX_ARRAY_LENGTH) {</span>
+<span class="fc" id="L548">            return false;</span>
+        }
+        // joints are checked last: a palette only undoes an addition that does not fit
+<span class="fc bfc" id="L551" title="All 4 branches covered.">        if (palette != null &amp;&amp; !addJoints(primitive, corners, points)) {</span>
+<span class="fc" id="L552">            return false;</span>
+        }
+<span class="fc" id="L554">        ensureCapacity(corners);</span>
+<span class="fc bfc" id="L555" title="All 2 branches covered.">        for (var c = 0; c &lt; corners; c++) {</span>
+<span class="fc bfc" id="L556" title="All 2 branches covered.">            final var vertex = points ? addVertex(primitive, c * cornerInts) : vertexOf(primitive, c * cornerInts);</span>
+<span class="fc bfc" id="L557" title="All 2 branches covered.">            if (!points) {</span>
+<span class="fc" id="L558">                indices[indexCount++] = vertex;</span>
+            }
+        }
+<span class="fc" id="L561">        return true;</span>
+    }
+
+    /**
+     * Adds to the palette the joints of the vertices that a primitive adds to the chunk.
+     *
+     * @param primitive integers of the corners.
+     * @param corners   number of corners.
+     * @param points    true if corners are never shared.
+     * @return false if they do not fit, in which case the palette does not change.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the influences cannot be read.
+     */
+    private boolean addJoints(final int[] primitive, final int corners, final boolean points)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L576">        final var cornerInts = mesh.getCornerInts();</span>
+<span class="fc" id="L577">        final var influences = deformation.influences().influencesPerVertex();</span>
+<span class="fc" id="L578">        var count = 0;</span>
+<span class="fc bfc" id="L579" title="All 2 branches covered.">        for (var c = 0; c &lt; corners; c++) {</span>
+<span class="fc bfc" id="L580" title="All 6 branches covered.">            if (points || find(primitive, c * cornerInts) &lt; 0 &amp;&amp; !repeated(primitive, c)) {</span>
+<span class="fc" id="L581">                influenceCache.copy(primitive[c * cornerInts + StagedMesh.BY_VERTEX], primitiveJoints,</span>
+                        primitiveWeights, count);
+<span class="fc" id="L583">                count += influences;</span>
+            }
+        }
+<span class="fc" id="L586">        return palette.add(primitiveJoints, primitiveWeights, 0, count);</span>
+    }
+
+    /**
+     * Gets the vertex of a corner, adding it if it is new.
+     *
+     * @param primitive integers of the corners.
+     * @param offset    position of the corner.
+     * @return vertex.
+     * @throws GeometryDataException if the chunk cannot grow.
+     */
+    private int vertexOf(final int[] primitive, final int offset) throws GeometryDataException {
+<span class="fc" id="L598">        final var found = find(primitive, offset);</span>
+<span class="fc bfc" id="L599" title="All 2 branches covered.">        return found &gt;= 0 ? found : addVertex(primitive, offset);</span>
+    }
+
+    /**
+     * Indicates whether a corner repeats the tuple of a previous corner of the same primitive.
+     *
+     * @param primitive integers of the corners.
+     * @param corner    number of the corner.
+     * @return true if repeated.
+     */
+    private boolean repeated(final int[] primitive, final int corner) {
+<span class="fc" id="L610">        final var cornerInts = mesh.getCornerInts();</span>
+<span class="fc bfc" id="L611" title="All 2 branches covered.">        for (var previous = 0; previous &lt; corner; previous++) {</span>
+<span class="fc" id="L612">            var equal = true;</span>
+<span class="fc bfc" id="L613" title="All 4 branches covered.">            for (var s = 0; s &lt; slots.length &amp;&amp; equal; s++) {</span>
+<span class="fc bfc" id="L614" title="All 2 branches covered.">                equal = primitive[previous * cornerInts + slots[s]] == primitive[corner * cornerInts + slots[s]];</span>
+            }
+<span class="fc bfc" id="L616" title="All 2 branches covered.">            if (equal) {</span>
+<span class="fc" id="L617">                return true;</span>
+            }
+        }
+<span class="fc" id="L620">        return false;</span>
+    }
+
+    /**
+     * Finds the vertex of the tuple of a corner.
+     *
+     * @param primitive integers of the corners.
+     * @param offset    position of the corner.
+     * @return vertex, or {@link #EMPTY}.
+     */
+    private int find(final int[] primitive, final int offset) {
+<span class="fc" id="L631">        var slot = hash(primitive, offset, slots) &amp; (table.length - 1);</span>
+<span class="fc bfc" id="L632" title="All 2 branches covered.">        while (table[slot] != EMPTY) {</span>
+<span class="fc bfc" id="L633" title="All 2 branches covered.">            if (matches(table[slot], primitive, offset)) {</span>
+<span class="fc" id="L634">                return table[slot];</span>
+            }
+<span class="fc" id="L636">            slot = (slot + 1) &amp; (table.length - 1);</span>
+        }
+<span class="fc" id="L638">        return EMPTY;</span>
+    }
+
+    /**
+     * Indicates whether the tuple of a vertex is the one of a corner.
+     *
+     * @param vertex    vertex.
+     * @param primitive integers of the corners.
+     * @param offset    position of the corner.
+     * @return true if equal.
+     */
+    private boolean matches(final int vertex, final int[] primitive, final int offset) {
+<span class="fc bfc" id="L650" title="All 2 branches covered.">        for (var s = 0; s &lt; slots.length; s++) {</span>
+<span class="fc bfc" id="L651" title="All 2 branches covered.">            if (tuples[vertex * slots.length + s] != primitive[offset + slots[s]]) {</span>
+<span class="fc" id="L652">                return false;</span>
+            }
+        }
+<span class="fc" id="L655">        return true;</span>
+    }
+
+    /**
+     * Computes the hash of a tuple.
+     *
+     * @param data   array that holds the tuple.
+     * @param offset position of the tuple.
+     * @param map    position of each integer of the tuple relative to the offset.
+     * @return hash.
+     */
+    private static int hash(final int[] data, final int offset, final int[] map) {
+<span class="fc" id="L667">        var result = 0;</span>
+<span class="fc bfc" id="L668" title="All 2 branches covered.">        for (final var position : map) {</span>
+<span class="fc" id="L669">            result = (result + data[offset + position]) * HASH_MULTIPLIER;</span>
+<span class="fc" id="L670">            result ^= result &gt;&gt;&gt; (Integer.SIZE / 2);</span>
+        }
+<span class="fc" id="L672">        return result;</span>
+    }
+
+    /**
+     * Adds a vertex.
+     *
+     * @param primitive integers of the corners.
+     * @param offset    position of the corner.
+     * @return new vertex.
+     * @throws GeometryDataException if the chunk cannot grow.
+     */
+    private int addVertex(final int[] primitive, final int offset) throws GeometryDataException {
+<span class="pc bpc" id="L684" title="1 of 2 branches missed.">        if ((vertexCount + 1L) * slots.length &gt; tuples.length) {</span>
+<span class="nc" id="L685">            final var capacity = ChunkArrays.grow(tuples.length / slots.length, vertexCount + 1L, maxVertices);</span>
+<span class="nc" id="L686">            tuples = Arrays.copyOf(tuples, capacity * slots.length);</span>
+        }
+<span class="fc" id="L688">        final var vertex = vertexCount++;</span>
+<span class="fc bfc" id="L689" title="All 2 branches covered.">        for (var s = 0; s &lt; slots.length; s++) {</span>
+<span class="fc" id="L690">            tuples[vertex * slots.length + s] = primitive[offset + slots[s]];</span>
+        }
+<span class="fc bfc" id="L692" title="All 2 branches covered.">        if ((long) vertexCount * 2 &gt; table.length) {</span>
+<span class="fc" id="L693">            rebuildTable();</span>
+        } else {
+<span class="fc" id="L695">            insert(vertex);</span>
+        }
+<span class="fc" id="L697">        return vertex;</span>
+    }
+
+    /**
+     * Doubles the table and inserts all the vertices.
+     */
+    private void rebuildTable() {
+<span class="fc" id="L704">        table = new int[table.length * 2];</span>
+<span class="fc" id="L705">        Arrays.fill(table, EMPTY);</span>
+<span class="fc bfc" id="L706" title="All 2 branches covered.">        for (var v = 0; v &lt; vertexCount; v++) {</span>
+<span class="fc" id="L707">            insert(v);</span>
+        }
+<span class="fc" id="L709">    }</span>
+
+    /**
+     * Inserts a vertex in the table.
+     *
+     * @param vertex vertex.
+     */
+    private void insert(final int vertex) {
+<span class="fc" id="L717">        var slot = hash(tuples, vertex * slots.length, identity) &amp; (table.length - 1);</span>
+<span class="fc bfc" id="L718" title="All 2 branches covered.">        while (table[slot] != EMPTY) {</span>
+<span class="fc" id="L719">            slot = (slot + 1) &amp; (table.length - 1);</span>
+        }
+<span class="fc" id="L721">        table[slot] = vertex;</span>
+<span class="fc" id="L722">    }</span>
+
+    /**
+     * Makes room for the indices of a primitive.
+     *
+     * @param extra number of indices to add.
+     * @throws GeometryDataException if the array cannot grow.
+     */
+    private void ensureCapacity(final int extra) throws GeometryDataException {
+<span class="fc bfc" id="L731" title="All 2 branches covered.">        if (indexCount + extra &gt; indices.length) {</span>
+<span class="fc" id="L732">            final var capacity = ChunkArrays.grow(indices.length, indexCount + (long) extra,</span>
+                    ChunkArrays.MAX_ARRAY_LENGTH);
+<span class="fc" id="L734">            indices = Arrays.copyOf(indices, capacity);</span>
+        }
+<span class="fc" id="L736">    }</span>
+
+    /**
+     * Gets the index, among the integers of a vertex, of the one that an array uses.
+     *
+     * @param array array.
+     * @return position among the slots.
+     */
+    private int slotIndexOf(final StagedArray array) {
+<span class="fc" id="L745">        return Arrays.binarySearch(slots, array.slot());</span>
+    }
+
+    /**
+     * Gets the element of an array that each vertex of the chunk uses.
+     *
+     * @param array array.
+     * @return element for each vertex.
+     */
+    private int[] elementsOf(final StagedArray array) {
+<span class="fc" id="L755">        final var result = new int[vertexCount];</span>
+<span class="fc bfc" id="L756" title="All 2 branches covered.">        if (array.slot() == StagedMesh.CONSTANT) {</span>
+<span class="fc" id="L757">            return result;</span>
+        }
+<span class="fc" id="L759">        final var index = slotIndexOf(array);</span>
+<span class="fc bfc" id="L760" title="All 2 branches covered.">        for (var v = 0; v &lt; vertexCount; v++) {</span>
+<span class="fc" id="L761">            result[v] = tuples[v * slots.length + index];</span>
+        }
+<span class="fc" id="L763">        return result;</span>
+    }
+
+    /**
+     * Builds a chunk with the vertices and indices that have been collected.
+     *
+     * @param group  group of the chunk.
+     * @param points true if the chunk is made of points.
+     * @return chunk.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the staged data cannot be read.
+     */
+    private DataChunk buildChunk(final PrimitiveGroup&lt;K&gt; group, final boolean points)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L777">        final var chunk = new DataChunk();</span>
+<span class="fc bfc" id="L778" title="All 3 branches covered.">        final var type = switch (group.type()) {</span>
+<span class="fc" id="L779">            case POINT -&gt; PrimitiveType.POINTS;</span>
+<span class="fc" id="L780">            case LINE -&gt; PrimitiveType.LINES;</span>
+<span class="fc" id="L781">            case TRIANGLE -&gt; PrimitiveType.TRIANGLES;</span>
+        };
+<span class="fc" id="L783">        chunk.setPrimitiveType(type);</span>
+<span class="fc bfc" id="L784" title="All 2 branches covered.">        final var material = materials != null ? materials.apply(group.key()) : null;</span>
+<span class="fc bfc" id="L785" title="All 2 branches covered.">        if (material != null) {</span>
+<span class="fc" id="L786">            chunk.setMaterial(material);</span>
+        }
+<span class="fc bfc" id="L788" title="All 2 branches covered.">        if (mesh.getName() != null) {</span>
+<span class="fc" id="L789">            chunk.setName(mesh.getName());</span>
+        }
+<span class="fc" id="L791">        readPositions(chunk);</span>
+<span class="fc bfc" id="L792" title="All 2 branches covered.">        if (!points) {</span>
+<span class="fc" id="L793">            chunk.setIndicesData(Arrays.copyOf(indices, indexCount));</span>
+        }
+<span class="fc" id="L795">        final var normals = mesh.getNormals();</span>
+<span class="fc bfc" id="L796" title="All 2 branches covered.">        if (normals != null) {</span>
+<span class="fc" id="L797">            chunk.setNormalsData(readFloats(normals, XYZ_COMPONENTS));</span>
+        }
+<span class="fc" id="L799">        final var textureCoordinates = mesh.getTextureCoordinates();</span>
+<span class="fc bfc" id="L800" title="All 2 branches covered.">        if (textureCoordinates != null) {</span>
+<span class="fc" id="L801">            chunk.setTextureCoordinatesData(readFloats(textureCoordinates, UV_COMPONENTS));</span>
+        }
+<span class="fc" id="L803">        final var colors = mesh.getColors();</span>
+<span class="fc bfc" id="L804" title="All 2 branches covered.">        if (colors != null) {</span>
+<span class="fc" id="L805">            final var result = new short[vertexCount * colors.components()];</span>
+<span class="fc" id="L806">            StagedGather.gather(colors.offset(), elementsOf(colors), vertexCount, colors.components(),</span>
+<span class="fc" id="L807">                    colors.components(), colors.staging()::readBytes, result);</span>
+<span class="fc" id="L808">            chunk.setColorComponents(colors.components());</span>
+<span class="fc" id="L809">            chunk.setColorData(result);</span>
+        }
+<span class="fc" id="L811">        final var secondTextureCoordinates = mesh.getSecondTextureCoordinates();</span>
+<span class="fc bfc" id="L812" title="All 2 branches covered.">        if (secondTextureCoordinates != null) {</span>
+<span class="fc" id="L813">            chunk.setSecondTextureCoordinatesData(readFloats(secondTextureCoordinates, UV_COMPONENTS));</span>
+        }
+<span class="fc" id="L815">        readFloatColors(chunk);</span>
+<span class="fc bfc" id="L816" title="All 2 branches covered.">        for (final var attribute : mesh.getAttributes()) {</span>
+<span class="fc" id="L817">            chunk.addVertexAttribute(new VertexAttribute(attribute.name(), attribute.components(),</span>
+<span class="fc" id="L818">                    readFloats(attribute, attribute.components())));</span>
+<span class="fc" id="L819">        }</span>
+<span class="fc bfc" id="L820" title="All 2 branches covered.">        if (deformation != null) {</span>
+<span class="fc" id="L821">            readDeformation(chunk);</span>
+<span class="fc" id="L822">            bindVertexAnimation(chunk);</span>
+        }
+<span class="fc" id="L824">        return chunk;</span>
+    }
+
+    /**
+     * Sets the float colors of a chunk: the stored colors, with 3 components, or, if there are opacities, 4
+     * components with the stored colors (white if there are none) and the opacity.
+     *
+     * @param chunk chunk.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data cannot be read.
+     */
+    private void readFloatColors(final DataChunk chunk) throws IOException, GeometryDataException {
+<span class="fc" id="L836">        final var floatColors = mesh.getFloatColors();</span>
+<span class="fc" id="L837">        final var opacities = mesh.getOpacities();</span>
+<span class="fc bfc" id="L838" title="All 4 branches covered.">        if (floatColors == null &amp;&amp; opacities == null) {</span>
+<span class="fc" id="L839">            return;</span>
+        }
+<span class="fc bfc" id="L841" title="All 2 branches covered.">        final var colors = floatColors != null ? readFloats(floatColors, XYZ_COMPONENTS) : null;</span>
+<span class="fc bfc" id="L842" title="All 2 branches covered.">        if (opacities == null) {</span>
+<span class="fc" id="L843">            chunk.setColorComponents(XYZ_COMPONENTS);</span>
+<span class="fc" id="L844">            chunk.setFloatColorData(colors);</span>
+<span class="fc" id="L845">            return;</span>
+        }
+<span class="fc" id="L847">        final var alphas = readFloats(opacities, 1);</span>
+<span class="fc" id="L848">        final var result = new float[vertexCount * RGBA_COMPONENTS];</span>
+<span class="fc" id="L849">        Arrays.fill(result, 1.0f);</span>
+<span class="fc bfc" id="L850" title="All 2 branches covered.">        for (var v = 0; v &lt; vertexCount; v++) {</span>
+<span class="fc bfc" id="L851" title="All 2 branches covered.">            if (colors != null) {</span>
+<span class="fc" id="L852">                System.arraycopy(colors, v * XYZ_COMPONENTS, result, v * RGBA_COMPONENTS, XYZ_COMPONENTS);</span>
+            }
+<span class="fc" id="L854">            result[v * RGBA_COMPONENTS + XYZ_COMPONENTS] = alphas[v];</span>
+        }
+<span class="fc" id="L856">        chunk.setColorComponents(RGBA_COMPONENTS);</span>
+<span class="fc" id="L857">        chunk.setFloatColorData(result);</span>
+<span class="fc" id="L858">    }</span>
+
+    /**
+     * Sets the joint influences and the morph targets of the vertices of a chunk.
+     *
+     * @param chunk chunk that already has its positions.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data cannot be read.
+     */
+    private void readDeformation(final DataChunk chunk) throws IOException, GeometryDataException {
+<span class="fc" id="L868">        final var elements = elementsOf(mesh.getPositions());</span>
+<span class="fc bfc" id="L869" title="All 2 branches covered.">        if (deformation.skin() != null) {</span>
+<span class="fc" id="L870">            readInfluences(chunk, elements);</span>
+        }
+<span class="fc" id="L872">        final var targets = deformation.targets();</span>
+<span class="fc bfc" id="L873" title="All 2 branches covered.">        if (targets.isEmpty()) {</span>
+<span class="fc" id="L874">            return;</span>
+        }
+<span class="fc" id="L876">        final var base = chunk.getVerticesCoordinatesData();</span>
+<span class="fc" id="L877">        final var result = new ArrayList&lt;MorphTarget&gt;(targets.size());</span>
+<span class="fc bfc" id="L878" title="All 2 branches covered.">        for (final var target : targets) {</span>
+<span class="fc" id="L879">            final var deltas = readFloats(target.positions(), elements, XYZ_COMPONENTS);</span>
+<span class="fc bfc" id="L880" title="All 2 branches covered.">            if (!target.relative()) {</span>
+<span class="fc bfc" id="L881" title="All 2 branches covered.">                for (var i = 0; i &lt; deltas.length; i++) {</span>
+<span class="fc" id="L882">                    deltas[i] -= base[i];</span>
+                }
+            }
+<span class="fc bfc" id="L885" title="All 4 branches covered.">            final var normalDeltas = mesh.getNormals() != null &amp;&amp; target.normals() != null</span>
+<span class="fc" id="L886">                    ? readFloats(target.normals(), elements, XYZ_COMPONENTS) : null;</span>
+<span class="fc" id="L887">            result.add(new MorphTarget(target.name(), target.defaultWeight(), deltas, normalDeltas));</span>
+<span class="fc" id="L888">        }</span>
+<span class="fc" id="L889">        chunk.setMorphTargets(result);</span>
+<span class="fc" id="L890">    }</span>
+
+    /**
+     * Links the vertices of a chunk to the vertex animation, if there is one.
+     *
+     * @param chunk chunk.
+     */
+    private void bindVertexAnimation(final DataChunk chunk) {
+<span class="fc" id="L898">        final var animation = deformation.animation();</span>
+<span class="fc bfc" id="L899" title="All 2 branches covered.">        if (animation == null) {</span>
+<span class="fc" id="L900">            return;</span>
+        }
+<span class="fc bfc" id="L902" title="All 2 branches covered.">        final var positionElements = animation.getPositionFrameCount() &gt; 0</span>
+<span class="fc" id="L903">                ? elementsOf(mesh.getPositions()) : null;</span>
+<span class="fc bfc" id="L904" title="All 2 branches covered.">        final var normalElements = animation.getNormalFrameCount() &gt; 0 ? elementsOf(mesh.getNormals()) : null;</span>
+<span class="fc" id="L905">        chunk.setVertexAnimation(new VertexAnimationBinding(animation, positionElements, normalElements));</span>
+<span class="fc" id="L906">    }</span>
+
+    /**
+     * Sets the skin, joints, weights and, with a limit of joints, the joint palette of a chunk.
+     *
+     * @param chunk    chunk.
+     * @param elements position of each vertex.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data cannot be read.
+     */
+    private void readInfluences(final DataChunk chunk, final int[] elements)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L918">        final var influences = deformation.influences();</span>
+<span class="fc" id="L919">        final var perVertex = influences.influencesPerVertex();</span>
+<span class="fc" id="L920">        final var joints = new short[vertexCount * perVertex];</span>
+<span class="fc" id="L921">        final var jointStaging = influences.joints();</span>
+<span class="fc" id="L922">        StagedGather.gather(0L, elements, vertexCount, perVertex * Short.BYTES, perVertex,</span>
+<span class="fc" id="L923">                (offset, count) -&gt; StagedGather.readShorts(jointStaging, offset, count), joints);</span>
+<span class="fc" id="L924">        final var weights = new float[vertexCount * perVertex];</span>
+<span class="fc" id="L925">        StagedGather.gather(0L, elements, vertexCount, perVertex * Float.BYTES, perVertex,</span>
+<span class="fc" id="L926">                influences.weights()::readFloats, weights);</span>
+<span class="fc bfc" id="L927" title="All 2 branches covered.">        if (palette != null) {</span>
+<span class="fc" id="L928">            palette.remap(joints, weights);</span>
+<span class="fc" id="L929">            chunk.setJointPalette(palette.toArray());</span>
+        }
+<span class="fc" id="L931">        chunk.setSkin(deformation.skin());</span>
+<span class="fc" id="L932">        chunk.setInfluencesPerVertex(perVertex);</span>
+<span class="fc" id="L933">        chunk.setJointIndicesData(joints);</span>
+<span class="fc" id="L934">        chunk.setJointWeightsData(weights);</span>
+<span class="fc" id="L935">    }</span>
+
+    /**
+     * Reads the floats of the elements of an array that the vertices of the chunk use.
+     *
+     * @param array      array.
+     * @param components number of floats of each element.
+     * @return values.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data cannot be read.
+     */
+    private float[] readFloats(final StagedArray array, final int components)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L948">        return readFloats(array, elementsOf(array), components);</span>
+    }
+
+    /**
+     * Reads the floats of some elements of an array, one element for each vertex of the chunk.
+     *
+     * @param array      array.
+     * @param elements   element of each vertex.
+     * @param components number of floats of each element.
+     * @return values.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data cannot be read.
+     */
+    private float[] readFloats(final StagedArray array, final int[] elements, final int components)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L963">        final var result = new float[vertexCount * components];</span>
+<span class="fc" id="L964">        StagedGather.gather(array.offset(), elements, vertexCount, components * Float.BYTES, components,</span>
+<span class="fc" id="L965">                array.staging()::readFloats, result);</span>
+<span class="fc" id="L966">        return result;</span>
+    }
+
+    /**
+     * Reads the positions of the vertices and sets them with their bounds.
+     *
+     * @param chunk chunk.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data cannot be read.
+     */
+    private void readPositions(final DataChunk chunk) throws IOException, GeometryDataException {
+<span class="fc" id="L977">        final var positions = mesh.getPositions();</span>
+<span class="fc" id="L978">        final var elements = new int[vertexCount];</span>
+<span class="fc bfc" id="L979" title="All 2 branches covered.">        for (var v = 0; v &lt; vertexCount; v++) {</span>
+<span class="fc" id="L980">            elements[v] = tuples[v * slots.length];</span>
+        }
+<span class="fc" id="L982">        final var result = new float[vertexCount * XYZ_COMPONENTS];</span>
+<span class="fc" id="L983">        StagedGather.gather(positions.offset(), elements, vertexCount, XYZ_COMPONENTS * Float.BYTES, XYZ_COMPONENTS,</span>
+<span class="fc" id="L984">                positions.staging()::readFloats, result);</span>
+<span class="fc" id="L985">        StagedGather.setBounds(chunk, result);</span>
+<span class="fc" id="L986">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,661 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ThreeMFPropertyReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.threemf</a> &gt; <span class="el_source">ThreeMFPropertyReader.java</span></div><h1>ThreeMFPropertyReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.threemf;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.GeometryFeature;
+import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFModel.BaseMaterial;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFModel.ObjectKey;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFModel.TextureResource;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFStagedModel.BaseMaterials;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFStagedModel.ColorGroup;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFStagedModel.CompositeMaterials;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFStagedModel.MultiProperties;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFStagedModel.Property;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFStagedModel.Texture;
+import com.irurueta.geometry.io.internal.threemf.ThreeMFStagedModel.TextureGroup;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Reads the property resources of the Materials and Properties extension (base materials, color groups, textures,
+ * texture coordinates, multiproperties and composite materials), staging the colors, the texture coordinates and the
+ * entries of multiproperties. Only the data that does not grow with the mesh stays in the heap: the base materials, the
+ * textures and the positions of the staged data. Used by {@link ThreeMFModelReader}.
+ */
+final class ThreeMFPropertyReader {
+
+    /**
+     * Number of entries of multiproperties read at once when a triangle needs one of them.
+     */
+    static final int MULTI_WINDOW = 1024;
+
+    /**
+     * Number of digits of a color without alpha.
+     */
+    private static final int COLOR_DIGITS = 6;
+
+    /**
+     * Number of digits of a color with alpha.
+     */
+    private static final int COLOR_DIGITS_WITH_ALPHA = 8;
+
+    /**
+     * Number of digits of a color component.
+     */
+    private static final int COMPONENT_DIGITS = 2;
+
+    /**
+     * Radix of the colors.
+     */
+    private static final int HEXADECIMAL = 16;
+
+    /**
+     * Alpha of an opaque color.
+     */
+    private static final int OPAQUE = 0xFF;
+
+    /**
+     * Index of the red component in a parsed color.
+     */
+    private static final int RED = 0;
+
+    /**
+     * Index of the green component in a parsed color.
+     */
+    private static final int GREEN = 1;
+
+    /**
+     * Index of the blue component in a parsed color.
+     */
+    private static final int BLUE = 2;
+
+    /**
+     * Index of the alpha component in a parsed color.
+     */
+    private static final int ALPHA = 3;
+
+    /**
+     * End of the messages about a missing resource.
+     */
+    private static final String DOES_NOT_EXIST = &quot; does not exist&quot;;
+
+    /**
+     * Start of the messages about an invalid color.
+     */
+    private static final String INVALID_COLOR = &quot;Invalid color &quot;;
+
+    /**
+     * Prefix of the colors.
+     */
+    private static final String HASH = &quot;#&quot;;
+
+    /**
+     * Part of a message.
+     */
+    private static final String RESOURCE = &quot;resource &quot;;
+
+    /**
+     * Resources by key, of all the parts.
+     */
+<span class="fc" id="L120">    private final Map&lt;ObjectKey, Property&gt; properties = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Windows of the entries of multiproperties read to resolve triangles.
+     */
+<span class="fc" id="L125">    private final Map&lt;ChunkStaging, Window&gt; windows = new IdentityHashMap&lt;&gt;();</span>
+
+    /**
+     * Staging of the colors.
+     */
+    private final ChunkStaging colors;
+
+    /**
+     * Staging of the texture coordinates.
+     */
+    private final ChunkStaging textureCoordinates;
+
+    /**
+     * Package, to check that the images exist.
+     */
+    private final ThreeMFPackage pkg;
+
+    /**
+     * Features whose data is ignored.
+     */
+    private final Set&lt;GeometryFeature&gt; repairedFeatures;
+
+    /**
+     * Constructor.
+     *
+     * @param pkg                package.
+     * @param colors             staging of the colors, which must have been started.
+     * @param textureCoordinates staging of the texture coordinates, which must have been started.
+     * @param repairedFeatures   set where the features whose data is ignored are added.
+     */
+    ThreeMFPropertyReader(final ThreeMFPackage pkg, final ChunkStaging colors, final ChunkStaging textureCoordinates,
+<span class="fc" id="L156">                          final Set&lt;GeometryFeature&gt; repairedFeatures) {</span>
+<span class="fc" id="L157">        this.pkg = pkg;</span>
+<span class="fc" id="L158">        this.colors = colors;</span>
+<span class="fc" id="L159">        this.textureCoordinates = textureCoordinates;</span>
+<span class="fc" id="L160">        this.repairedFeatures = repairedFeatures;</span>
+<span class="fc" id="L161">    }</span>
+
+    /**
+     * Gets the resources read so far.
+     *
+     * @return resources of all the parts, by key. The map is live.
+     */
+    Map&lt;ObjectKey, Property&gt; getProperties() {
+<span class="fc" id="L169">        return properties;</span>
+    }
+
+    /**
+     * Reads the current element if it is a property resource.
+     *
+     * @param xml cursor, at the start of a child of {@code resources}.
+     * @return true if it was a resource, which has been consumed, or false if it is not one (and has not been
+     * consumed).
+     * @throws IOException           if the staged data cannot be written.
+     * @throws GeometryDataException if the resource is invalid.
+     */
+    boolean parse(final ThreeMFXml xml) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L182" title="All 2 branches covered.">        if (xml.is(ThreeMFFormat.NS_CORE, ThreeMFFormat.ELEMENT_BASE_MATERIALS)</span>
+<span class="fc bfc" id="L183" title="All 2 branches covered.">                || xml.is(ThreeMFFormat.NS_MATERIALS, ThreeMFFormat.ELEMENT_BASE_MATERIALS)) {</span>
+<span class="fc" id="L184">            parseBaseMaterials(xml);</span>
+<span class="fc bfc" id="L185" title="All 2 branches covered.">        } else if (xml.is(ThreeMFFormat.NS_MATERIALS, ThreeMFFormat.ELEMENT_COLOR_GROUP)) {</span>
+<span class="fc" id="L186">            parseColorGroup(xml);</span>
+<span class="fc bfc" id="L187" title="All 2 branches covered.">        } else if (xml.is(ThreeMFFormat.NS_MATERIALS, ThreeMFFormat.ELEMENT_TEXTURE_2D)) {</span>
+<span class="fc" id="L188">            parseTexture(xml);</span>
+<span class="fc bfc" id="L189" title="All 2 branches covered.">        } else if (xml.is(ThreeMFFormat.NS_MATERIALS, ThreeMFFormat.ELEMENT_TEXTURE_2D_GROUP)) {</span>
+<span class="fc" id="L190">            parseTextureGroup(xml);</span>
+<span class="fc bfc" id="L191" title="All 2 branches covered.">        } else if (xml.is(ThreeMFFormat.NS_MATERIALS, ThreeMFFormat.ELEMENT_MULTI_PROPERTIES)) {</span>
+<span class="fc" id="L192">            parseMultiProperties(xml);</span>
+<span class="fc bfc" id="L193" title="All 2 branches covered.">        } else if (xml.is(ThreeMFFormat.NS_MATERIALS, ThreeMFFormat.ELEMENT_COMPOSITE_MATERIALS)) {</span>
+<span class="fc" id="L194">            parseComposite(xml);</span>
+        } else {
+<span class="fc" id="L196">            return false;</span>
+        }
+<span class="fc" id="L198">        return true;</span>
+    }
+
+    /**
+     * Gets the index of the base material of an entry of multiproperties.
+     *
+     * @param multi multiproperties.
+     * @param index index of the entry, which must be valid.
+     * @return index of the base material, or {@link ThreeMFModel#NO_PROPERTY}.
+     * @throws IOException           if the staged entries cannot be read.
+     * @throws GeometryDataException if the staged entries are truncated.
+     */
+    int getBaseIndex(final MultiProperties multi, final int index) throws IOException, GeometryDataException {
+<span class="fc" id="L211">        final var key = multi.baseMaterials();</span>
+<span class="fc bfc" id="L212" title="All 2 branches covered.">        if (key == null) {</span>
+<span class="fc" id="L213">            return ThreeMFModel.NO_PROPERTY;</span>
+        }
+<span class="fc" id="L215">        var window = windows.get(multi.staging());</span>
+<span class="fc bfc" id="L216" title="All 6 branches covered.">        if (window == null || index &lt; window.start || index &gt;= window.start + window.count) {</span>
+<span class="fc" id="L217">            final var start = index / MULTI_WINDOW * MULTI_WINDOW;</span>
+<span class="fc" id="L218">            final var count = (int) Math.min(MULTI_WINDOW, multi.count() - start);</span>
+<span class="fc" id="L219">            multi.staging().openFileAccess();</span>
+<span class="fc" id="L220">            final var values = multi.staging().readInts((long) start * ThreeMFStagedModel.MULTI_BYTES,</span>
+                    Integer.BYTES, count * ThreeMFStagedModel.MULTI_INTS);
+<span class="fc" id="L222">            window = new Window(start, count, values);</span>
+<span class="fc" id="L223">            windows.put(multi.staging(), window);</span>
+        }
+<span class="fc" id="L225">        return window.values[(index - window.start) * ThreeMFStagedModel.MULTI_INTS];</span>
+    }
+
+    /**
+     * Reads a group of base materials.
+     *
+     * @param xml cursor, at the start of the element.
+     * @throws GeometryDataException if it is invalid.
+     */
+    private void parseBaseMaterials(final ThreeMFXml xml) throws GeometryDataException {
+<span class="fc" id="L235">        final var key = register(xml);</span>
+<span class="fc" id="L236">        final var materials = new ArrayList&lt;BaseMaterial&gt;();</span>
+<span class="fc bfc" id="L237" title="All 2 branches covered.">        while (xml.nextChild()) {</span>
+<span class="fc bfc" id="L238" title="All 2 branches covered.">            if (xml.is(ThreeMFFormat.NS_CORE, ThreeMFFormat.ELEMENT_BASE)</span>
+<span class="pc bpc" id="L239" title="1 of 2 branches missed.">                    || xml.is(ThreeMFFormat.NS_MATERIALS, ThreeMFFormat.ELEMENT_BASE)) {</span>
+<span class="fc" id="L240">                final var name = xml.attribute(ThreeMFFormat.ATTR_NAME);</span>
+<span class="fc" id="L241">                final var color = parseColor(xml, xml.required(ThreeMFFormat.ATTR_DISPLAY_COLOR));</span>
+<span class="fc" id="L242">                materials.add(new BaseMaterial(orDefault(name, &quot;&quot;), color[RED], color[GREEN], color[BLUE],</span>
+                        color[ALPHA]));
+            }
+<span class="fc" id="L245">            xml.skip();</span>
+        }
+<span class="fc" id="L247">        properties.put(key, new BaseMaterials(materials));</span>
+<span class="fc" id="L248">    }</span>
+
+    /**
+     * Reads a group of colors.
+     *
+     * @param xml cursor, at the start of the element.
+     * @throws IOException           if the colors cannot be staged.
+     * @throws GeometryDataException if it is invalid.
+     */
+    private void parseColorGroup(final ThreeMFXml xml) throws IOException, GeometryDataException {
+<span class="fc" id="L258">        final var key = register(xml);</span>
+<span class="fc" id="L259">        final var position = colors.position();</span>
+<span class="fc" id="L260">        var count = 0L;</span>
+<span class="fc bfc" id="L261" title="All 2 branches covered.">        while (xml.nextChild()) {</span>
+<span class="pc bpc" id="L262" title="1 of 2 branches missed.">            if (xml.is(ThreeMFFormat.NS_MATERIALS, ThreeMFFormat.ELEMENT_COLOR)) {</span>
+<span class="fc" id="L263">                final var color = parseColor(xml, xml.required(ThreeMFFormat.ATTR_COLOR));</span>
+<span class="fc bfc" id="L264" title="All 2 branches covered.">                for (final var component : color) {</span>
+<span class="fc" id="L265">                    colors.putByte(component);</span>
+                }
+<span class="fc" id="L267">                count++;</span>
+            }
+<span class="fc" id="L269">            xml.skip();</span>
+        }
+<span class="fc" id="L271">        properties.put(key, new ColorGroup(count, position));</span>
+<span class="fc" id="L272">    }</span>
+
+    /**
+     * Reads an image.
+     *
+     * @param xml cursor, at the start of the element.
+     * @throws GeometryDataException if it is invalid or the image is not in the package.
+     */
+    private void parseTexture(final ThreeMFXml xml) throws GeometryDataException {
+<span class="fc" id="L281">        final var key = register(xml);</span>
+<span class="fc" id="L282">        final var path = pkg.resolve(xml.getEntryName(), xml.required(ThreeMFFormat.ATTR_PATH));</span>
+<span class="fc bfc" id="L283" title="All 2 branches covered.">        if (!pkg.hasPart(path)) {</span>
+<span class="fc" id="L284">            throw xml.fail(&quot;Missing image part &quot; + path);</span>
+        }
+<span class="fc" id="L286">        final var resource = new TextureResource(path, xml.required(ThreeMFFormat.ATTR_CONTENT_TYPE),</span>
+<span class="fc" id="L287">                orDefault(xml.attribute(ThreeMFFormat.ATTR_TILE_STYLE_U), ThreeMFFormat.TILE_WRAP),</span>
+<span class="fc" id="L288">                orDefault(xml.attribute(ThreeMFFormat.ATTR_TILE_STYLE_V), ThreeMFFormat.TILE_WRAP),</span>
+<span class="fc" id="L289">                orDefault(xml.attribute(ThreeMFFormat.ATTR_FILTER), ThreeMFFormat.FILTER_AUTO));</span>
+<span class="fc" id="L290">        xml.skip();</span>
+<span class="fc" id="L291">        properties.put(key, new Texture(resource));</span>
+<span class="fc" id="L292">    }</span>
+
+    /**
+     * Reads a group of texture coordinates.
+     *
+     * @param xml cursor, at the start of the element.
+     * @throws IOException           if the coordinates cannot be staged.
+     * @throws GeometryDataException if it is invalid.
+     */
+    private void parseTextureGroup(final ThreeMFXml xml) throws IOException, GeometryDataException {
+<span class="fc" id="L302">        final var key = register(xml);</span>
+<span class="fc" id="L303">        final var textureKey = new ObjectKey(xml.getPartKey(), xml.requiredId(ThreeMFFormat.ATTR_TEX_ID));</span>
+<span class="fc bfc" id="L304" title="All 2 branches covered.">        if (!(properties.get(textureKey) instanceof Texture)) {</span>
+<span class="fc" id="L305">            throw xml.fail(&quot;The texture &quot; + textureKey.id() + DOES_NOT_EXIST);</span>
+        }
+<span class="fc" id="L307">        final var position = textureCoordinates.position();</span>
+<span class="fc" id="L308">        var count = 0L;</span>
+<span class="fc bfc" id="L309" title="All 2 branches covered.">        while (xml.nextChild()) {</span>
+<span class="pc bpc" id="L310" title="1 of 2 branches missed.">            if (xml.is(ThreeMFFormat.NS_MATERIALS, ThreeMFFormat.ELEMENT_TEX_2_COORD)) {</span>
+<span class="fc" id="L311">                textureCoordinates.putFloat(xml.requiredFloat(ThreeMFFormat.ATTR_U));</span>
+<span class="fc" id="L312">                textureCoordinates.putFloat(xml.requiredFloat(ThreeMFFormat.ATTR_V));</span>
+<span class="fc" id="L313">                count++;</span>
+            }
+<span class="fc" id="L315">            xml.skip();</span>
+        }
+<span class="fc" id="L317">        properties.put(key, new TextureGroup(textureKey, count, position));</span>
+<span class="fc" id="L318">    }</span>
+
+    /**
+     * Reads composite materials, which are read as the first of their base materials.
+     *
+     * @param xml cursor, at the start of the element.
+     * @throws GeometryDataException if it is invalid.
+     */
+    private void parseComposite(final ThreeMFXml xml) throws GeometryDataException {
+<span class="fc" id="L327">        final var key = register(xml);</span>
+<span class="fc" id="L328">        final var baseKey = new ObjectKey(xml.getPartKey(), xml.requiredId(ThreeMFFormat.ATTR_MATID));</span>
+<span class="fc" id="L329">        final var indices = xml.intList(ThreeMFFormat.ATTR_MATINDICES);</span>
+<span class="fc bfc" id="L330" title="All 2 branches covered.">        if (!(properties.get(baseKey) instanceof BaseMaterials base)) {</span>
+<span class="fc" id="L331">            throw xml.fail(&quot;The base materials &quot; + baseKey.id() + &quot; do not exist&quot;);</span>
+        }
+<span class="pc bpc" id="L333" title="1 of 6 branches missed.">        if (indices.length == 0 || indices[0] &lt; 0 || indices[0] &gt;= base.materials().size()) {</span>
+<span class="fc" id="L334">            throw xml.fail(&quot;The first index of the base materials is out of range&quot;);</span>
+        }
+<span class="fc" id="L336">        var count = 0L;</span>
+<span class="fc bfc" id="L337" title="All 2 branches covered.">        while (xml.nextChild()) {</span>
+<span class="pc bpc" id="L338" title="1 of 2 branches missed.">            if (xml.is(ThreeMFFormat.NS_MATERIALS, ThreeMFFormat.ELEMENT_COMPOSITE)) {</span>
+<span class="fc" id="L339">                count++;</span>
+            }
+<span class="fc" id="L341">            xml.skip();</span>
+        }
+<span class="fc" id="L343">        properties.put(key, new CompositeMaterials(baseKey, indices[0], count));</span>
+<span class="fc" id="L344">    }</span>
+
+    /**
+     * Reads multiproperties, staging one entry (base material, texture coordinates and color) for each of them.
+     *
+     * @param xml cursor, at the start of the element.
+     * @throws IOException           if the entries cannot be staged.
+     * @throws GeometryDataException if it is invalid.
+     */
+    private void parseMultiProperties(final ThreeMFXml xml) throws IOException, GeometryDataException {
+<span class="fc" id="L354">        final var key = register(xml);</span>
+<span class="fc" id="L355">        final var layers = readLayers(xml);</span>
+<span class="fc" id="L356">        final var staging = new ChunkStaging();</span>
+        try {
+<span class="fc" id="L358">            staging.begin();</span>
+<span class="fc" id="L359">            var count = 0L;</span>
+<span class="fc bfc" id="L360" title="All 2 branches covered.">            while (xml.nextChild()) {</span>
+                // The 3MF Consortium samples (multiprop-*.3mf) write the entries in the core namespace instead of that
+                // of the materials extension, so both are accepted.
+<span class="fc bfc" id="L363" title="All 2 branches covered.">                if (xml.is(ThreeMFFormat.NS_MATERIALS, ThreeMFFormat.ELEMENT_MULTI)</span>
+<span class="pc bpc" id="L364" title="1 of 2 branches missed.">                        || xml.is(ThreeMFFormat.NS_CORE, ThreeMFFormat.ELEMENT_MULTI)) {</span>
+<span class="fc" id="L365">                    layers.stage(xml, staging);</span>
+<span class="fc" id="L366">                    count++;</span>
+                }
+<span class="fc" id="L368">                xml.skip();</span>
+            }
+<span class="fc" id="L370">            staging.end();</span>
+<span class="fc" id="L371">            properties.put(key, new MultiProperties(layers.baseKey(), layers.textureKey(), layers.colorKey(), count,</span>
+                    staging));
+<span class="fc" id="L373">        } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L374">            staging.close();</span>
+<span class="fc" id="L375">            throw e;</span>
+<span class="fc" id="L376">        }</span>
+<span class="fc" id="L377">    }</span>
+
+    /**
+     * Reads the layers of multiproperties and decides which are used.
+     *
+     * @param xml cursor, at the start of the element.
+     * @return layers.
+     * @throws GeometryDataException if a layer is not a property group.
+     */
+    private Layers readLayers(final ThreeMFXml xml) throws GeometryDataException {
+<span class="fc" id="L387">        final var pids = xml.intList(ThreeMFFormat.ATTR_PIDS);</span>
+<span class="fc bfc" id="L388" title="All 2 branches covered.">        if (pids.length == 0) {</span>
+<span class="fc" id="L389">            throw xml.fail(&quot;The multiproperties have no layers&quot;);</span>
+        }
+<span class="fc" id="L391">        final var layers = new Layers(pids.length);</span>
+<span class="fc bfc" id="L392" title="All 2 branches covered.">        for (var i = 0; i &lt; pids.length; i++) {</span>
+<span class="fc" id="L393">            final var layerKey = new ObjectKey(xml.getPartKey(), pids[i]);</span>
+<span class="fc" id="L394">            final var property = properties.get(layerKey);</span>
+<span class="fc bfc" id="L395" title="All 2 branches covered.">            if (property == null) {</span>
+<span class="fc" id="L396">                throw xml.fail(&quot;The layer &quot; + pids[i] + DOES_NOT_EXIST);</span>
+            }
+<span class="fc bfc" id="L398" title="All 5 branches covered.">            switch (property) {</span>
+<span class="fc" id="L399">                case BaseMaterials base -&gt; {</span>
+<span class="fc bfc" id="L400" title="All 2 branches covered.">                    if (layers.baseLayer &lt; 0) {</span>
+<span class="fc" id="L401">                        layers.baseLayer = i;</span>
+<span class="fc" id="L402">                        layers.baseKey = layerKey;</span>
+<span class="fc" id="L403">                        layers.baseSize = base.materials().size();</span>
+                    } else {
+<span class="fc" id="L405">                        repairedFeatures.add(GeometryFeature.MATERIALS);</span>
+                    }
+<span class="fc" id="L407">                }</span>
+<span class="fc" id="L408">                case CompositeMaterials composite -&gt; {</span>
+<span class="fc bfc" id="L409" title="All 2 branches covered.">                    if (layers.baseLayer &lt; 0) {</span>
+<span class="fc" id="L410">                        layers.baseLayer = i;</span>
+<span class="fc" id="L411">                        layers.baseKey = composite.baseMaterials();</span>
+<span class="fc" id="L412">                        layers.baseSize = composite.count();</span>
+<span class="fc" id="L413">                        layers.fixedBase = composite.baseIndex();</span>
+                    } else {
+<span class="fc" id="L415">                        repairedFeatures.add(GeometryFeature.MATERIALS);</span>
+                    }
+<span class="fc" id="L417">                }</span>
+<span class="fc" id="L418">                case ColorGroup group -&gt; {</span>
+<span class="fc bfc" id="L419" title="All 2 branches covered.">                    if (layers.colorLayer &lt; 0) {</span>
+<span class="fc" id="L420">                        layers.colorLayer = i;</span>
+<span class="fc" id="L421">                        layers.colorKey = layerKey;</span>
+<span class="fc" id="L422">                        layers.colorSize = group.count();</span>
+                    } else {
+<span class="fc" id="L424">                        repairedFeatures.add(GeometryFeature.VERTEX_COLORS);</span>
+                    }
+<span class="fc" id="L426">                }</span>
+<span class="fc" id="L427">                case TextureGroup group -&gt; {</span>
+<span class="fc bfc" id="L428" title="All 2 branches covered.">                    if (layers.textureLayer &lt; 0) {</span>
+<span class="fc" id="L429">                        layers.textureLayer = i;</span>
+<span class="fc" id="L430">                        layers.textureKey = layerKey;</span>
+<span class="fc" id="L431">                        layers.textureSize = group.count();</span>
+                    } else {
+<span class="fc" id="L433">                        repairedFeatures.add(GeometryFeature.TEXTURES);</span>
+                    }
+<span class="fc" id="L435">                }</span>
+<span class="fc" id="L436">                default -&gt; throw xml.fail(RESOURCE + pids[i] + &quot; is not a property group&quot;);</span>
+            }
+        }
+<span class="fc" id="L439">        return layers;</span>
+    }
+
+    /**
+     * Reads the identifier of the current resource, which must be unique.
+     *
+     * @param xml cursor, at the start of the element.
+     * @return key of the resource.
+     * @throws GeometryDataException if the identifier is missing, invalid or repeated.
+     */
+    private static ObjectKey register(final ThreeMFXml xml) throws GeometryDataException {
+<span class="fc" id="L450">        final var id = xml.requiredId(ThreeMFFormat.ATTR_ID);</span>
+<span class="fc" id="L451">        xml.registerId(id);</span>
+<span class="fc" id="L452">        return new ObjectKey(xml.getPartKey(), id);</span>
+    }
+
+    /**
+     * Parses a color.
+     *
+     * @param xml  cursor, for the errors.
+     * @param text text with the form {@code #RRGGBB} or {@code #RRGGBBAA}.
+     * @return red, green, blue and alpha, between 0 and 255.
+     * @throws GeometryDataException if the text is not a color.
+     */
+    private static int[] parseColor(final ThreeMFXml xml, final String text) throws GeometryDataException {
+<span class="fc" id="L464">        final var value = text.strip();</span>
+<span class="pc bpc" id="L465" title="1 of 2 branches missed.">        final var digits = value.startsWith(HASH) ? value.substring(1) : value;</span>
+<span class="fc bfc" id="L466" title="All 4 branches covered.">        if (digits.length() != COLOR_DIGITS &amp;&amp; digits.length() != COLOR_DIGITS_WITH_ALPHA) {</span>
+<span class="fc" id="L467">            throw xml.fail(INVALID_COLOR + text);</span>
+        }
+<span class="fc" id="L469">        final var result = new int[]{0, 0, 0, OPAQUE};</span>
+        try {
+<span class="fc bfc" id="L471" title="All 2 branches covered.">            for (var i = 0; i &lt; digits.length() / COMPONENT_DIGITS; i++) {</span>
+<span class="fc" id="L472">                result[i] = Integer.parseInt(digits.substring(i * COMPONENT_DIGITS, (i + 1) * COMPONENT_DIGITS),</span>
+                        HEXADECIMAL);
+            }
+<span class="fc" id="L475">        } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L476">            throw xml.fail(INVALID_COLOR + text, e);</span>
+<span class="fc" id="L477">        }</span>
+<span class="fc" id="L478">        return result;</span>
+    }
+
+    /**
+     * Gets a value or a default.
+     *
+     * @param value        value, which can be null.
+     * @param defaultValue value to be used instead of null.
+     * @return value or default.
+     */
+    private static String orDefault(final String value, final String defaultValue) {
+<span class="fc bfc" id="L489" title="All 2 branches covered.">        return value != null ? value : defaultValue;</span>
+    }
+
+    /**
+     * Entries of multiproperties already read.
+     */
+    private static final class Window {
+
+        /**
+         * Index of the first entry.
+         */
+        private final int start;
+
+        /**
+         * Number of entries.
+         */
+        private final int count;
+
+        /**
+         * Values of the entries.
+         */
+        private final int[] values;
+
+        /**
+         * Constructor.
+         *
+         * @param start  index of the first entry.
+         * @param count  number of entries.
+         * @param values values of the entries.
+         */
+<span class="fc" id="L519">        Window(final int start, final int count, final int[] values) {</span>
+<span class="fc" id="L520">            this.start = start;</span>
+<span class="fc" id="L521">            this.count = count;</span>
+<span class="fc" id="L522">            this.values = values;</span>
+<span class="fc" id="L523">        }</span>
+    }
+
+    /**
+     * Layers of multiproperties and the first one of each kind.
+     */
+    private static final class Layers {
+
+        /**
+         * Number of layers of each entry.
+         */
+        private final int size;
+
+        /**
+         * Index of the layer of base materials, or -1.
+         */
+<span class="fc" id="L539">        private int baseLayer = -1;</span>
+
+        /**
+         * Index of the layer of colors, or -1.
+         */
+<span class="fc" id="L544">        private int colorLayer = -1;</span>
+
+        /**
+         * Index of the layer of texture coordinates, or -1.
+         */
+<span class="fc" id="L549">        private int textureLayer = -1;</span>
+
+        /**
+         * Key of the base materials.
+         */
+        private ObjectKey baseKey;
+
+        /**
+         * Key of the colors.
+         */
+        private ObjectKey colorKey;
+
+        /**
+         * Key of the texture coordinates.
+         */
+        private ObjectKey textureKey;
+
+        /**
+         * Number of base materials, or of composites.
+         */
+        private long baseSize;
+
+        /**
+         * Number of colors.
+         */
+        private long colorSize;
+
+        /**
+         * Number of texture coordinates.
+         */
+        private long textureSize;
+
+        /**
+         * Index of the base material when the layer is a composite, or -1.
+         */
+<span class="fc" id="L584">        private int fixedBase = -1;</span>
+
+        /**
+         * Constructor.
+         *
+         * @param size number of layers.
+         */
+<span class="fc" id="L591">        Layers(final int size) {</span>
+<span class="fc" id="L592">            this.size = size;</span>
+<span class="fc" id="L593">        }</span>
+
+        /**
+         * Gets the key of the base materials.
+         *
+         * @return key, or null.
+         */
+        ObjectKey baseKey() {
+<span class="fc" id="L601">            return baseKey;</span>
+        }
+
+        /**
+         * Gets the key of the colors.
+         *
+         * @return key, or null.
+         */
+        ObjectKey colorKey() {
+<span class="fc" id="L610">            return colorKey;</span>
+        }
+
+        /**
+         * Gets the key of the texture coordinates.
+         *
+         * @return key, or null.
+         */
+        ObjectKey textureKey() {
+<span class="fc" id="L619">            return textureKey;</span>
+        }
+
+        /**
+         * Reads an entry and stages its base material, texture coordinates and color.
+         *
+         * @param xml     cursor, at the start of the entry.
+         * @param staging staging of the entries.
+         * @throws IOException           if the entry cannot be staged.
+         * @throws GeometryDataException if the entry is invalid.
+         */
+        void stage(final ThreeMFXml xml, final ChunkStaging staging) throws IOException, GeometryDataException {
+            // as the specification requires, missing indices are zero and extra ones are ignored
+<span class="fc" id="L632">            final var indices = Arrays.copyOf(xml.intList(ThreeMFFormat.ATTR_PINDICES), size);</span>
+<span class="fc bfc" id="L633" title="All 2 branches covered.">            final var checkedBase = baseLayer &lt; 0 ? ThreeMFModel.NO_PROPERTY</span>
+<span class="fc" id="L634">                    : check(xml, indices[baseLayer], baseSize);</span>
+<span class="fc bfc" id="L635" title="All 2 branches covered.">            final var base = fixedBase &gt;= 0 ? fixedBase : checkedBase;</span>
+<span class="fc bfc" id="L636" title="All 2 branches covered.">            final var texture = textureLayer &lt; 0 ? ThreeMFModel.NO_PROPERTY</span>
+<span class="fc" id="L637">                    : check(xml, indices[textureLayer], textureSize);</span>
+<span class="fc bfc" id="L638" title="All 2 branches covered.">            final var color = colorLayer &lt; 0 ? ThreeMFModel.NO_PROPERTY : check(xml, indices[colorLayer], colorSize);</span>
+<span class="fc" id="L639">            staging.putInt(base);</span>
+<span class="fc" id="L640">            staging.putInt(texture);</span>
+<span class="fc" id="L641">            staging.putInt(color);</span>
+<span class="fc" id="L642">        }</span>
+
+        /**
+         * Checks an index.
+         *
+         * @param xml   cursor, for the errors.
+         * @param index index.
+         * @param count number of elements.
+         * @return the index.
+         * @throws GeometryDataException if the index is out of range.
+         */
+        private static int check(final ThreeMFXml xml, final int index, final long count) throws GeometryDataException {
+<span class="pc bpc" id="L654" title="1 of 4 branches missed.">            if (index &lt; 0 || index &gt;= count) {</span>
+<span class="fc" id="L655">                throw xml.fail(&quot;Property index &quot; + index + &quot; is out of range&quot;);</span>
+            }
+<span class="fc" id="L657">            return index;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,870 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>COLLADAAnimationBuilder.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.collada</a> &gt; <span class="el_source">COLLADAAnimationBuilder.java</span></div><h1>COLLADAAnimationBuilder.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.collada;
+
+import com.irurueta.geometry.io.Animation;
+import com.irurueta.geometry.io.AnimationChannel;
+import com.irurueta.geometry.io.AnimationTarget;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.TransformOperation;
+import com.irurueta.geometry.io.internal.collada.COLLADAAnimationParser.AnimationNode;
+import com.irurueta.geometry.io.internal.collada.COLLADAAnimationParser.Channel;
+import com.irurueta.geometry.io.internal.collada.COLLADAAnimationParser.Clip;
+import com.irurueta.geometry.io.internal.collada.COLLADAAnimationParser.Keyframes;
+import com.irurueta.geometry.io.internal.collada.COLLADAModel.Camera;
+import com.irurueta.geometry.io.internal.collada.COLLADAModel.CameraType;
+import com.irurueta.geometry.io.internal.collada.COLLADAModel.Effect;
+import com.irurueta.geometry.io.internal.collada.COLLADATargetResolver.CameraTarget;
+import com.irurueta.geometry.io.internal.collada.COLLADATargetResolver.EffectTarget;
+import com.irurueta.geometry.io.internal.collada.COLLADATargetResolver.MorphTarget;
+import com.irurueta.geometry.io.internal.collada.COLLADATargetResolver.NodeTarget;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.NavigableMap;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.stream.IntStream;
+
+/**
+ * Turns the animations and clips of a COLLADA document into those of a {@link COLLADAHierarchy}.
+ * &lt;ul&gt;
+ *     &lt;li&gt;A channel of the document gives one channel of the scene for each copy of an animated node, for each
+ *     material that uses an animated effect, for each node that has the weights of an animated morph controller, or
+ *     for an animated camera. They share their keyframes.&lt;/li&gt;
+ *     &lt;li&gt;Channels whose target does not exist or is not part of the scene are skipped, as are those of values that
+ *     have no effect: the alpha of colors, and the values of {@code transparent} that do not give the opacity.&lt;/li&gt;
+ *     &lt;li&gt;Angles are converted to radians, and whole matrices from rows to columns. The angle of a rotation whose
+ *     axis cannot be normalised is ignored when it is animated on its own.&lt;/li&gt;
+ *     &lt;li&gt;There is an animation for each clip, with times shifted so that it starts at 0, and another one for the
+ *     animations that no clip uses. Without clips there is a single animation. A document without any channel that
+ *     can be used gives no animations.&lt;/li&gt;
+ * &lt;/ul&gt;
+ * Animations of properties that cannot be represented are rejected: both {@code transparency} and
+ * {@code transparent}, or several members of a {@code transparent} color with {@code RGB_ZERO}; a field of view of a
+ * camera that has both {@code xfov} and {@code yfov}; and the {@code aspect_ratio} of an orthographic camera, or of a
+ * perspective one that has both fields of view.
+ * &lt;p&gt;
+ * Memory is bounded: the number of channels is limited, as is the total size of the keyframes of the channels that are
+ * not shared, which grows when clips cut the same keyframes. Instances of this class are not thread safe.
+ */
+final class COLLADAAnimationBuilder {
+
+    /**
+     * Maximum number of channels of all the animations of a document.
+     */
+    static final int MAX_CHANNELS = 1_000_000;
+
+    /**
+     * Number of components of a color without alpha.
+     */
+    private static final int RGB_COMPONENTS = 3;
+
+    /**
+     * Index of the alpha of a color.
+     */
+    private static final int ALPHA = 3;
+
+    /**
+     * Number of rows and columns of a matrix.
+     */
+    private static final int MATRIX_SIZE = 4;
+
+    /**
+     * Number of values of a matrix.
+     */
+    private static final int MATRIX_VALUES = MATRIX_SIZE * MATRIX_SIZE;
+
+    /**
+     * Position of the angle among the values of an axis rotation.
+     */
+    private static final int ROTATION_ANGLE = 3;
+
+    /**
+     * Radians in a degree.
+     */
+    private static final double RADIANS_PER_DEGREE = Math.PI / 180.0;
+
+    /**
+     * Start of the messages that identify the animation.
+     */
+    private static final String ANIMATION_PREFIX = &quot;animation &quot;;
+
+    /**
+     * Start of the messages that identify the target.
+     */
+    private static final String TARGET_PREFIX = &quot;: the target &quot;;
+
+    /**
+     * Start of the messages that identify a clip.
+     */
+    private static final String CLIP_PREFIX = &quot;clip &quot;;
+
+    /**
+     * Parser of the animations.
+     */
+    private final COLLADAAnimationParser parser;
+
+    /**
+     * Document.
+     */
+    private final COLLADAModel model;
+
+    /**
+     * Hierarchy to which the animations are added.
+     */
+    private final COLLADAHierarchy hierarchy;
+
+    /**
+     * Maximum number of channels.
+     */
+    private final int maxChannels;
+
+    /**
+     * Resolver of targets.
+     */
+    private final COLLADATargetResolver resolver;
+
+    /**
+     * Curves of the keyframes, before transforming them.
+     */
+<span class="fc" id="L147">    private final Map&lt;Keyframes, COLLADACurveBuilder.Curve&gt; curves = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Channels that have been created, which other targets can share.
+     */
+<span class="fc" id="L152">    private final Map&lt;ChannelKey, AnimationChannel&gt; channels = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Number of values of the keyframes of the curves.
+     */
+    private long curveValues;
+
+    /**
+     * Number of values of the keyframes of the created channels.
+     */
+    private long channelValues;
+
+    /**
+     * Number of channels of all the animations.
+     */
+    private int channelCount;
+
+    /**
+     * Constructor.
+     *
+     * @param parser      parser of the animations.
+     * @param model       document.
+     * @param hierarchy   hierarchy of the document.
+     * @param maxChannels maximum number of channels.
+     */
+    private COLLADAAnimationBuilder(final COLLADAAnimationParser parser, final COLLADAModel model,
+<span class="fc" id="L178">                                    final COLLADAHierarchy hierarchy, final int maxChannels) {</span>
+<span class="fc" id="L179">        this.parser = parser;</span>
+<span class="fc" id="L180">        this.model = model;</span>
+<span class="fc" id="L181">        this.hierarchy = hierarchy;</span>
+<span class="fc" id="L182">        this.maxChannels = maxChannels;</span>
+<span class="fc" id="L183">        resolver = new COLLADATargetResolver(model);</span>
+<span class="fc" id="L184">    }</span>
+
+    /**
+     * Adds the animations of a document to the scene of its hierarchy.
+     *
+     * @param parser    parser that has read the whole document.
+     * @param model     document, read with animated reading enabled.
+     * @param hierarchy hierarchy of the document.
+     * @throws GeometryDataException if keyframes are wrong or use an unsupported interpolation, a value is animated
+     *                               twice in an animation or in a way that cannot be represented, a clip is wrong, or
+     *                               there are too many channels or keyframes.
+     */
+    static void build(final COLLADAAnimationParser parser, final COLLADAModel model,
+                      final COLLADAHierarchy hierarchy) throws GeometryDataException {
+<span class="fc" id="L198">        build(parser, model, hierarchy, MAX_CHANNELS);</span>
+<span class="fc" id="L199">    }</span>
+
+    /**
+     * Adds the animations of a document to the scene of its hierarchy, with a limit of channels.
+     *
+     * @param parser      parser that has read the whole document.
+     * @param model       document, read with animated reading enabled.
+     * @param hierarchy   hierarchy of the document.
+     * @param maxChannels maximum number of channels of all the animations.
+     * @throws GeometryDataException if the animations cannot be built.
+     */
+    static void build(final COLLADAAnimationParser parser, final COLLADAModel model,
+                      final COLLADAHierarchy hierarchy, final int maxChannels) throws GeometryDataException {
+<span class="fc" id="L212">        new COLLADAAnimationBuilder(parser, model, hierarchy, maxChannels).addAnimations();</span>
+<span class="fc" id="L213">    }</span>
+
+    /**
+     * Adds the animations.
+     *
+     * @throws GeometryDataException if they cannot be built.
+     */
+    private void addAnimations() throws GeometryDataException {
+<span class="fc" id="L221">        final var entries = new IdentityHashMap&lt;AnimationNode, Entry&gt;();</span>
+<span class="fc" id="L222">        final var roots = new ArrayList&lt;Entry&gt;();</span>
+<span class="fc bfc" id="L223" title="All 2 branches covered.">        for (final var animation : parser.getAnimations()) {</span>
+<span class="fc" id="L224">            final var entry = entryOf(animation, entries);</span>
+<span class="fc bfc" id="L225" title="All 2 branches covered.">            if (entry != null) {</span>
+<span class="fc" id="L226">                roots.add(entry);</span>
+            }
+<span class="fc" id="L228">        }</span>
+
+<span class="fc" id="L230">        final var used = Collections.&lt;Entry&gt;newSetFromMap(new IdentityHashMap&lt;&gt;());</span>
+<span class="fc" id="L231">        final var clips = parser.getClips();</span>
+<span class="fc bfc" id="L232" title="All 2 branches covered.">        for (final var clip : clips) {</span>
+<span class="fc bfc" id="L233" title="All 2 branches covered.">            addClip(clip, entries, used, !roots.isEmpty());</span>
+<span class="fc" id="L234">        }</span>
+
+<span class="fc" id="L236">        final var remaining = new ArrayList&lt;Template&gt;();</span>
+<span class="fc bfc" id="L237" title="All 2 branches covered.">        for (final var root : roots) {</span>
+<span class="fc" id="L238">            collect(root, used, remaining);</span>
+<span class="fc" id="L239">        }</span>
+<span class="fc bfc" id="L240" title="All 2 branches covered.">        if (!remaining.isEmpty()) {</span>
+<span class="fc" id="L241">            final var content = new Content();</span>
+<span class="fc bfc" id="L242" title="All 2 branches covered.">            for (final var template : remaining) {</span>
+<span class="fc" id="L243">                content.add(template, Double.NaN, Double.NaN);</span>
+<span class="fc" id="L244">            }</span>
+<span class="fc" id="L245">            hierarchy.getSceneBuilder().addAnimation(new Animation(null, content.result));</span>
+        }
+<span class="fc" id="L247">    }</span>
+
+    /**
+     * Adds the animation of a clip.
+     *
+     * @param clip     clip.
+     * @param entries  entries of the animations.
+     * @param used     entries that are used by a clip, to which those of this one are added.
+     * @param animated whether the document has any channel that can be used.
+     * @throws GeometryDataException if the clip is wrong or its animation cannot be built.
+     */
+    private void addClip(final Clip clip, final Map&lt;AnimationNode, Entry&gt; entries, final Set&lt;Entry&gt; used,
+                         final boolean animated) throws GeometryDataException {
+<span class="fc" id="L260">        final var start = clip.start();</span>
+<span class="fc" id="L261">        var end = clip.end();</span>
+<span class="fc bfc" id="L262" title="All 2 branches covered.">        if (end &lt; start) {</span>
+<span class="fc" id="L263">            throw new GeometryDataException(CLIP_PREFIX + clip.name() + &quot;: end &quot; + end + &quot; is lower than start &quot;</span>
+                    + start);
+        }
+
+<span class="fc" id="L267">        final var templates = new ArrayList&lt;Template&gt;();</span>
+<span class="fc" id="L268">        final var visited = Collections.&lt;Entry&gt;newSetFromMap(new IdentityHashMap&lt;&gt;());</span>
+<span class="fc bfc" id="L269" title="All 2 branches covered.">        for (final var id : clip.animations()) {</span>
+<span class="fc" id="L270">            final var entry = entries.get(parser.getAnimation(id));</span>
+<span class="fc bfc" id="L271" title="All 2 branches covered.">            if (entry != null) {</span>
+<span class="fc" id="L272">                collect(entry, visited, templates);</span>
+            }
+<span class="fc" id="L274">        }</span>
+<span class="fc" id="L275">        used.addAll(visited);</span>
+<span class="fc bfc" id="L276" title="All 2 branches covered.">        if (!animated) {</span>
+<span class="fc" id="L277">            return;</span>
+        }
+
+<span class="fc bfc" id="L280" title="All 2 branches covered.">        if (Double.isNaN(end)) {</span>
+<span class="fc" id="L281">            end = start;</span>
+<span class="fc bfc" id="L282" title="All 2 branches covered.">            for (final var template : templates) {</span>
+<span class="fc" id="L283">                end = Math.max(end, template.curve().getLastTime());</span>
+<span class="fc" id="L284">            }</span>
+        }
+<span class="fc" id="L286">        final var duration = end - start;</span>
+<span class="fc bfc" id="L287" title="All 2 branches covered.">        if (!Double.isFinite(duration)) {</span>
+<span class="fc" id="L288">            throw new GeometryDataException(CLIP_PREFIX + clip.name() + &quot;: its duration is not finite&quot;);</span>
+        }
+<span class="fc" id="L290">        final var content = new Content();</span>
+<span class="fc bfc" id="L291" title="All 2 branches covered.">        for (final var template : templates) {</span>
+<span class="fc" id="L292">            content.add(template, start, end);</span>
+<span class="fc" id="L293">        }</span>
+<span class="fc" id="L294">        hierarchy.getSceneBuilder().addAnimation(new Animation(clip.name(), content.result, duration));</span>
+<span class="fc" id="L295">    }</span>
+
+    /**
+     * Resolves the channels of an animation and of those that it contains.
+     *
+     * @param animation animation.
+     * @param entries   entries of the animations, to which those of this one are added.
+     * @return entry, or null if neither the animation nor those that it contains have a channel that can be used.
+     * @throws GeometryDataException if keyframes are wrong or cannot be represented.
+     */
+    private Entry entryOf(final AnimationNode animation, final Map&lt;AnimationNode, Entry&gt; entries)
+            throws GeometryDataException {
+<span class="fc" id="L307">        final var templates = new ArrayList&lt;Template&gt;();</span>
+<span class="fc bfc" id="L308" title="All 2 branches covered.">        for (final var channel : animation.channels()) {</span>
+<span class="fc" id="L309">            addTemplates(channel, templates);</span>
+<span class="fc" id="L310">        }</span>
+<span class="fc" id="L311">        final var children = new ArrayList&lt;Entry&gt;();</span>
+<span class="fc bfc" id="L312" title="All 2 branches covered.">        for (final var child : animation.animations()) {</span>
+<span class="fc" id="L313">            final var entry = entryOf(child, entries);</span>
+<span class="fc bfc" id="L314" title="All 2 branches covered.">            if (entry != null) {</span>
+<span class="fc" id="L315">                children.add(entry);</span>
+            }
+<span class="fc" id="L317">        }</span>
+<span class="fc bfc" id="L318" title="All 4 branches covered.">        if (templates.isEmpty() &amp;&amp; children.isEmpty()) {</span>
+<span class="fc" id="L319">            return null;</span>
+        }
+        // chains of animations without channels are skipped, so that walking costs what the channels do
+<span class="fc bfc" id="L322" title="All 4 branches covered.">        final var result = templates.isEmpty() &amp;&amp; children.size() == 1</span>
+<span class="fc" id="L323">                ? children.getFirst() : new Entry(templates, children);</span>
+<span class="fc" id="L324">        entries.put(animation, result);</span>
+<span class="fc" id="L325">        return result;</span>
+    }
+
+    /**
+     * Adds what a channel of the document animates.
+     *
+     * @param channel   channel.
+     * @param templates templates to which those of the channel are added.
+     * @throws GeometryDataException if keyframes are wrong or cannot be represented.
+     */
+    private void addTemplates(final Channel channel, final List&lt;Template&gt; templates) throws GeometryDataException {
+<span class="fc" id="L336">        final var target = resolver.resolve(channel.target()).orElse(null);</span>
+<span class="fc bfc" id="L337" title="All 2 branches covered.">        if (target instanceof NodeTarget node) {</span>
+<span class="fc" id="L338">            addNodeTemplate(channel, node, templates);</span>
+<span class="fc bfc" id="L339" title="All 2 branches covered.">        } else if (target instanceof EffectTarget effect) {</span>
+<span class="fc" id="L340">            addEffectTemplates(channel, effect, templates);</span>
+<span class="fc bfc" id="L341" title="All 2 branches covered.">        } else if (target instanceof CameraTarget camera) {</span>
+<span class="fc" id="L342">            addCameraTemplates(channel, camera, templates);</span>
+<span class="fc bfc" id="L343" title="All 2 branches covered.">        } else if (target instanceof MorphTarget morph) {</span>
+<span class="fc" id="L344">            addMorphTemplate(channel, morph, templates);</span>
+        }
+<span class="fc" id="L346">    }</span>
+
+    /**
+     * Adds the animation of values of an operation of a node.
+     *
+     * @param channel   channel.
+     * @param target    animated values.
+     * @param templates templates.
+     * @throws GeometryDataException if keyframes are wrong.
+     */
+    private void addNodeTemplate(final Channel channel, final NodeTarget target, final List&lt;Template&gt; templates)
+            throws GeometryDataException {
+<span class="fc" id="L358">        final var node = target.node();</span>
+<span class="fc" id="L359">        final var copies = hierarchy.getNodeCopies(node.id());</span>
+<span class="fc bfc" id="L360" title="All 2 branches covered.">        if (copies.isEmpty()) {</span>
+<span class="fc" id="L361">            return;</span>
+        }
+<span class="fc" id="L363">        final var type = node.operations().get(target.operation()).getType();</span>
+<span class="fc" id="L364">        final var first = target.first();</span>
+<span class="fc" id="L365">        final var count = target.count();</span>
+<span class="fc bfc" id="L366" title="All 3 branches covered.">        final var angle = switch (type) {</span>
+<span class="fc" id="L367">            case AXIS_ROTATION -&gt; ROTATION_ANGLE - first;</span>
+<span class="fc" id="L368">            case SKEW -&gt; -first;</span>
+<span class="fc" id="L369">            default -&gt; -1;</span>
+        };
+        // an angle without an axis does nothing
+<span class="fc bfc" id="L372" title="All 6 branches covered.">        if (count == 1 &amp;&amp; angle == 0 &amp;&amp; node.nullRotations().containsKey(target.operation())) {</span>
+<span class="fc" id="L373">            return;</span>
+        }
+
+<span class="fc" id="L376">        final var curve = curve(channel, count);</span>
+<span class="fc" id="L377">        List&lt;Integer&gt; order = null;</span>
+<span class="fc" id="L378">        List&lt;Double&gt; factors = null;</span>
+<span class="fc bfc" id="L379" title="All 4 branches covered.">        if (type == TransformOperation.Type.MATRIX &amp;&amp; count == MATRIX_VALUES) {</span>
+            // the document writes matrices by rows
+<span class="fc" id="L381">            order = IntStream.range(0, MATRIX_VALUES)</span>
+<span class="fc" id="L382">                    .mapToObj(i -&gt; i % MATRIX_SIZE * MATRIX_SIZE + i / MATRIX_SIZE)</span>
+<span class="fc" id="L383">                    .toList();</span>
+        }
+<span class="fc bfc" id="L385" title="All 4 branches covered.">        if (angle &gt;= 0 &amp;&amp; angle &lt; count) {</span>
+<span class="fc" id="L386">            factors = IntStream.range(0, count)</span>
+<span class="fc bfc" id="L387" title="All 2 branches covered.">                    .mapToObj(i -&gt; i == angle ? RADIANS_PER_DEGREE : 1.0)</span>
+<span class="fc" id="L388">                    .toList();</span>
+        }
+<span class="fc" id="L390">        final var base = AnimationTarget.ofOperation(copies.getFirst(), target.operation(), first, count);</span>
+<span class="fc" id="L391">        templates.add(new Template(channel, curve, new Transform(order, factors, null), base, copies));</span>
+<span class="fc" id="L392">    }</span>
+
+    /**
+     * Adds the animation of weights of a morph controller, for the nodes that have them.
+     *
+     * @param channel   channel.
+     * @param target    animated weights.
+     * @param templates templates.
+     * @throws GeometryDataException if keyframes are wrong.
+     */
+    private void addMorphTemplate(final Channel channel, final MorphTarget target, final List&lt;Template&gt; templates)
+            throws GeometryDataException {
+<span class="fc" id="L404">        final var nodes = hierarchy.getMorphNodes(target.controller());</span>
+<span class="fc bfc" id="L405" title="All 2 branches covered.">        if (nodes.isEmpty()) {</span>
+<span class="fc" id="L406">            return;</span>
+        }
+<span class="fc" id="L408">        final var curve = curve(channel, target.count());</span>
+<span class="fc" id="L409">        final var base = AnimationTarget.ofMorphWeights(nodes.getFirst(), target.first(), target.count());</span>
+<span class="fc" id="L410">        templates.add(new Template(channel, curve, new Transform(null, null, null), base, nodes));</span>
+<span class="fc" id="L411">    }</span>
+
+    /**
+     * Adds the animation of values of an effect, for the materials that use it.
+     *
+     * @param channel   channel.
+     * @param target    animated values.
+     * @param templates templates.
+     * @throws GeometryDataException if keyframes are wrong or cannot be represented.
+     */
+    private void addEffectTemplates(final Channel channel, final EffectTarget target, final List&lt;Template&gt; templates)
+            throws GeometryDataException {
+<span class="fc" id="L423">        final var materials = hierarchy.getEffectMaterials(target.effect());</span>
+<span class="fc bfc" id="L424" title="All 2 branches covered.">        if (materials.isEmpty()) {</span>
+<span class="fc" id="L425">            return;</span>
+        }
+<span class="fc" id="L427">        final var effect = model.getEffects().get(target.effect());</span>
+<span class="fc bfc" id="L428" title="All 2 branches covered.">        for (final var name : target.properties()) {</span>
+<span class="fc bfc" id="L429" title="All 3 branches covered.">            switch (name) {</span>
+<span class="fc" id="L430">                case COLLADAModel.TRANSPARENCY -&gt; addTransparencyTemplate(channel, target, effect, materials,</span>
+                        templates);
+<span class="fc" id="L432">                case COLLADAModel.TRANSPARENT -&gt; addTransparentTemplate(channel, target, effect, materials, templates);</span>
+<span class="fc" id="L433">                default -&gt; addColorTemplate(channel, target, effect, name, materials, templates);</span>
+            }
+<span class="fc" id="L435">        }</span>
+<span class="fc" id="L436">    }</span>
+
+    /**
+     * Adds the animation of a color of materials. The alpha is ignored.
+     *
+     * @param channel   channel.
+     * @param target    animated values.
+     * @param effect    effect.
+     * @param name      name of the shading property.
+     * @param materials materials that use the effect.
+     * @param templates templates.
+     * @throws GeometryDataException if keyframes are wrong.
+     */
+    private void addColorTemplate(final Channel channel, final EffectTarget target, final Effect effect,
+                                  final String name, final List&lt;Integer&gt; materials, final List&lt;Template&gt; templates)
+            throws GeometryDataException {
+<span class="fc" id="L452">        final var first = target.first();</span>
+<span class="fc" id="L453">        final var kept = Math.min(target.count(), RGB_COMPONENTS - first);</span>
+<span class="fc bfc" id="L454" title="All 4 branches covered.">        if (COLLADAMaterialBuilder.colorOf(effect, name) == null || kept &lt;= 0) {</span>
+<span class="fc" id="L455">            return;</span>
+        }
+<span class="fc bfc" id="L457" title="All 4 branches covered.">        final var property = switch (name) {</span>
+<span class="fc" id="L458">            case COLLADAModel.AMBIENT -&gt; AnimationChannel.Property.AMBIENT_COLOR;</span>
+<span class="fc" id="L459">            case COLLADAModel.DIFFUSE -&gt; AnimationChannel.Property.DIFFUSE_COLOR;</span>
+<span class="fc" id="L460">            case COLLADAModel.SPECULAR -&gt; AnimationChannel.Property.SPECULAR_COLOR;</span>
+<span class="fc" id="L461">            default -&gt; AnimationChannel.Property.EMISSIVE_COLOR;</span>
+        };
+<span class="fc" id="L463">        final var curve = curve(channel, target.count());</span>
+<span class="fc bfc" id="L464" title="All 2 branches covered.">        final var order = kept == target.count() ? null : IntStream.range(0, kept).boxed().toList();</span>
+<span class="fc" id="L465">        final var base = AnimationTarget.ofColor(property, materials.getFirst(), first, kept);</span>
+<span class="fc" id="L466">        templates.add(new Template(channel, curve, new Transform(order, null, null), base, materials));</span>
+<span class="fc" id="L467">    }</span>
+
+    /**
+     * Adds the animation of the opacity that the amount of transparency gives.
+     *
+     * @param channel   channel.
+     * @param target    animated values.
+     * @param effect    effect.
+     * @param materials materials that use the effect.
+     * @param templates templates.
+     * @throws GeometryDataException if keyframes are wrong.
+     */
+    private void addTransparencyTemplate(final Channel channel, final EffectTarget target, final Effect effect,
+                                         final List&lt;Integer&gt; materials, final List&lt;Template&gt; templates)
+            throws GeometryDataException {
+<span class="fc bfc" id="L482" title="All 2 branches covered.">        if (COLLADAMaterialBuilder.floatOf(effect, COLLADAModel.TRANSPARENCY) == null) {</span>
+<span class="fc" id="L483">            return;</span>
+        }
+<span class="fc" id="L485">        final var color = COLLADAMaterialBuilder.colorOf(effect, COLLADAModel.TRANSPARENT);</span>
+        final double factor;
+        final double offset;
+<span class="fc bfc" id="L488" title="All 2 branches covered.">        if (COLLADAMaterialBuilder.RGB_ZERO.equals(effect.opaque())) {</span>
+<span class="fc bfc" id="L489" title="All 2 branches covered.">            factor = color == null ? 0.0 : -COLLADAMaterialBuilder.luminance(color);</span>
+<span class="fc" id="L490">            offset = 1.0;</span>
+        } else {
+<span class="fc bfc" id="L492" title="All 2 branches covered.">            factor = color == null ? 1.0 : color[ALPHA];</span>
+<span class="fc" id="L493">            offset = 0.0;</span>
+        }
+<span class="fc" id="L495">        addOpacityTemplate(channel, curve(channel, target.count()),</span>
+<span class="fc" id="L496">                new Transform(null, List.of(factor), List.of(offset)), materials, templates);</span>
+<span class="fc" id="L497">    }</span>
+
+    /**
+     * Adds the animation of the opacity that the transparent color gives, if the animated values are used by it.
+     *
+     * @param channel   channel.
+     * @param target    animated values.
+     * @param effect    effect.
+     * @param materials materials that use the effect.
+     * @param templates templates.
+     * @throws GeometryDataException if keyframes are wrong or cannot be represented.
+     */
+    private void addTransparentTemplate(final Channel channel, final EffectTarget target, final Effect effect,
+                                        final List&lt;Integer&gt; materials, final List&lt;Template&gt; templates)
+            throws GeometryDataException {
+<span class="fc" id="L512">        final var color = COLLADAMaterialBuilder.colorOf(effect, COLLADAModel.TRANSPARENT);</span>
+<span class="fc bfc" id="L513" title="All 2 branches covered.">        if (color == null) {</span>
+<span class="fc" id="L514">            return;</span>
+        }
+<span class="fc" id="L516">        final var transparency = COLLADAMaterialBuilder.floatOf(effect, COLLADAModel.TRANSPARENCY);</span>
+<span class="fc bfc" id="L517" title="All 2 branches covered.">        final var amount = transparency != null ? transparency.doubleValue() : 1.0;</span>
+<span class="fc" id="L518">        final var first = target.first();</span>
+<span class="fc" id="L519">        final var count = target.count();</span>
+        final List&lt;Integer&gt; order;
+        final double factor;
+        final double offset;
+<span class="fc bfc" id="L523" title="All 2 branches covered.">        if (COLLADAMaterialBuilder.RGB_ZERO.equals(effect.opaque())) {</span>
+<span class="fc bfc" id="L524" title="All 2 branches covered.">            if (first &gt;= RGB_COMPONENTS) {</span>
+<span class="fc" id="L525">                return;</span>
+            }
+<span class="fc bfc" id="L527" title="All 2 branches covered.">            if (count &gt; 1) {</span>
+<span class="fc" id="L528">                throw new GeometryDataException(ANIMATION_PREFIX + channel.animation() + TARGET_PREFIX</span>
+<span class="fc" id="L529">                        + channel.target() + &quot; animates several members of a transparent color with RGB_ZERO, which &quot;</span>
+                        + &quot;cannot be represented&quot;);
+            }
+<span class="fc" id="L532">            final var weights = new float[RGB_COMPONENTS];</span>
+<span class="fc" id="L533">            weights[first] = 1.0f;</span>
+<span class="fc" id="L534">            final var others = color.clone();</span>
+<span class="fc" id="L535">            others[first] = 0.0f;</span>
+<span class="fc" id="L536">            order = null;</span>
+<span class="fc" id="L537">            factor = -amount * COLLADAMaterialBuilder.luminance(weights);</span>
+<span class="fc" id="L538">            offset = 1.0 - amount * COLLADAMaterialBuilder.luminance(others);</span>
+<span class="fc" id="L539">        } else {</span>
+<span class="fc bfc" id="L540" title="All 2 branches covered.">            if (first + count &lt;= ALPHA) {</span>
+<span class="fc" id="L541">                return;</span>
+            }
+<span class="fc bfc" id="L543" title="All 2 branches covered.">            order = count == 1 ? null : List.of(ALPHA - first);</span>
+<span class="fc" id="L544">            factor = amount;</span>
+<span class="fc" id="L545">            offset = 0.0;</span>
+        }
+<span class="fc" id="L547">        addOpacityTemplate(channel, curve(channel, count),</span>
+<span class="fc" id="L548">                new Transform(order, List.of(factor), List.of(offset)), materials, templates);</span>
+<span class="fc" id="L549">    }</span>
+
+    /**
+     * Adds an animation of the opacity of materials.
+     *
+     * @param channel   channel.
+     * @param curve     curve of its keyframes.
+     * @param transform transformation that gives the opacity.
+     * @param materials materials.
+     * @param templates templates.
+     */
+    private static void addOpacityTemplate(final Channel channel, final COLLADACurveBuilder.Curve curve,
+                                           final Transform transform, final List&lt;Integer&gt; materials,
+                                           final List&lt;Template&gt; templates) {
+<span class="fc" id="L563">        final var base = AnimationTarget.of(AnimationChannel.Property.OPACITY, materials.getFirst());</span>
+<span class="fc" id="L564">        templates.add(new Template(channel, curve, transform, base, materials));</span>
+<span class="fc" id="L565">    }</span>
+
+    /**
+     * Adds the animation of a value of a camera.
+     *
+     * @param channel   channel.
+     * @param target    animated value.
+     * @param templates templates.
+     * @throws GeometryDataException if keyframes are wrong or cannot be represented.
+     */
+    private void addCameraTemplates(final Channel channel, final CameraTarget target, final List&lt;Template&gt; templates)
+            throws GeometryDataException {
+<span class="fc" id="L577">        final var index = hierarchy.getCameraIndex(target.camera());</span>
+<span class="fc bfc" id="L578" title="All 2 branches covered.">        if (index == COLLADAHierarchy.NO_CAMERA) {</span>
+<span class="fc" id="L579">            return;</span>
+        }
+<span class="fc" id="L581">        final var camera = model.getCameras().get(target.camera());</span>
+<span class="fc" id="L582">        final var element = target.element();</span>
+<span class="fc bfc" id="L583" title="All 2 branches covered.">        final var perspective = camera.type() == CameraType.PERSPECTIVE;</span>
+        // a value of the other projection is not used by the camera
+<span class="fc bfc" id="L585" title="All 6 branches covered.">        if (perspective ? Camera.XMAG.equals(element) || Camera.YMAG.equals(element)</span>
+<span class="fc bfc" id="L586" title="All 4 branches covered.">                : Camera.XFOV.equals(element) || Camera.YFOV.equals(element)) {</span>
+<span class="fc" id="L587">            return;</span>
+        }
+<span class="fc" id="L589">        final var values = camera.values();</span>
+<span class="fc bfc" id="L590" title="All 4 branches covered.">        final var bothFields = values.containsKey(Camera.XFOV) &amp;&amp; values.containsKey(Camera.YFOV);</span>
+<span class="fc bfc" id="L591" title="All 4 branches covered.">        final var fieldOfView = Camera.XFOV.equals(element) || Camera.YFOV.equals(element);</span>
+<span class="fc" id="L592">        final var aspectRatio = Camera.ASPECT_RATIO.equals(element);</span>
+<span class="pc bpc" id="L593" title="1 of 10 branches missed.">        if (perspective ? bothFields &amp;&amp; (fieldOfView || aspectRatio) : aspectRatio) {</span>
+<span class="fc" id="L594">            throw new GeometryDataException(ANIMATION_PREFIX + channel.animation() + TARGET_PREFIX + channel.target()</span>
+                    + &quot; animates the &quot; + element + &quot; of a camera, which cannot be represented&quot;);
+        }
+
+<span class="fc" id="L598">        final var curve = curve(channel, 1);</span>
+<span class="fc bfc" id="L599" title="All 6 branches covered.">        switch (element) {</span>
+<span class="fc" id="L600">            case Camera.XFOV -&gt; addCameraTemplate(channel, curve, AnimationChannel.Property.HORIZONTAL_FIELD_OF_VIEW,</span>
+                    index, RADIANS_PER_DEGREE, templates);
+<span class="fc" id="L602">            case Camera.YFOV -&gt; addCameraTemplate(channel, curve, AnimationChannel.Property.VERTICAL_FIELD_OF_VIEW,</span>
+                    index, RADIANS_PER_DEGREE, templates);
+<span class="fc" id="L604">            case Camera.ASPECT_RATIO -&gt; addCameraTemplate(channel, curve, AnimationChannel.Property.ASPECT_RATIO,</span>
+                    index, 1.0, templates);
+<span class="fc" id="L606">            case Camera.ZNEAR -&gt; addCameraTemplate(channel, curve, AnimationChannel.Property.NEAR, index, 1.0,</span>
+                    templates);
+<span class="fc" id="L608">            case Camera.ZFAR -&gt; addCameraTemplate(channel, curve, AnimationChannel.Property.FAR, index, 1.0,</span>
+                    templates);
+<span class="fc" id="L610">            default -&gt; addMagnificationTemplates(channel, curve, camera, element, index, templates);</span>
+        }
+<span class="fc" id="L612">    }</span>
+
+    /**
+     * Adds the animation of a magnification of an orthographic camera. One that gives the other half extent animates
+     * both.
+     *
+     * @param channel   channel.
+     * @param curve     curve of its keyframes.
+     * @param camera    camera.
+     * @param element   {@link Camera#XMAG} or {@link Camera#YMAG}.
+     * @param index     index of the camera in the scene.
+     * @param templates templates.
+     */
+    private static void addMagnificationTemplates(final Channel channel, final COLLADACurveBuilder.Curve curve,
+                                                  final Camera camera, final String element, final int index,
+                                                  final List&lt;Template&gt; templates) {
+<span class="fc" id="L628">        final var horizontal = Camera.XMAG.equals(element);</span>
+<span class="fc" id="L629">        final var values = camera.values();</span>
+        // the aspect ratio has been checked when the camera was added to the scene
+<span class="fc bfc" id="L631" title="All 2 branches covered.">        final var aspectRatio = values.containsKey(Camera.ASPECT_RATIO)</span>
+<span class="fc" id="L632">                ? values.get(Camera.ASPECT_RATIO).value() : 1.0;</span>
+<span class="fc bfc" id="L633" title="All 2 branches covered.">        final var property = horizontal ? AnimationChannel.Property.HALF_WIDTH : AnimationChannel.Property.HALF_HEIGHT;</span>
+<span class="fc" id="L634">        addCameraTemplate(channel, curve, property, index, 1.0, templates);</span>
+<span class="fc bfc" id="L635" title="All 4 branches covered.">        if (!values.containsKey(horizontal ? Camera.YMAG : Camera.XMAG)) {</span>
+<span class="fc bfc" id="L636" title="All 2 branches covered.">            final var other = horizontal ? AnimationChannel.Property.HALF_HEIGHT</span>
+<span class="fc" id="L637">                    : AnimationChannel.Property.HALF_WIDTH;</span>
+<span class="fc bfc" id="L638" title="All 2 branches covered.">            addCameraTemplate(channel, curve, other, index, horizontal ? 1.0 / aspectRatio : aspectRatio, templates);</span>
+        }
+<span class="fc" id="L640">    }</span>
+
+    /**
+     * Adds an animation of a property of a camera.
+     *
+     * @param channel   channel.
+     * @param curve     curve of its keyframes.
+     * @param property  property.
+     * @param index     index of the camera in the scene.
+     * @param factor    factor that converts the values of the document.
+     * @param templates templates.
+     */
+    private static void addCameraTemplate(final Channel channel, final COLLADACurveBuilder.Curve curve,
+                                          final AnimationChannel.Property property, final int index,
+                                          final double factor, final List&lt;Template&gt; templates) {
+<span class="fc bfc" id="L655" title="All 2 branches covered.">        final var factors = factor == 1.0 ? null : List.of(factor);</span>
+<span class="fc" id="L656">        templates.add(new Template(channel, curve, new Transform(null, factors, null),</span>
+<span class="fc" id="L657">                AnimationTarget.of(property, index), List.of(index)));</span>
+<span class="fc" id="L658">    }</span>
+
+    /**
+     * Gets the curve of the keyframes of a channel.
+     *
+     * @param channel channel.
+     * @param count   number of values that the target has.
+     * @return curve, which is shared by channels with equal samplers.
+     * @throws GeometryDataException if keyframes are wrong or have another number of values.
+     */
+    private COLLADACurveBuilder.Curve curve(final Channel channel, final int count) throws GeometryDataException {
+<span class="fc" id="L669">        final var keyframes = parser.getKeyframes(channel);</span>
+<span class="fc" id="L670">        var result = curves.get(keyframes);</span>
+<span class="fc bfc" id="L671" title="All 2 branches covered.">        if (result == null) {</span>
+<span class="fc" id="L672">            result = COLLADACurveBuilder.build(channel.animation(), keyframes.times(), keyframes.outputs(),</span>
+<span class="fc" id="L673">                    keyframes.stride(), keyframes.interpolations(), keyframes.inTangents(), keyframes.outTangents());</span>
+<span class="fc" id="L674">            curves.put(keyframes, result);</span>
+<span class="fc" id="L675">            curveValues += (long) keyframes.times().length + keyframes.outputs().length;</span>
+        }
+<span class="fc bfc" id="L677" title="All 2 branches covered.">        if (result.getComponentCount() != count) {</span>
+<span class="fc" id="L678">            throw new GeometryDataException(ANIMATION_PREFIX + channel.animation() + TARGET_PREFIX + channel.target()</span>
+<span class="fc" id="L679">                    + &quot; needs &quot; + count + &quot; values per keyframe, not &quot; + result.getComponentCount());</span>
+        }
+<span class="fc" id="L681">        return result;</span>
+    }
+
+    /**
+     * Collects the templates of an animation and of those that it contains, skipping the animations already visited.
+     *
+     * @param entry     animation.
+     * @param visited   animations already visited.
+     * @param templates templates.
+     */
+    private static void collect(final Entry entry, final Set&lt;Entry&gt; visited, final List&lt;Template&gt; templates) {
+<span class="fc bfc" id="L692" title="All 2 branches covered.">        if (visited.add(entry)) {</span>
+<span class="fc" id="L693">            templates.addAll(entry.templates);</span>
+        }
+<span class="fc bfc" id="L695" title="All 2 branches covered.">        for (final var child : entry.children) {</span>
+<span class="fc" id="L696">            collect(child, visited, templates);</span>
+<span class="fc" id="L697">        }</span>
+<span class="fc" id="L698">    }</span>
+
+    /**
+     * An animation that has channels that can be used, or that contains some. Instances are compared by identity.
+     */
+    private static final class Entry {
+
+        /**
+         * What its own channels animate.
+         */
+        private final List&lt;Template&gt; templates;
+
+        /**
+         * Animations that it contains.
+         */
+        private final List&lt;Entry&gt; children;
+
+        /**
+         * Constructor.
+         *
+         * @param templates what its channels animate.
+         * @param children  animations that it contains.
+         */
+<span class="fc" id="L721">        private Entry(final List&lt;Template&gt; templates, final List&lt;Entry&gt; children) {</span>
+<span class="fc" id="L722">            this.templates = templates;</span>
+<span class="fc" id="L723">            this.children = children;</span>
+<span class="fc" id="L724">        }</span>
+    }
+
+    /**
+     * What a channel of the document animates.
+     *
+     * @param source    channel of the document.
+     * @param curve     curve of its keyframes.
+     * @param transform transformation of the curve.
+     * @param target    animated values of the first element.
+     * @param indices   indices of the animated elements of the scene, which is not copied.
+     */
+<span class="fc" id="L736">    private record Template(Channel source, COLLADACurveBuilder.Curve curve, Transform transform,</span>
+                            AnimationTarget target, List&lt;Integer&gt; indices) {
+    }
+
+    /**
+     * Transformation of the values of a curve.
+     *
+     * @param order   positions of the values that are kept, or null for all of them.
+     * @param factors one factor for each kept value, or null for 1.
+     * @param offsets one offset for each kept value, or null for 0.
+     */
+<span class="fc" id="L747">    private record Transform(List&lt;Integer&gt; order, List&lt;Double&gt; factors, List&lt;Double&gt; offsets) {</span>
+
+        /**
+         * Applies this transformation.
+         *
+         * @param curve curve.
+         * @return transformed curve.
+         */
+        private COLLADACurveBuilder.Curve apply(final COLLADACurveBuilder.Curve curve) {
+<span class="fc bfc" id="L756" title="All 2 branches covered.">            final var result = order == null</span>
+<span class="fc" id="L757">                    ? curve : curve.reorder(order.stream().mapToInt(Integer::intValue).toArray());</span>
+<span class="fc bfc" id="L758" title="All 2 branches covered.">            if (factors == null) {</span>
+<span class="fc" id="L759">                return result;</span>
+            }
+<span class="fc" id="L761">            final var scales = factors.stream().mapToDouble(Double::doubleValue).toArray();</span>
+<span class="fc bfc" id="L762" title="All 2 branches covered.">            return offsets == null ? result.scale(scales)</span>
+<span class="fc" id="L763">                    : result.map(scales, offsets.stream().mapToDouble(Double::doubleValue).toArray());</span>
+        }
+    }
+
+    /**
+     * What makes channels have the same keyframes.
+     *
+     * @param curve     curve, before transforming it.
+     * @param transform transformation.
+     * @param start     start of the range of a clip, or NaN.
+     * @param end       end of the range of a clip, or NaN.
+     */
+<span class="fc" id="L775">    private record ChannelKey(COLLADACurveBuilder.Curve curve, Transform transform, double start, double end) {</span>
+    }
+
+    /**
+     * Element and operation whose values are animated.
+     *
+     * @param property  property.
+     * @param index     index of the element.
+     * @param operation position of the operation, or {@link AnimationTarget#NO_OPERATION}.
+     */
+<span class="fc" id="L785">    private record Animated(AnimationChannel.Property property, int index, int operation) {</span>
+    }
+
+    /**
+     * Channels of an animation of the scene that is being built.
+     */
+<span class="fc" id="L791">    private final class Content {</span>
+
+        /**
+         * Channels.
+         */
+<span class="fc" id="L796">        private final List&lt;AnimationChannel&gt; result = new ArrayList&lt;&gt;();</span>
+
+        /**
+         * Ranges of the animated values of each element or operation, which do not overlap: the end of each one,
+         * excluded, by its first value. A node can have any number of morph weights.
+         */
+<span class="fc" id="L802">        private final Map&lt;Animated, NavigableMap&lt;Integer, Integer&gt;&gt; animated = new HashMap&lt;&gt;();</span>
+
+        /**
+         * Adds the channels of a template.
+         *
+         * @param template template.
+         * @param start    start of the range of a clip, or NaN without clip.
+         * @param end      end of the range of a clip, or NaN without clip.
+         * @throws GeometryDataException if there are too many channels or keyframes, or a value is already animated.
+         */
+        private void add(final Template template, final double start, final double end)
+                throws GeometryDataException {
+<span class="fc bfc" id="L814" title="All 2 branches covered.">            if (template.indices().size() &gt; maxChannels - channelCount) {</span>
+<span class="fc" id="L815">                throw new GeometryDataException(&quot;There are more than &quot; + maxChannels + &quot; channels of animations&quot;);</span>
+            }
+<span class="fc" id="L817">            channelCount += template.indices().size();</span>
+
+<span class="fc" id="L819">            final var target = template.target();</span>
+<span class="fc" id="L820">            final var first = target.getFirstComponent();</span>
+<span class="fc" id="L821">            final var last = first + target.getComponentCount();</span>
+<span class="fc" id="L822">            final var key = new ChannelKey(template.curve(), template.transform(), start, end);</span>
+<span class="fc" id="L823">            var channel = channels.get(key);</span>
+<span class="fc bfc" id="L824" title="All 2 branches covered.">            for (final var index : template.indices()) {</span>
+<span class="fc" id="L825">                final var indexed = target.withIndex(index);</span>
+<span class="fc" id="L826">                final var element = new Animated(indexed.getProperty(), index, indexed.getOperation());</span>
+<span class="fc" id="L827">                final var ranges = animated.computeIfAbsent(element, ignored -&gt; new TreeMap&lt;&gt;());</span>
+                // ranges do not overlap, so the one that starts last before the end of this one also ends last
+<span class="fc" id="L829">                final var previous = ranges.lowerEntry(last);</span>
+<span class="fc bfc" id="L830" title="All 4 branches covered.">                if (previous != null &amp;&amp; previous.getValue() &gt; first) {</span>
+<span class="fc" id="L831">                    throw new GeometryDataException(ANIMATION_PREFIX + template.source().animation() + TARGET_PREFIX</span>
+<span class="fc" id="L832">                            + template.source().target() + &quot; is animated by more than one channel&quot;);</span>
+                }
+<span class="fc" id="L834">                ranges.put(first, last);</span>
+
+<span class="fc bfc" id="L836" title="All 2 branches covered.">                if (channel == null) {</span>
+<span class="fc" id="L837">                    channel = create(template, indexed, start, end);</span>
+<span class="fc" id="L838">                    channels.put(key, channel);</span>
+                }
+<span class="fc bfc" id="L840" title="All 2 branches covered.">                result.add(channel.getTarget().equals(indexed) ? channel : channel.withTarget(indexed));</span>
+<span class="fc" id="L841">            }</span>
+<span class="fc" id="L842">        }</span>
+
+        /**
+         * Creates a channel.
+         *
+         * @param template template.
+         * @param target   what the channel animates.
+         * @param start    start of the range of a clip, or NaN without clip.
+         * @param end      end of the range of a clip, or NaN without clip.
+         * @return channel.
+         * @throws GeometryDataException if the keyframes are not valid, or those of all channels are too large.
+         */
+        private AnimationChannel create(final Template template, final AnimationTarget target, final double start,
+                                        final double end) throws GeometryDataException {
+<span class="fc" id="L856">            var curve = template.transform().apply(template.curve());</span>
+<span class="fc bfc" id="L857" title="All 2 branches covered.">            if (!Double.isNaN(start)) {</span>
+<span class="fc" id="L858">                curve = curve.clip(start, end);</span>
+            }
+<span class="fc" id="L860">            final var channel = curve.toChannel(target);</span>
+<span class="fc" id="L861">            channelValues += (long) channel.getKeyframeCount() * (channel.getComponentCount() + 1);</span>
+<span class="fc bfc" id="L862" title="All 2 branches covered.">            if (channelValues &gt; COLLADAAnimationParser.MIN_KEYFRAME_VALUES</span>
+                    + COLLADAAnimationParser.KEYFRAME_VALUES_FACTOR * curveValues) {
+<span class="fc" id="L864">                throw new GeometryDataException(&quot;Keyframes of all channels are too large for the document&quot;);</span>
+            }
+<span class="fc" id="L866">            return channel;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

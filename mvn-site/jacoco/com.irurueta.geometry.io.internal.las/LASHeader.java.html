@@ -1,0 +1,642 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>LASHeader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.las</a> &gt; <span class="el_source">LASHeader.java</span></div><h1>LASHeader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.las;
+
+import com.irurueta.geometry.io.AbstractFileAccess;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.LASVersion;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.Arrays;
+
+/**
+ * Header of a LAS file (versions 1.0 to 1.4).
+ * &lt;p&gt;
+ * It is read from a file with {@link #read(AbstractFileAccess, long)}, and it is written with
+ * {@link #write(ByteBuffer)} in version 1.2 or 1.4. It holds only what readers and writers need: variable length
+ * records, waveform data and coordinate reference systems are not interpreted.
+ * &lt;p&gt;
+ * Coordinates are stored as 32-bit integers, and the real value is {@code integer * scale + offset} for each axis.
+ */
+public final class LASHeader {
+
+    /**
+     * Number of axes.
+     */
+    private static final int AXES = 3;
+
+    /**
+     * Length in bytes of the generating software field.
+     */
+    private static final int SOFTWARE_LENGTH = 32;
+
+    /**
+     * Length in bytes of the system identifier field.
+     */
+    private static final int SYSTEM_ID_LENGTH = 32;
+
+    /**
+     * Name written as generating software.
+     */
+    private static final String SOFTWARE = &quot;irurueta-geometry-io&quot;;
+
+    /**
+     * Mask that converts an {@code int} read as unsigned to a {@code long}.
+     */
+    private static final long UNSIGNED_INT_MASK = 0xFFFFFFFFL;
+
+    /**
+     * Largest value of an unsigned 32-bit integer.
+     */
+    private static final long MAX_UNSIGNED_INT = 0xFFFFFFFFL;
+
+    /**
+     * Mask that converts a {@code short} read as unsigned to an {@code int}.
+     */
+    private static final int UNSIGNED_SHORT_MASK = 0xFFFF;
+
+    /**
+     * Mask that converts a {@code byte} read as unsigned to an {@code int}.
+     */
+    private static final int UNSIGNED_BYTE_MASK = 0xFF;
+
+    /**
+     * Offset of the major version.
+     */
+    private static final int VERSION_MAJOR_OFFSET = 24;
+
+    /**
+     * Offset of the minor version.
+     */
+    private static final int VERSION_MINOR_OFFSET = 25;
+
+    /**
+     * Offset of the system identifier.
+     */
+    private static final int SYSTEM_ID_OFFSET = 26;
+
+    /**
+     * Offset of the generating software.
+     */
+    private static final int SOFTWARE_OFFSET = 58;
+
+    /**
+     * Offset of the day of the year of creation.
+     */
+    private static final int CREATION_DAY_OFFSET = 90;
+
+    /**
+     * Offset of the year of creation.
+     */
+    private static final int CREATION_YEAR_OFFSET = 92;
+
+    /**
+     * Offset of the header size.
+     */
+    private static final int HEADER_SIZE_OFFSET = 94;
+
+    /**
+     * Offset of the offset to the point data.
+     */
+    private static final int POINT_DATA_OFFSET = 96;
+
+    /**
+     * Offset of the number of variable length records.
+     */
+    private static final int NUMBER_OF_VLRS_OFFSET = 100;
+
+    /**
+     * Offset of the point data record format.
+     */
+    private static final int RECORD_FORMAT_OFFSET = 104;
+
+    /**
+     * Offset of the point data record length.
+     */
+    private static final int RECORD_LENGTH_OFFSET = 105;
+
+    /**
+     * Offset of the legacy (32-bit) number of points.
+     */
+    private static final int LEGACY_COUNT_OFFSET = 107;
+
+    /**
+     * Offset of the scale factors.
+     */
+    private static final int SCALE_OFFSET = 131;
+
+    /**
+     * Offset of the coordinate offsets.
+     */
+    private static final int OFFSET_OFFSET = 155;
+
+    /**
+     * Offset of the bounds (max x, min x, max y, min y, max z, min z).
+     */
+    private static final int BOUNDS_OFFSET = 179;
+
+    /**
+     * Offset of the global encoding.
+     */
+    private static final int GLOBAL_ENCODING_OFFSET = 6;
+
+    /**
+     * Offset of the 64-bit number of points (version 1.4).
+     */
+    private static final int EXTENDED_COUNT_OFFSET = 247;
+
+    /**
+     * Number of the file format major version.
+     */
+    private static final int MAJOR_VERSION = 1;
+
+    /**
+     * Version 1.4 minor number.
+     */
+    private static final int MINOR_1_4 = 4;
+
+    /**
+     * Version 1.2 minor number.
+     */
+    private static final int MINOR_1_2 = 2;
+
+    /**
+     * Major number of the version.
+     */
+    private int versionMajor;
+
+    /**
+     * Minor number of the version.
+     */
+    private int versionMinor;
+
+    /**
+     * Size of the header in bytes.
+     */
+    private int headerSize;
+
+    /**
+     * Point data record format (0 to 10).
+     */
+    private int recordFormat;
+
+    /**
+     * Point data record length in bytes.
+     */
+    private int recordLength;
+
+    /**
+     * Offset in bytes from the start of the file to the first point.
+     */
+    private long offsetToPoints;
+
+    /**
+     * Number of points.
+     */
+    private long numberOfPoints;
+
+    /**
+     * True when the file is compressed (LAZ).
+     */
+    private boolean laz;
+
+    /**
+     * Scale of each axis.
+     */
+<span class="fc" id="L223">    private double[] scale = new double[AXES];</span>
+
+    /**
+     * Offset of each axis.
+     */
+<span class="fc" id="L228">    private double[] offset = new double[AXES];</span>
+
+    /**
+     * Minimum of each axis.
+     */
+<span class="fc" id="L233">    private double[] min = new double[AXES];</span>
+
+    /**
+     * Maximum of each axis.
+     */
+<span class="fc" id="L238">    private double[] max = new double[AXES];</span>
+
+    /**
+     * Constructor used to write a header. The record has no extra bytes, and the points start right after the header.
+     *
+     * @param version        version to write.
+     * @param recordFormat   point data record format (0 to 10).
+     * @param numberOfPoints number of points.
+     * @param scale          scale of x, y and z.
+     * @param offset         offset of x, y and z.
+     * @param min            minimum of x, y and z.
+     * @param max            maximum of x, y and z.
+     * @throws IllegalArgumentException if the record format is unknown, the number of points is negative, or a
+     *                                  version 1.2 file would hold more points than a 32-bit count.
+     */
+    public LASHeader(final LASVersion version, final int recordFormat, final long numberOfPoints, final double[] scale,
+<span class="fc" id="L254">              final double[] offset, final double[] min, final double[] max) {</span>
+<span class="fc bfc" id="L255" title="All 2 branches covered.">        if (!LASFormat.isValidRecordFormat(recordFormat)) {</span>
+<span class="fc" id="L256">            throw new IllegalArgumentException(&quot;Unknown record format &quot; + recordFormat);</span>
+        }
+<span class="fc bfc" id="L258" title="All 6 branches covered.">        if (numberOfPoints &lt; 0 || (version == LASVersion.V1_2 &amp;&amp; numberOfPoints &gt; MAX_UNSIGNED_INT)) {</span>
+<span class="fc" id="L259">            throw new IllegalArgumentException(&quot;Invalid number of points &quot; + numberOfPoints);</span>
+        }
+<span class="fc" id="L261">        versionMajor = version.getMajor();</span>
+<span class="fc" id="L262">        versionMinor = version.getMinor();</span>
+<span class="fc" id="L263">        headerSize = LASFormat.headerSize(versionMinor);</span>
+<span class="fc" id="L264">        this.recordFormat = recordFormat;</span>
+<span class="fc" id="L265">        recordLength = LASFormat.recordLength(recordFormat);</span>
+<span class="fc" id="L266">        offsetToPoints = headerSize;</span>
+<span class="fc" id="L267">        this.numberOfPoints = numberOfPoints;</span>
+<span class="fc" id="L268">        this.scale = scale.clone();</span>
+<span class="fc" id="L269">        this.offset = offset.clone();</span>
+<span class="fc" id="L270">        this.min = min.clone();</span>
+<span class="fc" id="L271">        this.max = max.clone();</span>
+<span class="fc" id="L272">    }</span>
+
+    /**
+     * Constructor used to read a header.
+     */
+<span class="fc" id="L277">    private LASHeader() {</span>
+<span class="fc" id="L278">    }</span>
+
+    /**
+     * Reads the header of a LAS file from its start.
+     *
+     * @param fileAccess file access to the file. It is moved to the start of the file, and left after the header.
+     * @param fileLength length of the file in bytes. It is used to check the number of points, unless the file is
+     *                   compressed.
+     * @return the header.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the signature is wrong, the version or the record format is unknown, the record
+     *                               is shorter than its format, a scale is 0 or not finite, or the points would end
+     *                               after the end of the file.
+     */
+    public static LASHeader read(final AbstractFileAccess fileAccess, final long fileLength)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L294">        fileAccess.seek(0);</span>
+<span class="fc" id="L295">        final var first = readBytes(fileAccess, LASFormat.HEADER_SIZE_1_2);</span>
+<span class="fc bfc" id="L296" title="All 2 branches covered.">        for (var i = 0; i &lt; LASFormat.SIGNATURE.length; i++) {</span>
+<span class="fc bfc" id="L297" title="All 2 branches covered.">            if (first[i] != LASFormat.SIGNATURE[i]) {</span>
+<span class="fc" id="L298">                throw new GeometryDataException(&quot;Not a LAS file: wrong signature&quot;);</span>
+            }
+        }
+
+<span class="fc" id="L302">        final var major = first[VERSION_MAJOR_OFFSET] &amp; UNSIGNED_BYTE_MASK;</span>
+<span class="fc" id="L303">        final var minor = first[VERSION_MINOR_OFFSET] &amp; UNSIGNED_BYTE_MASK;</span>
+<span class="fc bfc" id="L304" title="All 4 branches covered.">        if (major != MAJOR_VERSION || minor &gt; LASFormat.MAX_MINOR_VERSION) {</span>
+<span class="fc" id="L305">            throw new GeometryDataException(&quot;Unknown LAS version &quot; + major + &quot;.&quot; + minor);</span>
+        }
+
+<span class="fc" id="L308">        final var expectedSize = LASFormat.headerSize(minor);</span>
+<span class="fc" id="L309">        final var bytes = Arrays.copyOf(first, expectedSize);</span>
+<span class="fc bfc" id="L310" title="All 2 branches covered.">        if (expectedSize &gt; first.length) {</span>
+<span class="fc" id="L311">            final var rest = readBytes(fileAccess, expectedSize - first.length);</span>
+<span class="fc" id="L312">            System.arraycopy(rest, 0, bytes, first.length, rest.length);</span>
+        }
+<span class="fc" id="L314">        final var buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);</span>
+
+<span class="fc" id="L316">        final var header = new LASHeader();</span>
+<span class="fc" id="L317">        header.versionMajor = major;</span>
+<span class="fc" id="L318">        header.versionMinor = minor;</span>
+<span class="fc" id="L319">        header.headerSize = buffer.getShort(HEADER_SIZE_OFFSET) &amp; UNSIGNED_SHORT_MASK;</span>
+<span class="fc bfc" id="L320" title="All 2 branches covered.">        if (header.headerSize &lt; expectedSize) {</span>
+<span class="fc" id="L321">            throw new GeometryDataException(&quot;LAS header size &quot; + header.headerSize + &quot; is shorter than &quot;</span>
+                    + expectedSize);
+        }
+<span class="fc" id="L324">        header.offsetToPoints = buffer.getInt(POINT_DATA_OFFSET) &amp; UNSIGNED_INT_MASK;</span>
+
+<span class="fc" id="L326">        final var formatByte = bytes[RECORD_FORMAT_OFFSET] &amp; UNSIGNED_BYTE_MASK;</span>
+<span class="fc bfc" id="L327" title="All 2 branches covered.">        header.laz = (formatByte &amp; (LASFormat.LAZ_BIT_7 | LASFormat.LAZ_BIT_6)) != 0;</span>
+<span class="fc" id="L328">        header.recordFormat = formatByte &amp; LASFormat.RECORD_FORMAT_MASK;</span>
+<span class="fc bfc" id="L329" title="All 2 branches covered.">        if (!LASFormat.isValidRecordFormat(header.recordFormat)) {</span>
+<span class="fc" id="L330">            throw new GeometryDataException(&quot;Unknown LAS record format &quot; + header.recordFormat);</span>
+        }
+<span class="fc" id="L332">        header.recordLength = buffer.getShort(RECORD_LENGTH_OFFSET) &amp; UNSIGNED_SHORT_MASK;</span>
+<span class="fc bfc" id="L333" title="All 2 branches covered.">        if (header.recordLength &lt; LASFormat.recordLength(header.recordFormat)) {</span>
+<span class="fc" id="L334">            throw new GeometryDataException(&quot;LAS record length &quot; + header.recordLength + &quot; is shorter than the &quot;</span>
+<span class="fc" id="L335">                    + LASFormat.recordLength(header.recordFormat) + &quot; bytes of record format &quot; + header.recordFormat);</span>
+        }
+
+<span class="fc" id="L338">        header.numberOfPoints = buffer.getInt(LEGACY_COUNT_OFFSET) &amp; UNSIGNED_INT_MASK;</span>
+<span class="fc bfc" id="L339" title="All 4 branches covered.">        if (minor &gt;= MINOR_1_4 &amp;&amp; header.numberOfPoints == 0) {</span>
+<span class="fc" id="L340">            header.numberOfPoints = buffer.getLong(EXTENDED_COUNT_OFFSET);</span>
+        }
+<span class="pc bpc" id="L342" title="1 of 2 branches missed.">        if (header.numberOfPoints &lt; 0) {</span>
+<span class="nc" id="L343">            throw new GeometryDataException(&quot;Invalid number of LAS points&quot;);</span>
+        }
+
+<span class="fc bfc" id="L346" title="All 2 branches covered.">        for (var i = 0; i &lt; AXES; i++) {</span>
+<span class="fc" id="L347">            header.scale[i] = buffer.getDouble(SCALE_OFFSET + i * Double.BYTES);</span>
+<span class="fc" id="L348">            header.offset[i] = buffer.getDouble(OFFSET_OFFSET + i * Double.BYTES);</span>
+<span class="fc bfc" id="L349" title="All 4 branches covered.">            if (header.scale[i] == 0.0 || !Double.isFinite(header.scale[i])) {</span>
+<span class="fc" id="L350">                throw new GeometryDataException(&quot;Invalid LAS scale &quot; + header.scale[i]);</span>
+            }
+<span class="fc" id="L352">            header.max[i] = buffer.getDouble(BOUNDS_OFFSET + 2 * i * Double.BYTES);</span>
+<span class="fc" id="L353">            header.min[i] = buffer.getDouble(BOUNDS_OFFSET + (2 * i + 1) * Double.BYTES);</span>
+        }
+
+<span class="fc bfc" id="L356" title="All 2 branches covered.">        if (!header.laz) {</span>
+<span class="fc" id="L357">            header.checkPointsFitInFile(fileLength);</span>
+        }
+<span class="fc" id="L359">        return header;</span>
+    }
+
+    /**
+     * Gets the size of the header in bytes.
+     *
+     * @return header size.
+     */
+    public int getHeaderSize() {
+<span class="fc" id="L368">        return headerSize;</span>
+    }
+
+    /**
+     * Gets the point data record format.
+     *
+     * @return record format (0 to 10).
+     */
+    public int getRecordFormat() {
+<span class="fc" id="L377">        return recordFormat;</span>
+    }
+
+    /**
+     * Gets the length in bytes of each point data record, extra bytes included.
+     *
+     * @return record length.
+     */
+    public int getRecordLength() {
+<span class="fc" id="L386">        return recordLength;</span>
+    }
+
+    /**
+     * Gets the offset in bytes from the start of the file to the first point.
+     *
+     * @return offset to the points.
+     */
+    public long getOffsetToPoints() {
+<span class="fc" id="L395">        return offsetToPoints;</span>
+    }
+
+    /**
+     * Gets the number of points. It is the 64-bit count of version 1.4 when the 32-bit count is 0.
+     *
+     * @return number of points.
+     */
+    public long getNumberOfPoints() {
+<span class="fc" id="L404">        return numberOfPoints;</span>
+    }
+
+    /**
+     * Indicates whether the file is compressed (LAZ), because bit 7 or bit 6 of the record format byte is set.
+     *
+     * @return true if it is LAZ.
+     */
+    public boolean isLaz() {
+<span class="fc" id="L413">        return laz;</span>
+    }
+
+    /**
+     * Gets the scale of x, y and z.
+     *
+     * @return copy of the scales.
+     */
+    public double[] getScale() {
+<span class="fc" id="L422">        return scale.clone();</span>
+    }
+
+    /**
+     * Gets the offset of x, y and z.
+     *
+     * @return copy of the offsets.
+     */
+    public double[] getOffset() {
+<span class="fc" id="L431">        return offset.clone();</span>
+    }
+
+    /**
+     * Indicates whether the record format has GPS time.
+     *
+     * @return true if it has it.
+     */
+    public boolean hasGpsTime() {
+<span class="fc" id="L440">        return LASFormat.hasGpsTime(recordFormat);</span>
+    }
+
+    /**
+     * Indicates whether the record format has red, green and blue.
+     *
+     * @return true if it has them.
+     */
+    public boolean hasColor() {
+<span class="fc" id="L449">        return LASFormat.hasColor(recordFormat);</span>
+    }
+
+    /**
+     * Indicates whether the record format has near infrared.
+     *
+     * @return true if it has it.
+     */
+    public boolean hasNir() {
+<span class="fc" id="L458">        return LASFormat.hasNir(recordFormat);</span>
+    }
+
+    /**
+     * Gets the offset of the GPS time in a record.
+     *
+     * @return offset in bytes, or -1 if the format has no GPS time.
+     */
+    public int getGpsTimeOffset() {
+<span class="fc" id="L467">        return LASFormat.gpsTimeOffset(recordFormat);</span>
+    }
+
+    /**
+     * Gets the offset of the red value in a record (green and blue follow).
+     *
+     * @return offset in bytes, or -1 if the format has no colour.
+     */
+    public int getColorOffset() {
+<span class="fc" id="L476">        return LASFormat.colorOffset(recordFormat);</span>
+    }
+
+    /**
+     * Gets the offset of the near infrared in a record.
+     *
+     * @return offset in bytes, or -1 if the format has no near infrared.
+     */
+    public int getNirOffset() {
+<span class="fc" id="L485">        return LASFormat.nirOffset(recordFormat);</span>
+    }
+
+    /**
+     * Writes this header, of version 1.2 or 1.4, at the current position of a buffer. The byte order of the buffer
+     * is set to little endian. The 1.4 header uses the 32-bit count too when the format is 0 to 5 and the count
+     * fits, and the number of points by return is 0.
+     *
+     * @param buffer buffer to write to. It needs {@link #getHeaderSize()} remaining bytes.
+     * @throws IllegalStateException if this header is not of version 1.2 or 1.4.
+     */
+    public void write(final ByteBuffer buffer) {
+<span class="pc bpc" id="L497" title="1 of 6 branches missed.">        if (versionMajor != MAJOR_VERSION || (versionMinor != MINOR_1_2 &amp;&amp; versionMinor != MINOR_1_4)) {</span>
+<span class="fc" id="L498">            throw new IllegalStateException(&quot;Only LAS 1.2 and 1.4 can be written&quot;);</span>
+        }
+<span class="fc" id="L500">        buffer.order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L501">        final var start = buffer.position();</span>
+<span class="fc" id="L502">        final var out = buffer.slice().order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L503">        out.put(new byte[headerSize]);</span>
+
+<span class="fc bfc" id="L505" title="All 2 branches covered.">        for (var i = 0; i &lt; LASFormat.SIGNATURE.length; i++) {</span>
+<span class="fc" id="L506">            out.put(i, LASFormat.SIGNATURE[i]);</span>
+        }
+<span class="fc bfc" id="L508" title="All 2 branches covered.">        final var extended = versionMinor == MINOR_1_4;</span>
+<span class="fc bfc" id="L509" title="All 4 branches covered.">        if (extended &amp;&amp; LASFormat.isExtended(recordFormat)) {</span>
+<span class="fc" id="L510">            out.putShort(GLOBAL_ENCODING_OFFSET, (short) LASFormat.GLOBAL_ENCODING_WKT);</span>
+        }
+<span class="fc" id="L512">        out.put(VERSION_MAJOR_OFFSET, (byte) versionMajor);</span>
+<span class="fc" id="L513">        out.put(VERSION_MINOR_OFFSET, (byte) versionMinor);</span>
+<span class="fc" id="L514">        putText(out, SYSTEM_ID_OFFSET, SYSTEM_ID_LENGTH, &quot;&quot;);</span>
+<span class="fc" id="L515">        putText(out, SOFTWARE_OFFSET, SOFTWARE_LENGTH, SOFTWARE);</span>
+<span class="fc" id="L516">        final var today = LocalDate.now(ZoneOffset.UTC);</span>
+<span class="fc" id="L517">        out.putShort(CREATION_DAY_OFFSET, (short) today.getDayOfYear());</span>
+<span class="fc" id="L518">        out.putShort(CREATION_YEAR_OFFSET, (short) today.getYear());</span>
+<span class="fc" id="L519">        out.putShort(HEADER_SIZE_OFFSET, (short) headerSize);</span>
+<span class="fc" id="L520">        out.putInt(POINT_DATA_OFFSET, (int) offsetToPoints);</span>
+<span class="fc" id="L521">        out.putInt(NUMBER_OF_VLRS_OFFSET, 0);</span>
+<span class="fc" id="L522">        out.put(RECORD_FORMAT_OFFSET, (byte) recordFormat);</span>
+<span class="fc" id="L523">        out.putShort(RECORD_LENGTH_OFFSET, (short) recordLength);</span>
+
+        final var legacyCount = numberOfPoints &lt;= MAX_UNSIGNED_INT
+<span class="fc bfc" id="L526" title="All 6 branches covered.">                &amp;&amp; (!extended || !LASFormat.isExtended(recordFormat)) ? numberOfPoints : 0;</span>
+<span class="fc" id="L527">        out.putInt(LEGACY_COUNT_OFFSET, (int) legacyCount);</span>
+        // the number of points by return is left at 0
+
+<span class="fc bfc" id="L530" title="All 2 branches covered.">        for (var i = 0; i &lt; AXES; i++) {</span>
+<span class="fc" id="L531">            out.putDouble(SCALE_OFFSET + i * Double.BYTES, scale[i]);</span>
+<span class="fc" id="L532">            out.putDouble(OFFSET_OFFSET + i * Double.BYTES, offset[i]);</span>
+<span class="fc" id="L533">            out.putDouble(BOUNDS_OFFSET + 2 * i * Double.BYTES, max[i]);</span>
+<span class="fc" id="L534">            out.putDouble(BOUNDS_OFFSET + (2 * i + 1) * Double.BYTES, min[i]);</span>
+        }
+<span class="fc bfc" id="L536" title="All 2 branches covered.">        if (extended) {</span>
+<span class="fc" id="L537">            out.putLong(EXTENDED_COUNT_OFFSET, numberOfPoints);</span>
+        }
+<span class="fc" id="L539">        buffer.position(start + headerSize);</span>
+<span class="fc" id="L540">    }</span>
+
+    /**
+     * Gets the major number of the version.
+     *
+     * @return major number.
+     */
+    int getVersionMajor() {
+<span class="fc" id="L548">        return versionMajor;</span>
+    }
+
+    /**
+     * Gets the minor number of the version.
+     *
+     * @return minor number.
+     */
+    int getVersionMinor() {
+<span class="fc" id="L557">        return versionMinor;</span>
+    }
+
+    /**
+     * Gets the number of extra bytes at the end of each record.
+     *
+     * @return extra bytes (0 when the record has the length of its format).
+     */
+    int getExtraBytes() {
+<span class="fc" id="L566">        return recordLength - LASFormat.recordLength(recordFormat);</span>
+    }
+
+    /**
+     * Gets the minimum of x, y and z stored in the header.
+     *
+     * @return copy of the minimum.
+     */
+    double[] getMin() {
+<span class="fc" id="L575">        return min.clone();</span>
+    }
+
+    /**
+     * Gets the maximum of x, y and z stored in the header.
+     *
+     * @return copy of the maximum.
+     */
+    double[] getMax() {
+<span class="fc" id="L584">        return max.clone();</span>
+    }
+
+    /**
+     * Checks that the points do not end after the end of the file.
+     *
+     * @param fileLength length of the file in bytes.
+     * @throws GeometryDataException if the points would end after the file.
+     */
+    private void checkPointsFitInFile(final long fileLength) throws GeometryDataException {
+<span class="fc bfc" id="L594" title="All 4 branches covered.">        if (offsetToPoints &gt;= headerSize &amp;&amp; numberOfPoints == 0) {</span>
+            // a file without points has no point data that could end after the file
+<span class="fc" id="L596">            return;</span>
+        }
+<span class="fc bfc" id="L598" title="All 6 branches covered.">        if (offsetToPoints &lt; headerSize || offsetToPoints &gt; fileLength</span>
+                || numberOfPoints &gt; (fileLength - offsetToPoints) / recordLength) {
+<span class="fc" id="L600">            throw new GeometryDataException(&quot;LAS points end after the end of the file&quot;);</span>
+        }
+<span class="fc" id="L602">    }</span>
+
+    /**
+     * Reads a number of bytes.
+     *
+     * @param fileAccess file access to read from.
+     * @param length number of bytes to read.
+     * @return the bytes.
+     * @throws IOException           if reading fails.
+     * @throws GeometryDataException if the file ends before.
+     */
+    private static byte[] readBytes(final AbstractFileAccess fileAccess, final int length)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L615">        final var bytes = new byte[length];</span>
+<span class="fc" id="L616">        var read = 0;</span>
+<span class="fc bfc" id="L617" title="All 2 branches covered.">        while (read &lt; length) {</span>
+<span class="fc" id="L618">            final var n = fileAccess.read(bytes, read, length - read);</span>
+<span class="fc bfc" id="L619" title="All 2 branches covered.">            if (n &lt;= 0) {</span>
+<span class="fc" id="L620">                throw new GeometryDataException(&quot;Truncated LAS header&quot;);</span>
+            }
+<span class="fc" id="L622">            read += n;</span>
+<span class="fc" id="L623">        }</span>
+<span class="fc" id="L624">        return bytes;</span>
+    }
+
+    /**
+     * Writes a text in a fixed length field, padded with zeros.
+     *
+     * @param out    buffer to write to.
+     * @param at     absolute position of the field.
+     * @param length length of the field.
+     * @param text   ASCII text.
+     */
+    private static void putText(final ByteBuffer out, final int at, final int length, final String text) {
+<span class="fc" id="L636">        final var bytes = text.getBytes(StandardCharsets.US_ASCII);</span>
+<span class="fc bfc" id="L637" title="All 2 branches covered.">        for (var i = 0; i &lt; Math.min(length, bytes.length); i++) {</span>
+<span class="fc" id="L638">            out.put(at + i, bytes[i]);</span>
+        }
+<span class="fc" id="L640">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

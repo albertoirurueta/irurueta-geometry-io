@@ -1,0 +1,133 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ChunkInfluences.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">ChunkInfluences.java</span></div><h1>ChunkInfluences.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.GeometryDataException;
+
+/**
+ * Converts the joint influences read from a file into those that a reader returns: joint indices that are positions in
+ * a stored joint palette are resolved to joints of the skin, and the number of influences of each vertex is changed
+ * with {@link InfluenceSelector} when it differs from the requested one. {@link ChunkSplitter} uses the same
+ * conversion for the chunks that it divides.
+ */
+public final class ChunkInfluences {
+
+    /**
+     * Mask to read a joint as unsigned.
+     */
+    private static final int UNSIGNED_SHORT_MASK = 0xffff;
+
+    /**
+     * Constructor.
+     * Prevents instantiation.
+     */
+    private ChunkInfluences() {
+    }
+
+    /**
+     * Converts the influences of a chunk held in the heap. If the chunk has a joint palette, its joint indices are
+     * replaced in place with joints of the skin (a place whose weight is not over 0 gets joint 0) and the palette is
+     * removed. Then, if the chunk does not have the requested number of influences per vertex, new arrays are set
+     * with the influences selected or padded by {@link InfluenceSelector}; otherwise weights do not change. A chunk
+     * without joint indices or weights only loses its palette, which has nothing to resolve.
+     *
+     * @param chunk      chunk to be converted.
+     * @param influences requested number of influences per vertex.
+     * @throws IllegalArgumentException if the number of influences is less than 1.
+     * @throws GeometryDataException    if a joint index with a weight over 0 is not a position of the palette, or the
+     *                                  palette has a joint that does not fit in an unsigned short. The chunk may
+     *                                  have been partially changed.
+     */
+    public static void adapt(final DataChunk chunk, final int influences) throws GeometryDataException {
+<span class="fc bfc" id="L56" title="All 2 branches covered.">        if (influences &lt; 1) {</span>
+<span class="fc" id="L57">            throw new IllegalArgumentException(&quot;influences must be at least 1&quot;);</span>
+        }
+<span class="fc" id="L59">        final var joints = chunk.getJointIndicesData();</span>
+<span class="fc" id="L60">        final var weights = chunk.getJointWeightsData();</span>
+<span class="fc bfc" id="L61" title="All 4 branches covered.">        if (joints == null || weights == null) {</span>
+<span class="fc" id="L62">            chunk.setJointPalette(null);</span>
+<span class="fc" id="L63">            return;</span>
+        }
+
+<span class="fc" id="L66">        resolve(joints, weights, chunk.getJointPalette());</span>
+<span class="fc" id="L67">        chunk.setJointPalette(null);</span>
+
+<span class="fc" id="L69">        final var from = chunk.getInfluencesPerVertex();</span>
+<span class="fc bfc" id="L70" title="All 2 branches covered.">        if (from != influences) {</span>
+<span class="fc" id="L71">            final var length = joints.length / from * influences;</span>
+<span class="fc" id="L72">            final var target = new InfluenceSelector.Target(new short[length], new float[length], influences);</span>
+<span class="fc" id="L73">            select(joints, weights, new int[joints.length], from, target, 0);</span>
+<span class="fc" id="L74">            chunk.setInfluencesPerVertex(influences);</span>
+<span class="fc" id="L75">            chunk.setJointIndicesData(target.joints());</span>
+<span class="fc" id="L76">            chunk.setJointWeightsData(target.weights());</span>
+        }
+<span class="fc" id="L78">    }</span>
+
+    /**
+     * Replaces in place positions in a stored palette with joints of the skin. Places whose weight is not over 0 get
+     * joint 0. Weights do not change.
+     *
+     * @param joints  unsigned positions in the palette.
+     * @param weights weight of each joint.
+     * @param palette joints of the skin, or null, in which case nothing changes.
+     * @throws GeometryDataException if a position with a weight over 0 is out of range, or its joint does not fit in
+     *                               an unsigned short.
+     */
+    static void resolve(final short[] joints, final float[] weights, final int[] palette)
+            throws GeometryDataException {
+<span class="fc bfc" id="L92" title="All 2 branches covered.">        if (palette == null) {</span>
+<span class="fc" id="L93">            return;</span>
+        }
+<span class="fc bfc" id="L95" title="All 2 branches covered.">        for (var i = 0; i &lt; joints.length; i++) {</span>
+<span class="fc bfc" id="L96" title="All 2 branches covered.">            if (weights[i] &gt; 0.0f) {</span>
+<span class="fc" id="L97">                final var position = joints[i] &amp; UNSIGNED_SHORT_MASK;</span>
+<span class="fc bfc" id="L98" title="All 2 branches covered.">                if (position &gt;= palette.length) {</span>
+<span class="fc" id="L99">                    throw new GeometryDataException(&quot;Joint &quot; + position + &quot; is out of the palette&quot;);</span>
+                }
+<span class="fc" id="L101">                final var joint = palette[position];</span>
+<span class="fc bfc" id="L102" title="All 4 branches covered.">                if (joint &lt; 0 || joint &gt; UNSIGNED_SHORT_MASK) {</span>
+<span class="fc" id="L103">                    throw new GeometryDataException(&quot;Invalid joint in the palette: &quot; + joint);</span>
+                }
+<span class="fc" id="L105">                joints[i] = (short) joint;</span>
+<span class="fc" id="L106">            } else {</span>
+<span class="fc" id="L107">                joints[i] = 0;</span>
+            }
+        }
+<span class="fc" id="L110">    }</span>
+
+    /**
+     * Selects or pads the influences of consecutive vertices.
+     *
+     * @param joints      unsigned joints of the skin, with {@code from} values for each vertex. Not modified.
+     * @param weights     weight of each joint. Not modified.
+     * @param candidates  work array at least as long as the joints.
+     * @param from        number of influences of each vertex of the source arrays.
+     * @param target      where the influences are written.
+     * @param firstVertex vertex of the target where the first vertex is written.
+     */
+    static void select(final short[] joints, final float[] weights, final int[] candidates, final int from,
+                       final InfluenceSelector.Target target, final int firstVertex) {
+<span class="fc bfc" id="L124" title="All 2 branches covered.">        for (var i = 0; i &lt; joints.length; i++) {</span>
+<span class="fc" id="L125">            candidates[i] = joints[i] &amp; UNSIGNED_SHORT_MASK;</span>
+        }
+<span class="fc" id="L127">        final var vertices = joints.length / from;</span>
+<span class="fc bfc" id="L128" title="All 2 branches covered.">        for (var vertex = 0; vertex &lt; vertices; vertex++) {</span>
+<span class="fc" id="L129">            InfluenceSelector.select(candidates, weights, vertex * from, from, target, firstVertex + vertex);</span>
+        }
+<span class="fc" id="L131">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

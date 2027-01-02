@@ -1,0 +1,449 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>JsonV2SceneWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.json</a> &gt; <span class="el_source">JsonV2SceneWriter.java</span></div><h1>JsonV2SceneWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.json;
+
+import com.irurueta.geometry.io.Animation;
+import com.irurueta.geometry.io.AnimationChannel;
+import com.irurueta.geometry.io.AnimationTarget;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.NodeTransform;
+import com.irurueta.geometry.io.Scene;
+import com.irurueta.geometry.io.SceneCamera;
+import com.irurueta.geometry.io.SceneNode;
+import com.irurueta.geometry.io.SceneSkin;
+import com.irurueta.geometry.io.TransformOperation;
+import com.irurueta.geometry.io.internal.binary.BinaryV3Format;
+import com.irurueta.geometry.io.internal.core.SceneParts;
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.List;
+
+/**
+ * Writes the value of the {@code scene} member of a JSON v2 document. The text is written in pieces, one number at a
+ * time, so the text of the keyframes is never held in memory.
+ * &lt;p&gt;
+ * Numbers are plain doubles, never base64. Values that have their default are omitted: null names, a parent, camera or
+ * skeleton root of -1, a visible node, an infinite far plane, a missing aspect ratio, a first component of 0 and a
+ * number of components that is that of the property.
+ */
+final class JsonV2SceneWriter {
+
+    /**
+     * Number of values of a matrix.
+     */
+    private static final int MATRIX_LENGTH = 16;
+
+    /**
+     * End of an object.
+     */
+    private static final String CLOSE_OBJECT = &quot;}&quot;;
+
+    /**
+     * End of an array.
+     */
+    private static final String CLOSE_ARRAY = &quot;]&quot;;
+
+    /**
+     * Separator of values.
+     */
+    private static final String COMMA = &quot;,&quot;;
+
+    /**
+     * Receives the text.
+     */
+    private final Output output;
+
+    /**
+     * Constructor.
+     *
+     * @param output receives the text.
+     */
+<span class="fc" id="L74">    JsonV2SceneWriter(final Output output) {</span>
+<span class="fc" id="L75">        this.output = output;</span>
+<span class="fc" id="L76">    }</span>
+
+    /**
+     * Checks that a scene can be written: names are not longer than what the reader accepts and the values of the
+     * transforms of the nodes are finite. The scene model already checks the rest of the values.
+     *
+     * @param scene scene to check.
+     * @throws GeometryDataException if the scene cannot be written.
+     */
+    static void check(final Scene scene) throws GeometryDataException {
+<span class="fc bfc" id="L86" title="All 2 branches covered.">        for (final var camera : scene.getCameras()) {</span>
+<span class="fc" id="L87">            checkName(camera.getName());</span>
+<span class="fc" id="L88">        }</span>
+<span class="fc bfc" id="L89" title="All 2 branches covered.">        for (final var node : scene.getNodes()) {</span>
+<span class="fc" id="L90">            checkName(node.getName());</span>
+<span class="fc" id="L91">            checkTransform(node.getLocalTransform());</span>
+<span class="fc" id="L92">        }</span>
+<span class="fc bfc" id="L93" title="All 2 branches covered.">        for (final var skin : scene.getSkins()) {</span>
+<span class="fc" id="L94">            checkName(skin.getName());</span>
+<span class="fc" id="L95">        }</span>
+<span class="fc bfc" id="L96" title="All 2 branches covered.">        for (final var animation : scene.getAnimations()) {</span>
+<span class="fc" id="L97">            checkName(animation.getName());</span>
+<span class="fc" id="L98">        }</span>
+<span class="fc" id="L99">    }</span>
+
+    /**
+     * Writes the object of a scene.
+     *
+     * @param scene         scene to write.
+     * @param materialCount number of materials of the scene, which are the first ones of the document.
+     * @throws IOException if an I/O error occurs.
+     */
+    void write(final Scene scene, final int materialCount) throws IOException {
+<span class="fc" id="L109">        output.write('{' + JsonV2Writer.firstKey(JsonV2Format.KEY_MATERIAL_COUNT) + materialCount);</span>
+<span class="fc" id="L110">        writeList(JsonV2Format.KEY_CAMERAS, scene.getCameras(), this::writeCamera);</span>
+<span class="fc" id="L111">        writeList(JsonV2Format.KEY_NODES, scene.getNodes(), this::writeNode);</span>
+<span class="fc" id="L112">        writeList(JsonV2Format.KEY_SKINS, scene.getSkins(), this::writeSkin);</span>
+<span class="fc" id="L113">        writeList(JsonV2Format.KEY_ANIMATIONS, scene.getAnimations(), this::writeAnimation);</span>
+<span class="fc" id="L114">        output.write(CLOSE_OBJECT);</span>
+<span class="fc" id="L115">    }</span>
+
+    /**
+     * Checks that a name is not longer than what the reader accepts.
+     *
+     * @param name name, or null.
+     * @throws GeometryDataException if the name is too long.
+     */
+    private static void checkName(final String name) throws GeometryDataException {
+<span class="fc bfc" id="L124" title="All 4 branches covered.">        if (name != null &amp;&amp; name.length() &gt; BinaryV3Format.MAX_NAME_LENGTH) {</span>
+<span class="fc" id="L125">            throw new GeometryDataException(&quot;A name of the scene has &quot; + name.length() + &quot; characters, more than &quot;</span>
+                    + BinaryV3Format.MAX_NAME_LENGTH);
+        }
+<span class="fc" id="L128">    }</span>
+
+    /**
+     * Checks the names and values of the transform of a node.
+     *
+     * @param transform transform.
+     * @throws GeometryDataException if a value is not finite or a name is too long.
+     */
+    private static void checkTransform(final NodeTransform transform) throws GeometryDataException {
+<span class="fc bfc" id="L137" title="All 3 branches covered.">        switch (transform.getType()) {</span>
+            case TRANSLATION_ROTATION_SCALE -&gt; {
+<span class="fc" id="L139">                checkFinite(transform.getTranslation());</span>
+<span class="fc" id="L140">                checkFinite(transform.getScale());</span>
+<span class="fc" id="L141">            }</span>
+            case MATRIX -&gt; {
+<span class="fc" id="L143">                final var matrix = new double[MATRIX_LENGTH];</span>
+<span class="fc" id="L144">                transform.getMatrix(matrix, 0);</span>
+<span class="fc" id="L145">                checkFinite(matrix);</span>
+<span class="fc" id="L146">            }</span>
+            default -&gt; {
+<span class="fc bfc" id="L148" title="All 2 branches covered.">                for (final var operation : transform.getOperations()) {</span>
+<span class="fc" id="L149">                    checkName(operation.getName());</span>
+<span class="fc" id="L150">                    checkFinite(operation.getValues());</span>
+<span class="fc" id="L151">                }</span>
+            }
+        }
+<span class="fc" id="L154">    }</span>
+
+    /**
+     * Checks that all the values are finite, because JSON cannot represent other ones.
+     *
+     * @param values values.
+     * @throws GeometryDataException if a value is NaN or infinite.
+     */
+    private static void checkFinite(final double[] values) throws GeometryDataException {
+<span class="fc bfc" id="L163" title="All 2 branches covered.">        if (!Arrays.stream(values).allMatch(Double::isFinite)) {</span>
+<span class="fc" id="L164">            throw new GeometryDataException(&quot;A transform of the scene has a value that is not finite&quot;);</span>
+        }
+<span class="fc" id="L166">    }</span>
+
+    /**
+     * Writes a member that is an array of objects.
+     *
+     * @param key      key of the member.
+     * @param elements elements of the array.
+     * @param writer   writes one element.
+     * @param &lt;T&gt;      type of the elements.
+     * @throws IOException if an I/O error occurs.
+     */
+    private &lt;T&gt; void writeList(final String key, final List&lt;T&gt; elements, final ElementWriter&lt;T&gt; writer)
+            throws IOException {
+<span class="fc" id="L179">        output.write(JsonV2Writer.nextKey(key) + '[');</span>
+<span class="fc" id="L180">        var first = true;</span>
+<span class="fc bfc" id="L181" title="All 2 branches covered.">        for (final var element : elements) {</span>
+<span class="fc bfc" id="L182" title="All 2 branches covered.">            if (!first) {</span>
+<span class="fc" id="L183">                output.write(COMMA);</span>
+            }
+<span class="fc" id="L185">            first = false;</span>
+<span class="fc" id="L186">            writer.write(element);</span>
+<span class="fc" id="L187">        }</span>
+<span class="fc" id="L188">        output.write(CLOSE_ARRAY);</span>
+<span class="fc" id="L189">    }</span>
+
+    /**
+     * Writes a camera.
+     *
+     * @param camera camera.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeCamera(final SceneCamera camera) throws IOException {
+<span class="fc" id="L198">        output.write('{' + JsonV2Writer.firstKey(JsonV2Format.KEY_TYPE) + '&quot;'</span>
+<span class="fc" id="L199">                + JsonV2Format.text(camera.getType()) + '&quot;');</span>
+<span class="fc" id="L200">        writeName(camera.getName());</span>
+<span class="fc bfc" id="L201" title="All 2 branches covered.">        if (camera.getType() == SceneCamera.Type.ORTHOGRAPHIC) {</span>
+<span class="fc" id="L202">            writeNumber(JsonV2Format.KEY_HALF_WIDTH, camera.getHalfWidth());</span>
+<span class="fc" id="L203">            writeNumber(JsonV2Format.KEY_HALF_HEIGHT, camera.getHalfHeight());</span>
+        } else {
+<span class="fc bfc" id="L205" title="All 2 branches covered.">            if (camera.isHorizontal()) {</span>
+<span class="fc" id="L206">                writeNumber(JsonV2Format.KEY_HORIZONTAL_FIELD_OF_VIEW, camera.getHorizontalFieldOfView());</span>
+            } else {
+<span class="fc" id="L208">                writeNumber(JsonV2Format.KEY_VERTICAL_FIELD_OF_VIEW, camera.getVerticalFieldOfView());</span>
+            }
+<span class="fc bfc" id="L210" title="All 2 branches covered.">            if (camera.isAspectRatioAvailable()) {</span>
+<span class="fc" id="L211">                writeNumber(JsonV2Format.KEY_ASPECT_RATIO, camera.getAspectRatio());</span>
+            }
+        }
+<span class="fc" id="L214">        writeNumber(JsonV2Format.KEY_NEAR, camera.getNear());</span>
+<span class="fc bfc" id="L215" title="All 2 branches covered.">        if (Double.isFinite(camera.getFar())) {</span>
+<span class="fc" id="L216">            writeNumber(JsonV2Format.KEY_FAR, camera.getFar());</span>
+        }
+<span class="fc" id="L218">        output.write(CLOSE_OBJECT);</span>
+<span class="fc" id="L219">    }</span>
+
+    /**
+     * Writes a node. Its transform goes first, because every node has one.
+     *
+     * @param node node.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeNode(final SceneNode node) throws IOException {
+<span class="fc" id="L228">        output.write(&quot;{&quot;);</span>
+<span class="fc" id="L229">        writeTransform(node.getLocalTransform());</span>
+<span class="fc" id="L230">        writeName(node.getName());</span>
+<span class="fc bfc" id="L231" title="All 2 branches covered.">        if (node.getParent() != null) {</span>
+<span class="fc" id="L232">            writeInteger(JsonV2Format.KEY_PARENT, node.getParent().getIndex());</span>
+        }
+<span class="fc bfc" id="L234" title="All 2 branches covered.">        if (node.getCameraIndex() != Scene.NO_CAMERA) {</span>
+<span class="fc" id="L235">            writeInteger(JsonV2Format.KEY_CAMERA, node.getCameraIndex());</span>
+        }
+<span class="fc bfc" id="L237" title="All 2 branches covered.">        if (!node.isVisible()) {</span>
+<span class="fc" id="L238">            output.write(JsonV2Writer.nextKey(JsonV2Format.KEY_VISIBLE) + false);</span>
+        }
+<span class="fc bfc" id="L240" title="All 2 branches covered.">        if (node.getMorphTargetCount() &gt; 0) {</span>
+<span class="fc" id="L241">            writeNumbers(JsonV2Writer.nextKey(JsonV2Format.KEY_MORPH_WEIGHTS), node.getMorphWeights());</span>
+        }
+<span class="fc" id="L243">        output.write(CLOSE_OBJECT);</span>
+<span class="fc" id="L244">    }</span>
+
+    /**
+     * Writes the members of the transform of a node, without a previous comma.
+     *
+     * @param transform transform.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeTransform(final NodeTransform transform) throws IOException {
+<span class="fc bfc" id="L253" title="All 3 branches covered.">        switch (transform.getType()) {</span>
+            case TRANSLATION_ROTATION_SCALE -&gt; {
+<span class="fc" id="L255">                writeNumbers(JsonV2Writer.firstKey(JsonV2Format.KEY_TRANSLATION), transform.getTranslation());</span>
+<span class="fc" id="L256">                writeNumbers(JsonV2Writer.nextKey(JsonV2Format.KEY_ROTATION), transform.getRotation());</span>
+<span class="fc" id="L257">                writeNumbers(JsonV2Writer.nextKey(JsonV2Format.KEY_SCALE), transform.getScale());</span>
+<span class="fc" id="L258">            }</span>
+            case MATRIX -&gt; {
+<span class="fc" id="L260">                final var matrix = new double[MATRIX_LENGTH];</span>
+<span class="fc" id="L261">                transform.getMatrix(matrix, 0);</span>
+<span class="fc" id="L262">                writeNumbers(JsonV2Writer.firstKey(JsonV2Format.KEY_MATRIX), matrix);</span>
+<span class="fc" id="L263">            }</span>
+            default -&gt; {
+<span class="fc" id="L265">                output.write(JsonV2Writer.firstKey(JsonV2Format.KEY_OPERATIONS) + '[');</span>
+<span class="fc" id="L266">                var first = true;</span>
+<span class="fc bfc" id="L267" title="All 2 branches covered.">                for (final var operation : transform.getOperations()) {</span>
+<span class="fc bfc" id="L268" title="All 2 branches covered.">                    if (!first) {</span>
+<span class="fc" id="L269">                        output.write(COMMA);</span>
+                    }
+<span class="fc" id="L271">                    first = false;</span>
+<span class="fc" id="L272">                    writeOperation(operation);</span>
+<span class="fc" id="L273">                }</span>
+<span class="fc" id="L274">                output.write(CLOSE_ARRAY);</span>
+            }
+        }
+<span class="fc" id="L277">    }</span>
+
+    /**
+     * Writes an operation of a transform.
+     *
+     * @param operation operation.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeOperation(final TransformOperation operation) throws IOException {
+<span class="fc" id="L286">        output.write('{' + JsonV2Writer.firstKey(JsonV2Format.KEY_TYPE) + '&quot;'</span>
+<span class="fc" id="L287">                + JsonV2Format.text(operation.getType()) + '&quot;');</span>
+<span class="fc" id="L288">        writeName(operation.getName());</span>
+<span class="fc" id="L289">        writeNumbers(JsonV2Writer.nextKey(JsonV2Format.KEY_VALUES), operation.getValues());</span>
+<span class="fc" id="L290">        output.write(CLOSE_OBJECT);</span>
+<span class="fc" id="L291">    }</span>
+
+    /**
+     * Writes a skin.
+     *
+     * @param skin skin.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeSkin(final SceneSkin skin) throws IOException {
+<span class="fc" id="L300">        output.write('{' + JsonV2Writer.firstKey(JsonV2Format.KEY_JOINTS) + '[');</span>
+<span class="fc bfc" id="L301" title="All 2 branches covered.">        for (var i = 0; i &lt; skin.getJointCount(); i++) {</span>
+<span class="fc bfc" id="L302" title="All 2 branches covered.">            output.write((i &gt; 0 ? COMMA : &quot;&quot;) + skin.getJoint(i));</span>
+        }
+<span class="fc" id="L304">        output.write(CLOSE_ARRAY);</span>
+<span class="fc" id="L305">        writeName(skin.getName());</span>
+<span class="fc" id="L306">        output.write(JsonV2Writer.nextKey(JsonV2Format.KEY_INVERSE_BIND_MATRICES) + '[');</span>
+<span class="fc" id="L307">        final var matrix = new double[MATRIX_LENGTH];</span>
+<span class="fc bfc" id="L308" title="All 2 branches covered.">        for (var i = 0; i &lt; skin.getJointCount(); i++) {</span>
+<span class="fc" id="L309">            skin.getInverseBindMatrix(i, matrix, 0);</span>
+<span class="fc bfc" id="L310" title="All 2 branches covered.">            for (var j = 0; j &lt; MATRIX_LENGTH; j++) {</span>
+<span class="fc bfc" id="L311" title="All 4 branches covered.">                output.write((i &gt; 0 || j &gt; 0 ? COMMA : &quot;&quot;) + matrix[j]);</span>
+            }
+        }
+<span class="fc" id="L314">        output.write(CLOSE_ARRAY);</span>
+<span class="fc bfc" id="L315" title="All 2 branches covered.">        if (skin.getSkeletonRoot() != SceneSkin.NO_SKELETON_ROOT) {</span>
+<span class="fc" id="L316">            writeInteger(JsonV2Format.KEY_SKELETON_ROOT, skin.getSkeletonRoot());</span>
+        }
+<span class="fc" id="L318">        output.write(CLOSE_OBJECT);</span>
+<span class="fc" id="L319">    }</span>
+
+    /**
+     * Writes an animation.
+     *
+     * @param animation animation.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeAnimation(final Animation animation) throws IOException {
+<span class="fc" id="L328">        output.write('{' + JsonV2Writer.firstKey(JsonV2Format.KEY_DURATION) + animation.getDuration());</span>
+<span class="fc" id="L329">        writeName(animation.getName());</span>
+<span class="fc" id="L330">        writeList(JsonV2Format.KEY_CHANNELS, animation.getChannels(), this::writeChannel);</span>
+<span class="fc" id="L331">        output.write(CLOSE_OBJECT);</span>
+<span class="fc" id="L332">    }</span>
+
+    /**
+     * Writes a channel of an animation.
+     *
+     * @param channel channel.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeChannel(final AnimationChannel channel) throws IOException {
+<span class="fc" id="L341">        final var target = channel.getTarget();</span>
+<span class="fc" id="L342">        final var property = target.getProperty();</span>
+<span class="fc" id="L343">        output.write('{' + JsonV2Writer.firstKey(JsonV2Format.KEY_PROPERTY) + '&quot;' + JsonV2Format.text(property)</span>
+                + '&quot;');
+<span class="fc" id="L345">        writeInteger(JsonV2Format.KEY_INDEX, target.getIndex());</span>
+<span class="fc bfc" id="L346" title="All 2 branches covered.">        if (target.getOperation() != AnimationTarget.NO_OPERATION) {</span>
+<span class="fc" id="L347">            writeInteger(JsonV2Format.KEY_OPERATION, target.getOperation());</span>
+        }
+<span class="fc bfc" id="L349" title="All 2 branches covered.">        if (target.getFirstComponent() != 0) {</span>
+<span class="fc" id="L350">            writeInteger(JsonV2Format.KEY_FIRST_COMPONENT, target.getFirstComponent());</span>
+        }
+<span class="fc bfc" id="L352" title="All 2 branches covered.">        if (target.getComponentCount() != property.getComponentCount()) {</span>
+<span class="fc" id="L353">            writeInteger(JsonV2Format.KEY_COMPONENT_COUNT, target.getComponentCount());</span>
+        }
+<span class="fc" id="L355">        output.write(JsonV2Writer.nextKey(JsonV2Format.KEY_INTERPOLATION) + '&quot;'</span>
+<span class="fc" id="L356">                + JsonV2Format.text(channel.getInterpolation()) + '&quot;');</span>
+<span class="fc" id="L357">        final var keys = JsonV2Format.arrayKeys(channel.getInterpolation());</span>
+<span class="fc" id="L358">        final var arrays = SceneParts.channelArrays(channel);</span>
+<span class="fc bfc" id="L359" title="All 2 branches covered.">        for (var i = 0; i &lt; keys.length; i++) {</span>
+<span class="fc" id="L360">            writeNumbers(JsonV2Writer.nextKey(keys[i]), arrays[i]);</span>
+        }
+<span class="fc" id="L362">        output.write(CLOSE_OBJECT);</span>
+<span class="fc" id="L363">    }</span>
+
+    /**
+     * Writes a name, if there is one.
+     *
+     * @param name name, or null.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeName(final String name) throws IOException {
+<span class="fc bfc" id="L372" title="All 2 branches covered.">        if (name != null) {</span>
+<span class="fc" id="L373">            output.write(JsonV2Writer.nextKey(JsonV2Format.KEY_NAME) + JsonText.quote(name));</span>
+        }
+<span class="fc" id="L375">    }</span>
+
+    /**
+     * Writes a member whose value is an integer and follows another one.
+     *
+     * @param key   key of the member.
+     * @param value value.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeInteger(final String key, final int value) throws IOException {
+<span class="fc" id="L385">        output.write(JsonV2Writer.nextKey(key) + value);</span>
+<span class="fc" id="L386">    }</span>
+
+    /**
+     * Writes a member whose value is a number and follows another one.
+     *
+     * @param key   key of the member.
+     * @param value value.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeNumber(final String key, final double value) throws IOException {
+<span class="fc" id="L396">        output.write(JsonV2Writer.nextKey(key) + value);</span>
+<span class="fc" id="L397">    }</span>
+
+    /**
+     * Writes a key and an array of numbers.
+     *
+     * @param key    text of the key, with its colon and previous comma if needed.
+     * @param values values.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void writeNumbers(final String key, final double[] values) throws IOException {
+<span class="fc" id="L407">        output.write(key + '[');</span>
+<span class="fc bfc" id="L408" title="All 2 branches covered.">        for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc bfc" id="L409" title="All 2 branches covered.">            if (i &gt; 0) {</span>
+<span class="fc" id="L410">                output.write(COMMA);</span>
+            }
+<span class="fc" id="L412">            output.write(Double.toString(values[i]));</span>
+        }
+<span class="fc" id="L414">        output.write(CLOSE_ARRAY);</span>
+<span class="fc" id="L415">    }</span>
+
+    /**
+     * Receives the text of the document.
+     */
+    @FunctionalInterface
+    interface Output {
+
+        /**
+         * Writes text.
+         *
+         * @param text text to be written.
+         * @throws IOException if an I/O error occurs.
+         */
+        void write(String text) throws IOException;
+    }
+
+    /**
+     * Writes one element of an array.
+     *
+     * @param &lt;T&gt; type of the element.
+     */
+    @FunctionalInterface
+    private interface ElementWriter&lt;T&gt; {
+
+        /**
+         * Writes an element.
+         *
+         * @param element element.
+         * @throws IOException if an I/O error occurs.
+         */
+        void write(T element) throws IOException;
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

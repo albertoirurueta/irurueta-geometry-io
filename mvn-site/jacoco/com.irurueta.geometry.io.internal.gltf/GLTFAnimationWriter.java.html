@@ -1,0 +1,752 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GLTFAnimationWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.gltf</a> &gt; <span class="el_source">GLTFAnimationWriter.java</span></div><h1>GLTFAnimationWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.gltf;
+
+import com.irurueta.geometry.io.Animation;
+import com.irurueta.geometry.io.AnimationChannel;
+import com.irurueta.geometry.io.AnimationSampler;
+import com.irurueta.geometry.io.GeometryFeature;
+import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.Scene;
+import com.irurueta.geometry.io.internal.core.SceneReferences;
+import java.io.IOException;
+import java.nio.FloatBuffer;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.stream.IntStream;
+
+/**
+ * Writes the animations of a {@link Scene} as the animations of a glTF document.
+ * &lt;p&gt;
+ * The channels of each animation are grouped by target and property and converted with
+ * {@link GLTFTrackConverter}, {@link GLTFNodeTrackConverter}, {@link GLTFColorTrackConverter} and
+ * {@link GLTFCameraWriter}. Translations, rotations, scales and morph weights use the paths of the core
+ * specification, the weights being written for every node of the file that has a morphed mesh of the node.
+ * Visibilities, colours and cameras use {@code KHR_animation_pointer}. Times that are equal share one accessor.
+ * &lt;p&gt;
+ * Animations only play from 0 to their duration, which glTF gives by the last keyframe: when all the channels of an
+ * animation end before, the first one gets a final keyframe that holds its value. An animation without channels is
+ * left out, because glTF does not allow it. What cannot be written is added to a set of lost features.
+ * &lt;p&gt;
+ * The keyframes of one animation are kept in the heap while it is written.
+ */
+public final class GLTFAnimationWriter {
+
+    /**
+     * Number of samples of each segment between keyframes where the range of an animated value is measured.
+     */
+    private static final int SEGMENT_SAMPLES = 16;
+
+    /**
+     * Number of values of the emissive colour.
+     */
+    private static final int RGB_LENGTH = 3;
+
+    /**
+     * Position of the alpha of a base colour.
+     */
+    private static final int ALPHA = 3;
+
+    /**
+     * Number of elements of each keyframe of a cubic spline: in-tangent, value and out-tangent.
+     */
+    private static final int CUBIC_ELEMENTS = 3;
+
+    /**
+     * Separator of the items of a JSON array or object.
+     */
+    private static final String COMMA = &quot;,&quot;;
+
+    /**
+     * Start of a JSON object.
+     */
+    private static final String OPEN_BRACE = &quot;{&quot;;
+
+    /**
+     * End of a JSON object.
+     */
+    private static final String CLOSE_BRACE = &quot;}&quot;;
+
+    /**
+     * Separator of the tokens of a pointer.
+     */
+    private static final String SLASH = &quot;/&quot;;
+
+    /**
+     * End of a string that is the last member of a nested object.
+     */
+    private static final String END_OF_STRING_OBJECT = &quot;\&quot;}&quot;;
+
+    /**
+     * Prefix of the pointers to nodes.
+     */
+    private static final String NODES_POINTER = SLASH + GLTFFormat.KEY_NODES + SLASH;
+
+    /**
+     * Prefix of the pointers to materials.
+     */
+    private static final String MATERIALS_POINTER = SLASH + GLTFFormat.KEY_MATERIALS + SLASH;
+
+    /**
+     * Prefix of the pointers to cameras.
+     */
+    private static final String CAMERAS_POINTER = SLASH + GLTFFormat.KEY_CAMERAS + SLASH;
+
+    /**
+     * Property of the pointers to the visibility of a node.
+     */
+    private static final String VISIBILITY_PROPERTY = SLASH + GLTFFormat.KEY_EXTENSIONS + SLASH
+            + GLTFFormat.EXT_NODE_VISIBILITY + SLASH + GLTFFormat.KEY_VISIBLE;
+
+    /**
+     * Property of the pointers to the base colour of a material.
+     */
+    private static final String BASE_COLOR_PROPERTY = SLASH + GLTFFormat.KEY_PBR_METALLIC_ROUGHNESS + SLASH
+            + GLTFFormat.KEY_BASE_COLOR_FACTOR;
+
+    /**
+     * Property of the pointers to the emissive colour of a material.
+     */
+    private static final String EMISSIVE_PROPERTY = SLASH + GLTFFormat.KEY_EMISSIVE_FACTOR;
+
+    /**
+     * The scene.
+     */
+    private final Scene scene;
+
+    /**
+     * Nodes of the file.
+     */
+    private final GLTFSceneNodes nodes;
+
+    /**
+     * Materials of the file.
+     */
+    private final GLTFMaterialWriter materials;
+
+    /**
+     * Destination of the data.
+     */
+    private final Accessors accessors;
+
+    /**
+     * Converter of the operations of nodes.
+     */
+    private final GLTFNodeTrackConverter nodeConverter;
+
+    /**
+     * Accessor of each array of times that has been written.
+     */
+<span class="fc" id="L159">    private final Map&lt;FloatBuffer, Integer&gt; inputs = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Indicates that a channel with a pointer has been written.
+     */
+    private boolean pointers;
+
+    /**
+     * Constructor.
+     *
+     * @param scene     scene whose animations are written.
+     * @param nodes     nodes of the file, to which all the chunks have been added.
+     * @param materials materials of the file, whose scene materials have been finished.
+     * @param accessors destination of the data.
+     * @throws IllegalArgumentException if an argument is null.
+     */
+    public GLTFAnimationWriter(final Scene scene, final GLTFSceneNodes nodes, final GLTFMaterialWriter materials,
+<span class="fc" id="L176">                               final Accessors accessors) {</span>
+<span class="fc bfc" id="L177" title="All 8 branches covered.">        if (scene == null || nodes == null || materials == null || accessors == null) {</span>
+<span class="fc" id="L178">            throw new IllegalArgumentException(&quot;scene, nodes, materials and accessors must not be null&quot;);</span>
+        }
+<span class="fc" id="L180">        this.scene = scene;</span>
+<span class="fc" id="L181">        this.nodes = nodes;</span>
+<span class="fc" id="L182">        this.materials = materials;</span>
+<span class="fc" id="L183">        this.accessors = accessors;</span>
+<span class="fc" id="L184">        nodeConverter = new GLTFNodeTrackConverter(scene);</span>
+<span class="fc" id="L185">    }</span>
+
+    /**
+     * Sets the materials of a scene in the writer of materials, with what their animations need: the largest emissive
+     * value, to set the emissive strength, whether an animated opacity goes below 1, to blend the material, and which
+     * factors are animated, so that they are written.
+     *
+     * @param materials  writer of materials, which must not have any material yet.
+     * @param references references of the chunks to the scene that is written.
+     * @param scene      scene that is written.
+     * @throws IllegalArgumentException if an animation cannot be played.
+     */
+    public static void setSceneMaterials(final GLTFMaterialWriter materials, final SceneReferences references,
+                                         final Scene scene) {
+<span class="fc" id="L199">        final var sceneMaterials = references.materials();</span>
+<span class="fc" id="L200">        final var shared = IntStream.range(0, sceneMaterials.size()).mapToObj(references::sharedMaterial).toList();</span>
+<span class="fc" id="L201">        final var ranges = new MaterialRanges();</span>
+<span class="fc bfc" id="L202" title="All 2 branches covered.">        for (final var animation : scene.getAnimations()) {</span>
+<span class="fc" id="L203">            ranges.add(scene, animation);</span>
+<span class="fc" id="L204">        }</span>
+<span class="fc" id="L205">        materials.setSceneMaterials(sceneMaterials, shared, ranges.peaks, ranges.translucent);</span>
+<span class="fc" id="L206">        materials.setAnimatedFactors(ranges.baseColors, ranges.emissiveColors);</span>
+<span class="fc" id="L207">    }</span>
+
+    /**
+     * Writes the animations of the scene. An animation without channels is left out, and it is only reported as lost
+     * if the scene has no vertex animations, whose duration it gives otherwise.
+     *
+     * @param lost set where {@link GeometryFeature#ANIMATIONS} is added for what is changed or left out and
+     *             {@link GeometryFeature#MORPH_TARGETS} for weights of nodes without morphed meshes.
+     * @return the animations.
+     * @throws IOException              if the data cannot be written.
+     * @throws IllegalArgumentException if an animation cannot be played or a value does not fit in a {@code float}.
+     */
+    public Result write(final Set&lt;GeometryFeature&gt; lost) throws IOException {
+<span class="fc" id="L220">        final var result = new ArrayList&lt;String&gt;();</span>
+<span class="fc bfc" id="L221" title="All 2 branches covered.">        for (final var animation : scene.getAnimations()) {</span>
+            // without channels it only gives the duration of the vertex animations, which are reported by the writer,
+            // and a valid glTF animation needs channels
+<span class="fc bfc" id="L224" title="All 4 branches covered.">            if (animation.getChannels().isEmpty() &amp;&amp; !scene.getVertexAnimations().isEmpty()) {</span>
+<span class="fc" id="L225">                continue;</span>
+            }
+<span class="fc" id="L227">            final var entries = convert(animation, lost);</span>
+<span class="fc bfc" id="L228" title="All 2 branches covered.">            if (entries.isEmpty()) {</span>
+<span class="fc" id="L229">                lost.add(GeometryFeature.ANIMATIONS);</span>
+            } else {
+<span class="fc" id="L231">                hold(entries, (float) animation.getDuration());</span>
+<span class="fc" id="L232">                result.add(toJson(animation.getName(), entries));</span>
+            }
+<span class="fc" id="L234">        }</span>
+<span class="fc" id="L235">        return new Result(List.copyOf(result), pointers);</span>
+    }
+
+    /**
+     * Converts the channels of an animation.
+     *
+     * @param animation animation.
+     * @param lost      receives the features that cannot be written.
+     * @return the tracks and their targets.
+     */
+    private List&lt;Entry&gt; convert(final Animation animation, final Set&lt;GeometryFeature&gt; lost) {
+<span class="fc" id="L246">        final var sampler = new AnimationSampler(scene, animation);</span>
+<span class="fc" id="L247">        final var groups = new LinkedHashMap&lt;Group, List&lt;Integer&gt;&gt;();</span>
+<span class="fc" id="L248">        final var channels = animation.getChannels();</span>
+<span class="fc bfc" id="L249" title="All 2 branches covered.">        for (var i = 0; i &lt; channels.size(); i++) {</span>
+<span class="fc" id="L250">            final var channel = channels.get(i);</span>
+<span class="fc" id="L251">            final var type = channel.getTargetType();</span>
+<span class="fc bfc" id="L252" title="All 2 branches covered.">            final var property = type == AnimationChannel.TargetType.NODE ? channel.getProperty() : null;</span>
+<span class="fc" id="L253">            groups.computeIfAbsent(new Group(type, channel.getTargetIndex(), property), key -&gt; new ArrayList&lt;&gt;())</span>
+<span class="fc" id="L254">                    .add(i);</span>
+        }
+
+<span class="fc" id="L257">        final var result = new ArrayList&lt;Entry&gt;();</span>
+<span class="fc bfc" id="L258" title="All 2 branches covered.">        for (final var entry : groups.entrySet()) {</span>
+<span class="fc" id="L259">            final var index = entry.getKey().index();</span>
+<span class="fc" id="L260">            final var indices = entry.getValue().stream().mapToInt(Integer::intValue).toArray();</span>
+<span class="fc bfc" id="L261" title="All 3 branches covered.">            switch (entry.getKey().type()) {</span>
+<span class="fc" id="L262">                case NODE -&gt; addNode(result, sampler, entry.getKey().property(), index, indices, lost);</span>
+<span class="fc" id="L263">                case MATERIAL -&gt; addMaterial(result, sampler, index, lost);</span>
+<span class="fc" id="L264">                default -&gt; addCamera(result, sampler, index, lost);</span>
+            }
+<span class="fc" id="L266">        }</span>
+<span class="fc" id="L267">        return result;</span>
+    }
+
+    /**
+     * Adds the tracks of one property of a node.
+     *
+     * @param result   tracks where they are added.
+     * @param sampler  sampler of the animation.
+     * @param property animated property.
+     * @param node     index of the node.
+     * @param indices  indices of the channels.
+     * @param lost     receives the features that cannot be written.
+     */
+    private void addNode(final List&lt;Entry&gt; result, final AnimationSampler sampler,
+                         final AnimationChannel.Property property, final int node, final int[] indices,
+                         final Set&lt;GeometryFeature&gt; lost) {
+<span class="fc" id="L283">        final var animation = sampler.getAnimation();</span>
+<span class="fc" id="L284">        final var duration = animation.getDuration();</span>
+<span class="fc bfc" id="L285" title="All 4 branches covered.">        switch (property) {</span>
+            case OPERATION -&gt; {
+<span class="fc" id="L287">                final var tracks = nodeConverter.convert(animation, node, duration, lost);</span>
+<span class="fc" id="L288">                addNodeTrack(result, tracks.translation(), node, GLTFFormat.KEY_TRANSLATION);</span>
+<span class="fc" id="L289">                addNodeTrack(result, tracks.rotation(), node, GLTFFormat.KEY_ROTATION);</span>
+<span class="fc" id="L290">                addNodeTrack(result, tracks.scale(), node, GLTFFormat.KEY_SCALE);</span>
+<span class="fc" id="L291">            }</span>
+            case MORPH_WEIGHTS -&gt; {
+<span class="fc" id="L293">                final var targets = nodes.morphedNodesOf(node).stream()</span>
+<span class="fc" id="L294">                        .map(i -&gt; nodeTarget(i, GLTFFormat.KEY_WEIGHTS)).toList();</span>
+<span class="fc bfc" id="L295" title="All 2 branches covered.">                if (targets.isEmpty()) {</span>
+<span class="fc" id="L296">                    lost.add(GeometryFeature.MORPH_TARGETS);</span>
+                } else {
+<span class="fc" id="L298">                    final var track = GLTFTrackConverter.convert(sampler, indices,</span>
+<span class="fc" id="L299">                            scene.getNode(node).getMorphWeights(), duration);</span>
+<span class="fc" id="L300">                    result.add(new Entry(track, targets, Data.WEIGHTS));</span>
+                }
+<span class="fc" id="L302">            }</span>
+            case VISIBILITY -&gt; {
+<span class="fc bfc" id="L304" title="All 2 branches covered.">                final var rest = new double[]{scene.getNode(node).isVisible() ? 1.0 : 0.0};</span>
+<span class="fc" id="L305">                result.add(new Entry(GLTFTrackConverter.convert(sampler, indices, rest, duration),</span>
+<span class="fc" id="L306">                        List.of(pointerTarget(NODES_POINTER + node + VISIBILITY_PROPERTY)), Data.VISIBILITY));</span>
+<span class="fc" id="L307">            }</span>
+            default -&gt; {
+                // a translation, a rotation or a scale, whose single channel gives all the values
+<span class="fc" id="L310">                final var rest = new double[property.getComponentCount()];</span>
+<span class="fc bfc" id="L311" title="All 3 branches covered.">                final var path = switch (property) {</span>
+<span class="fc" id="L312">                    case TRANSLATION -&gt; GLTFFormat.KEY_TRANSLATION;</span>
+<span class="fc" id="L313">                    case ROTATION -&gt; GLTFFormat.KEY_ROTATION;</span>
+<span class="fc" id="L314">                    default -&gt; GLTFFormat.KEY_SCALE;</span>
+                };
+<span class="fc" id="L316">                addNodeTrack(result, GLTFTrackConverter.convert(sampler, indices, rest, duration), node, path);</span>
+            }
+        }
+<span class="fc" id="L319">    }</span>
+
+    /**
+     * Adds the tracks of the colours of a material, which animate all of its entries in the file.
+     *
+     * @param result  tracks where they are added.
+     * @param sampler sampler of the animation.
+     * @param index   index of the material in the scene.
+     * @param lost    receives the features that cannot be written.
+     */
+    private void addMaterial(final List&lt;Entry&gt; result, final AnimationSampler sampler, final int index,
+                             final Set&lt;GeometryFeature&gt; lost) {
+<span class="fc" id="L331">        final var tracks = GLTFColorTrackConverter.convert(sampler, index, scene.getMaterials().get(index),</span>
+<span class="fc" id="L332">                materials.emissiveStrengthOf(index), lost);</span>
+<span class="fc" id="L333">        final var indices = materials.indicesOf(index);</span>
+<span class="fc" id="L334">        addPointerTrack(result, tracks.baseColor(),</span>
+<span class="fc" id="L335">                indices.stream().map(i -&gt; MATERIALS_POINTER + i + BASE_COLOR_PROPERTY).toList());</span>
+<span class="fc" id="L336">        addPointerTrack(result, tracks.emissiveColor(),</span>
+<span class="fc" id="L337">                indices.stream().map(i -&gt; MATERIALS_POINTER + i + EMISSIVE_PROPERTY).toList());</span>
+<span class="fc" id="L338">    }</span>
+
+    /**
+     * Adds the tracks of a camera.
+     *
+     * @param result  tracks where they are added.
+     * @param sampler sampler of the animation.
+     * @param index   index of the camera.
+     * @param lost    receives the features that cannot be written.
+     */
+    private void addCamera(final List&lt;Entry&gt; result, final AnimationSampler sampler, final int index,
+                           final Set&lt;GeometryFeature&gt; lost) {
+<span class="fc bfc" id="L350" title="All 2 branches covered.">        for (final var camera : GLTFCameraWriter.tracks(sampler, index, scene.getCameras().get(index), lost)) {</span>
+<span class="fc" id="L351">            addPointerTrack(result, camera.track(),</span>
+<span class="fc" id="L352">                    List.of(CAMERAS_POINTER + index + SLASH + camera.property()));</span>
+<span class="fc" id="L353">        }</span>
+<span class="fc" id="L354">    }</span>
+
+    /**
+     * Gives the first track a final keyframe at the duration, if all of them end before it.
+     *
+     * @param entries  tracks of an animation, which are not empty.
+     * @param duration duration of the animation.
+     */
+    private static void hold(final List&lt;Entry&gt; entries, final float duration) {
+<span class="fc bfc" id="L363" title="All 2 branches covered.">        for (final var entry : entries) {</span>
+<span class="fc" id="L364">            final var times = entry.track().getTimes();</span>
+<span class="fc bfc" id="L365" title="All 2 branches covered.">            if (times[times.length - 1] &gt;= duration) {</span>
+<span class="fc" id="L366">                return;</span>
+            }
+<span class="fc" id="L368">        }</span>
+<span class="fc" id="L369">        final var first = entries.getFirst();</span>
+<span class="fc" id="L370">        entries.set(0, new Entry(held(first.track(), duration), first.targets(), first.data()));</span>
+<span class="fc" id="L371">    }</span>
+
+    /**
+     * Adds a keyframe that holds the last value of a track.
+     *
+     * @param track    track.
+     * @param duration time of the new keyframe, after the last one.
+     * @return the new track.
+     */
+    private static GLTFTrack held(final GLTFTrack track, final float duration) {
+<span class="fc" id="L381">        final var components = track.getComponentCount();</span>
+<span class="fc" id="L382">        final var count = track.getKeyframeCount();</span>
+<span class="fc" id="L383">        final var times = Arrays.copyOf(track.getTimes(), count + 1);</span>
+<span class="fc" id="L384">        times[count] = duration;</span>
+<span class="fc" id="L385">        final var values = Arrays.copyOf(track.getValues(), (count + 1) * components);</span>
+<span class="fc" id="L386">        System.arraycopy(values, (count - 1) * components, values, count * components, components);</span>
+<span class="fc" id="L387">        float[] in = null;</span>
+<span class="fc" id="L388">        float[] out = null;</span>
+<span class="fc bfc" id="L389" title="All 2 branches covered.">        if (track.getInterpolation() == GLTFTrack.Interpolation.CUBICSPLINE) {</span>
+<span class="fc" id="L390">            in = Arrays.copyOf(track.getInTangents(), values.length);</span>
+<span class="fc" id="L391">            out = Arrays.copyOf(track.getOutTangents(), values.length);</span>
+            // the tangent after the last keyframe was not used, and the new segment is constant
+<span class="fc" id="L393">            Arrays.fill(out, (count - 1) * components, count * components, 0.0f);</span>
+        }
+<span class="fc" id="L395">        return new GLTFTrack(track.getInterpolation(), components, track.isRotation(), times, values, in, out);</span>
+    }
+
+    /**
+     * Writes the data of the tracks of an animation and creates its JSON.
+     *
+     * @param name    name of the animation, or null.
+     * @param entries tracks, which are not empty.
+     * @return JSON of the animation.
+     * @throws IOException if the data cannot be written.
+     */
+    private String toJson(final String name, final List&lt;Entry&gt; entries) throws IOException {
+<span class="fc" id="L407">        final var channels = new ArrayList&lt;String&gt;();</span>
+<span class="fc" id="L408">        final var samplers = new ArrayList&lt;String&gt;();</span>
+<span class="fc bfc" id="L409" title="All 2 branches covered.">        for (final var entry : entries) {</span>
+<span class="fc" id="L410">            final var input = input(entry.track().getTimes());</span>
+<span class="fc" id="L411">            final var output = output(entry);</span>
+<span class="fc bfc" id="L412" title="All 2 branches covered.">            for (final var target : entry.targets()) {</span>
+<span class="fc" id="L413">                channels.add(&quot;{\&quot;sampler\&quot;:&quot; + samplers.size() + &quot;,\&quot;target\&quot;:&quot; + target + CLOSE_BRACE);</span>
+<span class="fc" id="L414">            }</span>
+<span class="fc" id="L415">            samplers.add(&quot;{\&quot;input\&quot;:&quot; + input + &quot;,\&quot;output\&quot;:&quot; + output + &quot;,\&quot;interpolation\&quot;:\&quot;&quot;</span>
+<span class="fc" id="L416">                    + entry.track().getInterpolation().name() + END_OF_STRING_OBJECT);</span>
+<span class="fc" id="L417">        }</span>
+<span class="fc" id="L418">        final var json = new StringBuilder(OPEN_BRACE);</span>
+<span class="fc bfc" id="L419" title="All 2 branches covered.">        if (name != null) {</span>
+<span class="fc" id="L420">            json.append(&quot;\&quot;name\&quot;:&quot;).append(GLTFMaterialWriter.quote(name)).append(COMMA);</span>
+        }
+<span class="fc" id="L422">        return json.append(&quot;\&quot;channels\&quot;:[&quot;).append(String.join(COMMA, channels))</span>
+<span class="fc" id="L423">                .append(&quot;],\&quot;samplers\&quot;:[&quot;).append(String.join(COMMA, samplers)).append(&quot;]}&quot;).toString();</span>
+    }
+
+    /**
+     * Gets the accessor of the times of a track, writing it the first time.
+     *
+     * @param times times of the keyframes.
+     * @return index of the accessor.
+     * @throws IOException if the data cannot be written.
+     */
+    private int input(final float[] times) throws IOException {
+<span class="fc" id="L434">        final var key = FloatBuffer.wrap(times);</span>
+<span class="fc" id="L435">        var result = inputs.get(key);</span>
+<span class="fc bfc" id="L436" title="All 2 branches covered.">        if (result == null) {</span>
+<span class="fc" id="L437">            result = accessors.floats(times, GLTFFormat.TYPE_SCALAR, times.length,</span>
+                    new float[]{times[0]}, new float[]{times[times.length - 1]});
+<span class="fc" id="L439">            inputs.put(key, result);</span>
+        }
+<span class="fc" id="L441">        return result;</span>
+    }
+
+    /**
+     * Writes the values of a track.
+     *
+     * @param entry the track.
+     * @return index of the accessor.
+     * @throws IOException if the data cannot be written.
+     */
+    private int output(final Entry entry) throws IOException {
+<span class="fc" id="L452">        final var track = entry.track();</span>
+<span class="fc" id="L453">        final var values = interleaved(track);</span>
+<span class="fc bfc" id="L454" title="All 2 branches covered.">        if (entry.data() == Data.VISIBILITY) {</span>
+<span class="fc" id="L455">            final var bytes = new byte[values.length];</span>
+<span class="fc bfc" id="L456" title="All 2 branches covered.">            for (var i = 0; i &lt; bytes.length; i++) {</span>
+<span class="fc" id="L457">                bytes[i] = (byte) values[i];</span>
+            }
+<span class="fc" id="L459">            return accessors.bytes(bytes);</span>
+        }
+<span class="fc bfc" id="L461" title="All 2 branches covered.">        final var components = entry.data() == Data.WEIGHTS ? 1 : track.getComponentCount();</span>
+<span class="fc bfc" id="L462" title="All 3 branches covered.">        final var type = switch (components) {</span>
+<span class="fc" id="L463">            case 1 -&gt; GLTFFormat.TYPE_SCALAR;</span>
+<span class="fc" id="L464">            case RGB_LENGTH -&gt; GLTFFormat.TYPE_VEC3;</span>
+<span class="fc" id="L465">            default -&gt; GLTFFormat.TYPE_VEC4;</span>
+        };
+<span class="fc" id="L467">        return accessors.floats(values, type, values.length / components, null, null);</span>
+    }
+
+    /**
+     * Gets the values of a track as glTF stores them: a cubic spline has the in-tangents, the values and the
+     * out-tangents of each keyframe together.
+     *
+     * @param track the track.
+     * @return the values.
+     */
+    private static float[] interleaved(final GLTFTrack track) {
+<span class="fc" id="L478">        final var values = track.getValues();</span>
+<span class="fc bfc" id="L479" title="All 2 branches covered.">        if (track.getInterpolation() != GLTFTrack.Interpolation.CUBICSPLINE) {</span>
+<span class="fc" id="L480">            return values;</span>
+        }
+<span class="fc" id="L482">        final var in = track.getInTangents();</span>
+<span class="fc" id="L483">        final var out = track.getOutTangents();</span>
+<span class="fc" id="L484">        final var components = track.getComponentCount();</span>
+<span class="fc" id="L485">        final var result = new float[values.length * CUBIC_ELEMENTS];</span>
+<span class="fc bfc" id="L486" title="All 2 branches covered.">        for (var offset = 0; offset &lt; values.length; offset += components) {</span>
+<span class="fc" id="L487">            final var target = offset * CUBIC_ELEMENTS;</span>
+<span class="fc" id="L488">            System.arraycopy(in, offset, result, target, components);</span>
+<span class="fc" id="L489">            System.arraycopy(values, offset, result, target + components, components);</span>
+<span class="fc" id="L490">            System.arraycopy(out, offset, result, target + 2 * components, components);</span>
+        }
+<span class="fc" id="L492">        return result;</span>
+    }
+
+    /**
+     * Adds a track of a property of a node that uses a path of the core specification.
+     *
+     * @param result tracks where it is added.
+     * @param track  track, or null if nothing changes.
+     * @param node   index of the node.
+     * @param path   path.
+     */
+    private static void addNodeTrack(final List&lt;Entry&gt; result, final GLTFTrack track, final int node,
+                                     final String path) {
+<span class="fc bfc" id="L505" title="All 2 branches covered.">        if (track != null) {</span>
+<span class="fc" id="L506">            result.add(new Entry(track, List.of(nodeTarget(node, path)), Data.VALUES));</span>
+        }
+<span class="fc" id="L508">    }</span>
+
+    /**
+     * Adds a track that uses pointers.
+     *
+     * @param result tracks where it is added.
+     * @param track  track, or null if nothing changes.
+     * @param paths  pointers of the properties that the track animates.
+     */
+    private void addPointerTrack(final List&lt;Entry&gt; result, final GLTFTrack track, final List&lt;String&gt; paths) {
+<span class="fc bfc" id="L518" title="All 2 branches covered.">        if (track != null) {</span>
+<span class="fc" id="L519">            result.add(new Entry(track, paths.stream().map(this::pointerTarget).toList(), Data.VALUES));</span>
+        }
+<span class="fc" id="L521">    }</span>
+
+    /**
+     * Creates the target of a channel of a pointer.
+     *
+     * @param pointer pointer.
+     * @return JSON of the target.
+     */
+    private String pointerTarget(final String pointer) {
+<span class="fc" id="L530">        pointers = true;</span>
+<span class="fc" id="L531">        return &quot;{\&quot;path\&quot;:\&quot;&quot; + GLTFFormat.PATH_POINTER + &quot;\&quot;,\&quot;extensions\&quot;:{\&quot;&quot; + GLTFFormat.EXT_ANIMATION_POINTER</span>
+                + &quot;\&quot;:{\&quot;pointer\&quot;:\&quot;&quot; + pointer + END_OF_STRING_OBJECT + &quot;}}&quot;;
+    }
+
+    /**
+     * Creates the target of a channel of a node.
+     *
+     * @param node index of the node in the file.
+     * @param path path.
+     * @return JSON of the target.
+     */
+    private static String nodeTarget(final int node, final String path) {
+<span class="fc" id="L543">        return &quot;{\&quot;node\&quot;:&quot; + node + &quot;,\&quot;path\&quot;:\&quot;&quot; + path + END_OF_STRING_OBJECT;</span>
+    }
+
+    /**
+     * Destination of the data of the animations.
+     */
+    public interface Accessors {
+
+        /**
+         * Writes floats and describes them with an accessor.
+         *
+         * @param values values.
+         * @param type   type of the elements.
+         * @param count  number of elements.
+         * @param min    minimum of each component, or null.
+         * @param max    maximum of each component, or null.
+         * @return index of the accessor.
+         * @throws IOException if the data cannot be written.
+         */
+        int floats(float[] values, String type, int count, float[] min, float[] max) throws IOException;
+
+        /**
+         * Writes unsigned bytes and describes them with a scalar accessor.
+         *
+         * @param values values.
+         * @return index of the accessor.
+         * @throws IOException if the data cannot be written.
+         */
+        int bytes(byte[] values) throws IOException;
+    }
+
+    /**
+     * The animations of a document.
+     *
+     * @param animations JSON of each animation.
+     * @param pointers   whether a channel uses {@code KHR_animation_pointer}.
+     */
+<span class="fc" id="L580">    public record Result(List&lt;String&gt; animations, boolean pointers) {</span>
+    }
+
+    /**
+     * Kind of the values of a track.
+     */
+<span class="fc" id="L586">    private enum Data {</span>
+        /**
+         * One element of the type of the property for each value.
+         */
+<span class="fc" id="L590">        VALUES,</span>
+        /**
+         * Morph weights, one scalar for each weight.
+         */
+<span class="fc" id="L594">        WEIGHTS,</span>
+        /**
+         * Visibility, as bytes.
+         */
+<span class="fc" id="L598">        VISIBILITY</span>
+    }
+
+    /**
+     * Channels that are converted together.
+     *
+     * @param type     type of the target.
+     * @param index    index of the target.
+     * @param property property of a node, or null for materials and cameras.
+     */
+<span class="fc" id="L608">    private record Group(AnimationChannel.TargetType type, int index, AnimationChannel.Property property) {</span>
+    }
+
+    /**
+     * A track and what it animates.
+     *
+     * @param track   track.
+     * @param targets JSON of the targets of its channels.
+     * @param data    kind of its values.
+     */
+<span class="fc" id="L618">    private record Entry(GLTFTrack track, List&lt;String&gt; targets, Data data) {</span>
+    }
+
+    /**
+     * Ranges of the animated values of the materials.
+     */
+<span class="fc" id="L624">    private static final class MaterialRanges {</span>
+
+        /**
+         * Largest animated emissive value of each material.
+         */
+<span class="fc" id="L629">        private final Map&lt;Integer, Float&gt; peaks = new HashMap&lt;&gt;();</span>
+
+        /**
+         * Materials whose animated opacity goes below 1.
+         */
+<span class="fc" id="L634">        private final Set&lt;Integer&gt; translucent = new HashSet&lt;&gt;();</span>
+
+        /**
+         * Materials whose base colour is animated.
+         */
+<span class="fc" id="L639">        private final Set&lt;Integer&gt; baseColors = new HashSet&lt;&gt;();</span>
+
+        /**
+         * Materials whose emissive colour is animated.
+         */
+<span class="fc" id="L644">        private final Set&lt;Integer&gt; emissiveColors = new HashSet&lt;&gt;();</span>
+
+        /**
+         * Adds the values of an animation.
+         *
+         * @param scene     scene.
+         * @param animation animation.
+         */
+        private void add(final Scene scene, final Animation animation) {
+<span class="fc" id="L653">            final var channels = animation.getChannels();</span>
+<span class="fc" id="L654">            final var materialChannels = channels.stream()</span>
+<span class="fc bfc" id="L655" title="All 2 branches covered.">                    .filter(channel -&gt; channel.getTargetType() == AnimationChannel.TargetType.MATERIAL).toList();</span>
+<span class="fc bfc" id="L656" title="All 2 branches covered.">            if (materialChannels.isEmpty()) {</span>
+<span class="fc" id="L657">                return;</span>
+            }
+<span class="fc" id="L659">            final var sampler = new AnimationSampler(scene, animation);</span>
+            // materials whose alpha comes from their base colour in this animation
+<span class="fc" id="L661">            final var animatedAlpha = new HashSet&lt;Integer&gt;();</span>
+<span class="fc bfc" id="L662" title="All 2 branches covered.">            for (var i = 0; i &lt; channels.size(); i++) {</span>
+<span class="fc" id="L663">                final var channel = channels.get(i);</span>
+<span class="fc" id="L664">                final var index = channel.getTargetIndex();</span>
+<span class="fc bfc" id="L665" title="All 2 branches covered.">                if (channel.getTargetType() != AnimationChannel.TargetType.MATERIAL) {</span>
+<span class="fc" id="L666">                    continue;</span>
+                }
+<span class="fc bfc" id="L668" title="All 4 branches covered.">                switch (channel.getProperty()) {</span>
+                    case EMISSIVE_COLOR -&gt; {
+<span class="fc" id="L670">                        emissiveColors.add(index);</span>
+<span class="fc" id="L671">                        peaks.merge(index, (float) range(sampler, i, 0, RGB_LENGTH)[1], Math::max);</span>
+<span class="fc" id="L672">                    }</span>
+                    case BASE_COLOR -&gt; {
+<span class="fc" id="L674">                        baseColors.add(index);</span>
+<span class="fc" id="L675">                        final var position = ALPHA - channel.getTarget().getFirstComponent();</span>
+<span class="fc bfc" id="L676" title="All 2 branches covered.">                        if (position &lt; channel.getComponentCount()) {</span>
+<span class="fc" id="L677">                            animatedAlpha.add(index);</span>
+<span class="fc" id="L678">                            addAlpha(index, range(sampler, i, position, 1)[0]);</span>
+                        }
+<span class="fc" id="L680">                    }</span>
+                    // these can animate the base colour
+<span class="fc" id="L682">                    case DIFFUSE_COLOR, OPACITY -&gt; baseColors.add(index);</span>
+                    default -&gt; {
+                        // the other colours are not written
+                    }
+                }
+            }
+<span class="fc bfc" id="L688" title="All 2 branches covered.">            for (var i = 0; i &lt; channels.size(); i++) {</span>
+<span class="fc" id="L689">                final var channel = channels.get(i);</span>
+<span class="fc bfc" id="L690" title="All 2 branches covered.">                if (channel.getProperty() == AnimationChannel.Property.OPACITY</span>
+<span class="pc bpc" id="L691" title="1 of 2 branches missed.">                        &amp;&amp; !animatedAlpha.contains(channel.getTargetIndex())</span>
+<span class="fc bfc" id="L692" title="All 2 branches covered.">                        &amp;&amp; usesOpacity(scene.getMaterials().get(channel.getTargetIndex()))) {</span>
+<span class="fc" id="L693">                    addAlpha(channel.getTargetIndex(), range(sampler, i, 0, 1)[0]);</span>
+                }
+            }
+<span class="fc" id="L696">        }</span>
+
+        /**
+         * Records an animated alpha.
+         *
+         * @param material index of the material.
+         * @param minimum  smallest alpha.
+         */
+        private void addAlpha(final int material, final double minimum) {
+<span class="fc bfc" id="L705" title="All 2 branches covered.">            if (minimum &lt; 1.0) {</span>
+<span class="fc" id="L706">                translucent.add(material);</span>
+            }
+<span class="fc" id="L708">        }</span>
+
+        /**
+         * Indicates whether the alpha of the base colour of a material comes from its opacity.
+         *
+         * @param material material.
+         * @return true if it does.
+         */
+        private static boolean usesOpacity(final Material material) {
+<span class="fc bfc" id="L717" title="All 2 branches covered.">            return !material.isBaseColorAlphaAvailable();</span>
+        }
+
+        /**
+         * Gets the smallest and largest values of some components of a channel while the animation plays.
+         *
+         * @param sampler sampler of the animation.
+         * @param channel index of the channel.
+         * @param first   first component.
+         * @param count   number of components.
+         * @return the minimum and the maximum.
+         */
+        private static double[] range(final AnimationSampler sampler, final int channel, final int first,
+                                      final int count) {
+<span class="fc" id="L731">            final var animation = sampler.getAnimation();</span>
+<span class="fc" id="L732">            final var duration = animation.getDuration();</span>
+<span class="fc" id="L733">            final var times = animation.getChannels().get(channel).getTimes();</span>
+<span class="fc" id="L734">            final var values = new double[animation.getChannels().get(channel).getComponentCount()];</span>
+<span class="fc" id="L735">            final var result = new double[]{Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY};</span>
+<span class="fc bfc" id="L736" title="All 2 branches covered.">            for (var k = 0; k &lt; times.length; k++) {</span>
+<span class="fc" id="L737">                final var from = times[k];</span>
+<span class="fc" id="L738">                final var to = times[Math.min(k + 1, times.length - 1)];</span>
+<span class="fc bfc" id="L739" title="All 2 branches covered.">                for (var j = 0; j &lt; SEGMENT_SAMPLES; j++) {</span>
+<span class="fc" id="L740">                    sampler.sampleChannel(channel,</span>
+<span class="fc" id="L741">                            Math.clamp(from + (to - from) * j / SEGMENT_SAMPLES, 0.0, duration), values, 0);</span>
+<span class="fc bfc" id="L742" title="All 2 branches covered.">                    for (var c = first; c &lt; Math.min(first + count, values.length); c++) {</span>
+<span class="fc" id="L743">                        result[0] = Math.min(result[0], values[c]);</span>
+<span class="fc" id="L744">                        result[1] = Math.max(result[1], values[c]);</span>
+                    }
+                }
+            }
+<span class="fc" id="L748">            return result;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

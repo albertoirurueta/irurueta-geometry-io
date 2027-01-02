@@ -1,0 +1,302 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>COLLADAXml.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.collada</a> &gt; <span class="el_source">COLLADAXml.java</span></div><h1>COLLADAXml.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.collada;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.internal.core.NumberTokenizer;
+import java.util.Arrays;
+import javax.xml.stream.XMLStreamConstants;
+import javax.xml.stream.XMLStreamException;
+import javax.xml.stream.XMLStreamReader;
+
+/**
+ * Helpers to read the elements of a COLLADA document with StAX.
+ * &lt;p&gt;
+ * The methods that read the current element expect the reader at its start tag, or within it, and leave it at its end
+ * tag. Instances of this class are not thread safe.
+ */
+final class COLLADAXml {
+
+    /**
+     * Maximum length of a text that is held in memory, such as a name or an identifier.
+     */
+    static final int MAX_STRING_LENGTH = 1_048_576;
+
+    /**
+     * Size of the buffer of text.
+     */
+    private static final int TEXT_BUFFER_LENGTH = 8192;
+
+    /**
+     * Buffer of text.
+     */
+<span class="fc" id="L46">    private final char[] textBuffer = new char[TEXT_BUFFER_LENGTH];</span>
+
+    /**
+     * Reader of the document.
+     */
+    private final XMLStreamReader xml;
+
+    /**
+     * Constructor.
+     *
+     * @param xml reader of the document.
+     */
+<span class="fc" id="L58">    COLLADAXml(final XMLStreamReader xml) {</span>
+<span class="fc" id="L59">        this.xml = xml;</span>
+<span class="fc" id="L60">    }</span>
+
+    /**
+     * Checks whether an event has text.
+     *
+     * @param event event.
+     * @return true if it is characters, CDATA or white space.
+     */
+    static boolean isText(final int event) {
+<span class="fc bfc" id="L69" title="All 6 branches covered.">        return event == XMLStreamConstants.CHARACTERS || event == XMLStreamConstants.CDATA</span>
+                || event == XMLStreamConstants.SPACE;
+    }
+
+    /**
+     * Gets the identifier of a reference to an element of the document.
+     *
+     * @param url value such as {@code #id}, or null.
+     * @return identifier without {@code #}, or null if there is no reference.
+     * @throws GeometryDataException if the reference is to another document.
+     */
+    static String reference(final String url) throws GeometryDataException {
+<span class="fc bfc" id="L81" title="All 4 branches covered.">        if (url == null || url.isBlank()) {</span>
+<span class="fc" id="L82">            return null;</span>
+        }
+<span class="fc" id="L84">        final var trimmed = url.trim();</span>
+<span class="fc bfc" id="L85" title="All 2 branches covered.">        if (trimmed.charAt(0) != '#') {</span>
+<span class="fc" id="L86">            throw new GeometryDataException(&quot;References to other documents are not supported: &quot; + trimmed);</span>
+        }
+<span class="fc" id="L88">        return trimmed.substring(1);</span>
+    }
+
+    /**
+     * Parses a number.
+     *
+     * @param text text.
+     * @return value.
+     * @throws GeometryDataException if it is not a finite number.
+     */
+    static double parseDouble(final String text) throws GeometryDataException {
+        try {
+<span class="fc" id="L100">            final var value = Double.parseDouble(text.trim());</span>
+<span class="fc bfc" id="L101" title="All 2 branches covered.">            if (Double.isFinite(value)) {</span>
+<span class="fc" id="L102">                return value;</span>
+            }
+<span class="fc" id="L104">        } catch (final NumberFormatException ignored) {</span>
+            // reported below
+<span class="fc" id="L106">        }</span>
+<span class="fc" id="L107">        throw new GeometryDataException(&quot;Invalid number: &quot; + text);</span>
+    }
+
+    /**
+     * Moves to the next child element of the current element.
+     *
+     * @return true if the reader is at the start of a child, false if it is at the end of the current element.
+     * @throws XMLStreamException if the XML is not valid.
+     */
+    boolean nextChild() throws XMLStreamException {
+<span class="fc bfc" id="L117" title="All 2 branches covered.">        while (xml.hasNext()) {</span>
+<span class="fc" id="L118">            final var event = xml.next();</span>
+<span class="fc bfc" id="L119" title="All 2 branches covered.">            if (event == XMLStreamConstants.START_ELEMENT) {</span>
+<span class="fc" id="L120">                return true;</span>
+            }
+<span class="fc bfc" id="L122" title="All 2 branches covered.">            if (event == XMLStreamConstants.END_ELEMENT) {</span>
+<span class="fc" id="L123">                return false;</span>
+            }
+<span class="fc" id="L125">        }</span>
+<span class="fc" id="L126">        return false;</span>
+    }
+
+    /**
+     * Skips the current element, up to its end.
+     *
+     * @throws XMLStreamException if the XML is not valid.
+     */
+    void skip() throws XMLStreamException {
+<span class="fc" id="L135">        var depth = 1;</span>
+<span class="pc bpc" id="L136" title="1 of 4 branches missed.">        while (depth &gt; 0 &amp;&amp; xml.hasNext()) {</span>
+<span class="fc" id="L137">            final var event = xml.next();</span>
+<span class="fc bfc" id="L138" title="All 2 branches covered.">            if (event == XMLStreamConstants.START_ELEMENT) {</span>
+<span class="fc" id="L139">                depth++;</span>
+<span class="fc bfc" id="L140" title="All 2 branches covered.">            } else if (event == XMLStreamConstants.END_ELEMENT) {</span>
+<span class="fc" id="L141">                depth--;</span>
+            }
+<span class="fc" id="L143">        }</span>
+<span class="fc" id="L144">    }</span>
+
+    /**
+     * Feeds the text of the current element to a tokenizer, up to its end. Child elements are skipped.
+     *
+     * @param tokenizer tokenizer.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if a number is malformed.
+     */
+    void readText(final NumberTokenizer tokenizer) throws XMLStreamException, GeometryDataException {
+<span class="pc bpc" id="L154" title="1 of 2 branches missed.">        while (xml.hasNext()) {</span>
+<span class="fc" id="L155">            final var event = xml.next();</span>
+<span class="fc bfc" id="L156" title="All 2 branches covered.">            if (event == XMLStreamConstants.END_ELEMENT) {</span>
+<span class="fc" id="L157">                break;</span>
+            }
+<span class="fc bfc" id="L159" title="All 2 branches covered.">            if (event == XMLStreamConstants.START_ELEMENT) {</span>
+<span class="fc" id="L160">                skip();</span>
+<span class="pc bpc" id="L161" title="1 of 2 branches missed.">            } else if (isText(event)) {</span>
+<span class="fc" id="L162">                final var length = xml.getTextLength();</span>
+<span class="fc" id="L163">                var start = 0;</span>
+<span class="fc bfc" id="L164" title="All 2 branches covered.">                while (start &lt; length) {</span>
+<span class="fc" id="L165">                    final var n = xml.getTextCharacters(start, textBuffer, 0, Math.min(TEXT_BUFFER_LENGTH,</span>
+                            length - start));
+<span class="fc" id="L167">                    tokenizer.accept(textBuffer, 0, n);</span>
+<span class="fc" id="L168">                    start += n;</span>
+<span class="fc" id="L169">                }</span>
+            }
+<span class="fc" id="L171">        }</span>
+<span class="fc" id="L172">        tokenizer.end();</span>
+<span class="fc" id="L173">    }</span>
+
+    /**
+     * Appends the text of the current event to a builder.
+     *
+     * @param builder builder.
+     * @throws GeometryDataException if the text becomes too long.
+     */
+    void appendText(final StringBuilder builder) throws GeometryDataException {
+<span class="fc bfc" id="L182" title="All 2 branches covered.">        if (builder.length() + xml.getTextLength() &gt; MAX_STRING_LENGTH) {</span>
+<span class="fc" id="L183">            throw new GeometryDataException(&quot;A text is longer than &quot; + MAX_STRING_LENGTH + &quot; characters&quot;);</span>
+        }
+<span class="fc" id="L185">        builder.append(xml.getText());</span>
+<span class="fc" id="L186">    }</span>
+
+    /**
+     * Reads the text of the current element, up to its end. Child elements are skipped.
+     *
+     * @return text.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the text is too long.
+     */
+    String readString() throws XMLStreamException, GeometryDataException {
+<span class="fc" id="L196">        final var result = new StringBuilder();</span>
+<span class="pc bpc" id="L197" title="1 of 2 branches missed.">        while (xml.hasNext()) {</span>
+<span class="fc" id="L198">            final var event = xml.next();</span>
+<span class="fc bfc" id="L199" title="All 2 branches covered.">            if (event == XMLStreamConstants.END_ELEMENT) {</span>
+<span class="fc" id="L200">                break;</span>
+            }
+<span class="fc bfc" id="L202" title="All 2 branches covered.">            if (event == XMLStreamConstants.START_ELEMENT) {</span>
+<span class="fc" id="L203">                skip();</span>
+<span class="pc bpc" id="L204" title="1 of 2 branches missed.">            } else if (isText(event)) {</span>
+<span class="fc" id="L205">                appendText(result);</span>
+            }
+<span class="fc" id="L207">        }</span>
+<span class="fc" id="L208">        return result.toString();</span>
+    }
+
+    /**
+     * Reads the numbers of the current element, up to its end.
+     *
+     * @param min minimum number of values.
+     * @param max maximum number of values.
+     * @return the values.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if there are too few or too many values, or they are malformed.
+     */
+    double[] readNumbers(final int min, final int max) throws XMLStreamException, GeometryDataException {
+<span class="fc" id="L221">        final var sink = new NumbersSink(max);</span>
+<span class="fc" id="L222">        readText(new NumberTokenizer(sink, false));</span>
+<span class="fc bfc" id="L223" title="All 2 branches covered.">        if (sink.count &lt; min) {</span>
+<span class="fc" id="L224">            throw new GeometryDataException(&quot;Expected &quot; + min + &quot; numbers in &lt;&quot; + xml.getLocalName() + &quot;&gt; but found &quot;</span>
+                    + sink.count);
+        }
+<span class="fc" id="L227">        return Arrays.copyOf(sink.values, sink.count);</span>
+    }
+
+    /**
+     * Reads an integer attribute of the current element.
+     *
+     * @param name         name of the attribute.
+     * @param defaultValue value if there is no attribute.
+     * @return value.
+     * @throws GeometryDataException if the value is not a non-negative integer.
+     */
+    int intAttribute(final String name, final int defaultValue) throws GeometryDataException {
+<span class="fc" id="L239">        final var value = xml.getAttributeValue(null, name);</span>
+<span class="fc bfc" id="L240" title="All 2 branches covered.">        if (value == null) {</span>
+<span class="fc" id="L241">            return defaultValue;</span>
+        }
+        try {
+<span class="fc" id="L244">            final var result = Integer.parseInt(value.trim());</span>
+<span class="fc bfc" id="L245" title="All 2 branches covered.">            if (result &gt;= 0) {</span>
+<span class="fc" id="L246">                return result;</span>
+            }
+<span class="fc" id="L248">        } catch (final NumberFormatException ignored) {</span>
+            // reported below
+<span class="fc" id="L250">        }</span>
+<span class="fc" id="L251">        throw new GeometryDataException(&quot;Invalid &quot; + name + &quot;: &quot; + value);</span>
+    }
+
+    /**
+     * Collects the numbers of a small element.
+     */
+    static final class NumbersSink implements NumberTokenizer.Sink {
+
+        /**
+         * Values.
+         */
+        private final double[] values;
+
+        /**
+         * Number of values received.
+         */
+        private int count;
+
+        /**
+         * Constructor.
+         *
+         * @param capacity maximum number of values.
+         */
+<span class="fc" id="L274">        NumbersSink(final int capacity) {</span>
+<span class="fc" id="L275">            values = new double[capacity];</span>
+<span class="fc" id="L276">        }</span>
+
+        @Override
+        public void onLong(final long value) throws GeometryDataException {
+<span class="fc" id="L280">            add(value);</span>
+<span class="fc" id="L281">        }</span>
+
+        @Override
+        public void onDouble(final double value) throws GeometryDataException {
+<span class="fc" id="L285">            add(value);</span>
+<span class="fc" id="L286">        }</span>
+
+        /**
+         * Adds a value.
+         *
+         * @param value value.
+         * @throws GeometryDataException if there are too many values.
+         */
+        private void add(final double value) throws GeometryDataException {
+<span class="fc bfc" id="L295" title="All 2 branches covered.">            if (count == values.length) {</span>
+<span class="fc" id="L296">                throw new GeometryDataException(&quot;Too many numbers: at most &quot; + values.length + &quot; are expected&quot;);</span>
+            }
+<span class="fc" id="L298">            values[count++] = value;</span>
+<span class="fc" id="L299">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

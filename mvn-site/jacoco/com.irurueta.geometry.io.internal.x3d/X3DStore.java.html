@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>X3DStore.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.x3d</a> &gt; <span class="el_source">X3DStore.java</span></div><h1>X3DStore.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.x3d;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import java.io.IOException;
+
+/**
+ * Values of a field of X3D (the points of a {@code Coordinate}, the indices of an {@code IndexedFaceSet}) that are kept
+ * in a temporary file, so that memory does not depend on their number. Values are written as they arrive and read back
+ * in order, any number of times (a {@code DEF} node can be used by several meshes). The file is created by the first
+ * value and deleted by {@link #close()}.
+ * &lt;p&gt;
+ * A store keeps floats or integers, never both: the first value written decides. Instances are not thread safe.
+ */
+<span class="fc" id="L30">final class X3DStore implements AutoCloseable {</span>
+
+    /**
+     * Number of values that are read at once.
+     */
+    static final int WINDOW = 4096;
+
+    /**
+     * Staging file, created by the first value.
+     */
+    private ChunkStaging staging;
+
+    /**
+     * Number of values.
+     */
+    private long count;
+
+    /**
+     * Indicates whether the file has been created and is being written.
+     */
+    private boolean writing;
+
+    /**
+     * Indicates whether the file was finished and can be read.
+     */
+    private boolean readable;
+
+    /**
+     * Indicates whether the file access is open.
+     */
+    private boolean opened;
+
+    /**
+     * Deletes the file. The store can be used again afterwards.
+     */
+    @Override
+    public void close() {
+<span class="fc bfc" id="L67" title="All 2 branches covered.">        if (staging != null) {</span>
+<span class="fc" id="L68">            staging.close();</span>
+<span class="fc" id="L69">            staging = null;</span>
+        }
+<span class="fc" id="L71">        count = 0;</span>
+<span class="fc" id="L72">        writing = false;</span>
+<span class="fc" id="L73">        readable = false;</span>
+<span class="fc" id="L74">        opened = false;</span>
+<span class="fc" id="L75">    }</span>
+
+    /**
+     * Adds a float.
+     *
+     * @param value value.
+     * @throws IOException if an I/O error occurs.
+     */
+    void addFloat(final float value) throws IOException {
+<span class="fc" id="L84">        start();</span>
+<span class="fc" id="L85">        staging.putFloat(value);</span>
+<span class="fc" id="L86">        count++;</span>
+<span class="fc" id="L87">    }</span>
+
+    /**
+     * Adds an integer.
+     *
+     * @param value value.
+     * @throws IOException if an I/O error occurs.
+     */
+    void addInt(final int value) throws IOException {
+<span class="fc" id="L96">        start();</span>
+<span class="fc" id="L97">        staging.putInt(value);</span>
+<span class="fc" id="L98">        count++;</span>
+<span class="fc" id="L99">    }</span>
+
+    /**
+     * Gets the number of values.
+     *
+     * @return number of values.
+     */
+    long getCount() {
+<span class="fc" id="L107">        return count;</span>
+    }
+
+    /**
+     * Finishes writing, so that the values can be read. It can be called any number of times.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    void finish() throws IOException {
+<span class="fc bfc" id="L116" title="All 2 branches covered.">        if (writing) {</span>
+<span class="fc" id="L117">            writing = false;</span>
+<span class="fc" id="L118">            staging.end();</span>
+<span class="fc" id="L119">            readable = true;</span>
+        }
+<span class="fc" id="L121">    }</span>
+
+    /**
+     * Reads floats.
+     *
+     * @param offset index of the first value.
+     * @param n      number of values, which must exist.
+     * @return the values.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the values are not there.
+     */
+    float[] readFloats(final long offset, final int n) throws IOException, GeometryDataException {
+<span class="fc" id="L133">        open();</span>
+<span class="fc" id="L134">        return staging.readFloats(offset * Float.BYTES, n);</span>
+    }
+
+    /**
+     * Reads integers.
+     *
+     * @param offset index of the first value.
+     * @param n      number of values, which must exist.
+     * @return the values.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the values are not there.
+     */
+    int[] readInts(final long offset, final int n) throws IOException, GeometryDataException {
+<span class="fc" id="L147">        open();</span>
+<span class="fc" id="L148">        return staging.readInts(offset * Integer.BYTES, Integer.BYTES, n);</span>
+    }
+
+    /**
+     * Closes the file access, which is opened again by the next read.
+     */
+    void closeFileAccess() {
+<span class="pc bpc" id="L155" title="1 of 2 branches missed.">        if (staging != null) {</span>
+<span class="fc" id="L156">            staging.closeFileAccess();</span>
+        }
+<span class="fc" id="L158">        opened = false;</span>
+<span class="fc" id="L159">    }</span>
+
+    /**
+     * Creates the file if needed.
+     *
+     * @throws IOException if the file cannot be created.
+     */
+    private void start() throws IOException {
+<span class="pc bpc" id="L167" title="1 of 2 branches missed.">        if (readable) {</span>
+<span class="nc" id="L168">            throw new IllegalStateException(&quot;the store was finished&quot;);</span>
+        }
+<span class="fc bfc" id="L170" title="All 2 branches covered.">        if (!writing) {</span>
+<span class="fc" id="L171">            staging = new ChunkStaging();</span>
+<span class="fc" id="L172">            staging.begin();</span>
+<span class="fc" id="L173">            writing = true;</span>
+        }
+<span class="fc" id="L175">    }</span>
+
+    /**
+     * Opens the file access if needed.
+     *
+     * @throws IOException if the file cannot be opened.
+     */
+    private void open() throws IOException {
+<span class="fc" id="L183">        finish();</span>
+<span class="pc bpc" id="L184" title="1 of 2 branches missed.">        if (staging == null) {</span>
+<span class="nc" id="L185">            throw new IllegalStateException(&quot;the store has no values&quot;);</span>
+        }
+<span class="fc bfc" id="L187" title="All 2 branches covered.">        if (!opened) {</span>
+<span class="fc" id="L188">            staging.openFileAccess();</span>
+<span class="fc" id="L189">            opened = true;</span>
+        }
+<span class="fc" id="L191">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

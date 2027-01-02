@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>TextLines.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">TextLines.java</span></div><h1>TextLines.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2025 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import com.irurueta.geometry.io.AbstractFileAccess;
+import java.io.IOException;
+import java.util.ArrayList;
+
+/**
+ * Utility methods to read and tokenize the text lines of OBJ and MTL files.
+ * Local implementation because no irurueta dependency covers text parsing.
+ */
+public final class TextLines {
+
+    /**
+     * Character that, at the end of a line, joins it with the next one.
+     */
+    private static final char CONTINUATION = '\\';
+
+    /**
+     * Character that starts a comment line.
+     */
+    private static final char COMMENT = '#';
+
+    /**
+     * Separator placed between a continued line and the following one.
+     */
+    private static final char JOINER = ' ';
+
+    /**
+     * Returned when there are no tokens.
+     */
+<span class="fc" id="L46">    private static final String[] NO_TOKENS = new String[0];</span>
+
+    /**
+     * Constructor to prevent instantiation.
+     */
+    private TextLines() {
+    }
+
+    /**
+     * Reads the next line, joined with the following ones while it ends in a backslash. Whitespace after the
+     * backslash is tolerated and the backslash is replaced by a space. Comment lines (first non-blank character
+     * is {@code #}) are never continued. A continuation at the end of the file ends the line.
+     *
+     * @param fileAccess file access to read from.
+     * @return the logical line, or null at the end of the file.
+     * @throws IOException if an I/O error occurs.
+     */
+    public static String readLogicalLine(final AbstractFileAccess fileAccess) throws IOException {
+<span class="fc" id="L64">        var line = fileAccess.readLine();</span>
+<span class="fc bfc" id="L65" title="All 4 branches covered.">        if (line == null || isComment(line)) {</span>
+<span class="fc" id="L66">            return line;</span>
+        }
+
+<span class="fc" id="L69">        var end = continuationIndex(line);</span>
+<span class="fc bfc" id="L70" title="All 2 branches covered.">        if (end &lt; 0) {</span>
+<span class="fc" id="L71">            return line;</span>
+        }
+
+<span class="fc" id="L74">        final var builder = new StringBuilder(line.length() * 2);</span>
+<span class="fc bfc" id="L75" title="All 2 branches covered.">        while (end &gt;= 0) {</span>
+<span class="fc" id="L76">            builder.append(line, 0, end);</span>
+<span class="fc" id="L77">            line = fileAccess.readLine();</span>
+<span class="fc bfc" id="L78" title="All 2 branches covered.">            if (line == null) {</span>
+<span class="fc" id="L79">                return builder.toString();</span>
+            }
+<span class="fc" id="L81">            builder.append(JOINER);</span>
+<span class="fc" id="L82">            end = continuationIndex(line);</span>
+        }
+<span class="fc" id="L84">        return builder.append(line).toString();</span>
+    }
+
+    /**
+     * Gets the text after a keyword. Case-sensitive; leading whitespace of the line is ignored.
+     *
+     * @param line    line to inspect.
+     * @param keyword keyword the line must start with.
+     * @return text after the keyword, trimmed, or null if the line does not start with the keyword followed by
+     * whitespace, or nothing follows the keyword.
+     */
+    public static String argumentsOf(final String line, final String keyword) {
+<span class="fc bfc" id="L96" title="All 2 branches covered.">        if (line == null) {</span>
+<span class="fc" id="L97">            return null;</span>
+        }
+<span class="fc" id="L99">        final var text = line.stripLeading();</span>
+<span class="fc" id="L100">        final var length = keyword.length();</span>
+<span class="fc bfc" id="L101" title="All 6 branches covered.">        if (text.length() &lt;= length || !text.startsWith(keyword) || !Character.isWhitespace(text.charAt(length))) {</span>
+<span class="fc" id="L102">            return null;</span>
+        }
+<span class="fc" id="L104">        final var arguments = text.substring(length).strip();</span>
+<span class="fc bfc" id="L105" title="All 2 branches covered.">        return arguments.isEmpty() ? null : arguments;</span>
+    }
+
+    /**
+     * Splits text on any run of whitespace.
+     *
+     * @param text text to split.
+     * @return tokens, or an empty array if the text is blank.
+     */
+    public static String[] split(final String text) {
+<span class="fc" id="L115">        final var length = text.length();</span>
+<span class="fc" id="L116">        final var tokens = new ArrayList&lt;String&gt;();</span>
+<span class="fc" id="L117">        var start = -1;</span>
+<span class="fc bfc" id="L118" title="All 2 branches covered.">        for (var i = 0; i &lt; length; i++) {</span>
+<span class="fc bfc" id="L119" title="All 2 branches covered.">            if (Character.isWhitespace(text.charAt(i))) {</span>
+<span class="fc bfc" id="L120" title="All 2 branches covered.">                if (start &gt;= 0) {</span>
+<span class="fc" id="L121">                    tokens.add(text.substring(start, i));</span>
+<span class="fc" id="L122">                    start = -1;</span>
+                }
+<span class="fc bfc" id="L124" title="All 2 branches covered.">            } else if (start &lt; 0) {</span>
+<span class="fc" id="L125">                start = i;</span>
+            }
+        }
+<span class="fc bfc" id="L128" title="All 2 branches covered.">        if (start &gt;= 0) {</span>
+<span class="fc" id="L129">            tokens.add(text.substring(start));</span>
+        }
+<span class="fc bfc" id="L131" title="All 2 branches covered.">        return tokens.isEmpty() ? NO_TOKENS : tokens.toArray(NO_TOKENS);</span>
+    }
+
+    /**
+     * Indicates whether the first non-blank character of a line is the comment marker.
+     *
+     * @param line line to check.
+     * @return true if the line is a comment.
+     */
+    private static boolean isComment(final String line) {
+<span class="fc" id="L141">        final var length = line.length();</span>
+<span class="fc bfc" id="L142" title="All 2 branches covered.">        for (var i = 0; i &lt; length; i++) {</span>
+<span class="fc" id="L143">            final var c = line.charAt(i);</span>
+<span class="fc bfc" id="L144" title="All 2 branches covered.">            if (!Character.isWhitespace(c)) {</span>
+<span class="fc bfc" id="L145" title="All 2 branches covered.">                return c == COMMENT;</span>
+            }
+        }
+<span class="fc" id="L148">        return false;</span>
+    }
+
+    /**
+     * Finds the backslash that ends a line, ignoring trailing whitespace.
+     *
+     * @param line line to check.
+     * @return index of the backslash, or -1 if the line is not continued.
+     */
+    private static int continuationIndex(final String line) {
+<span class="fc" id="L158">        var i = line.length() - 1;</span>
+<span class="fc bfc" id="L159" title="All 4 branches covered.">        while (i &gt;= 0 &amp;&amp; Character.isWhitespace(line.charAt(i))) {</span>
+<span class="fc" id="L160">            i--;</span>
+        }
+<span class="fc bfc" id="L162" title="All 4 branches covered.">        return i &gt;= 0 &amp;&amp; line.charAt(i) == CONTINUATION ? i : -1;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,829 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>USDALayerWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.usd</a> &gt; <span class="el_source">USDALayerWriter.java</span></div><h1>USDALayerWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.usd;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.USDUpAxis;
+import com.irurueta.geometry.io.internal.core.UTF8Encoder;
+import java.io.IOException;
+import java.io.OutputStream;
+
+/**
+ * Writes a USD layer as text (USDA, UTF-8) to an output stream, through a byte buffer: no {@code String} is built for
+ * each number, so arrays with millions of values are streamed with bounded memory (an array is written on one line).
+ * &lt;p&gt;
+ * Floating point numbers are written with the shortest text that reads back equal (what
+ * {@link StringBuilder#append(float)} gives, reusing one builder), without the trailing {@code .0}; negative zero
+ * keeps its sign, as in the crate encoding. Values that are not finite are a {@link GeometryDataException}. The output
+ * stream is never closed: the caller owns it. This class is not thread safe.
+ * &lt;p&gt;
+ * A local implementation of the number code is used instead of the one of {@code ThreeMFChunkWriter}, which builds a
+ * {@code String} for each number and is private to it; this class writes into a reusable builder instead. The UTF-8
+ * encoding of code points is shared with {@code ThreeMFChunkWriter} through {@code UTF8Encoder}.
+ */
+public class USDALayerWriter extends USDLayerWriter {
+
+    /**
+     * Default size of the buffer of bytes.
+     */
+    static final int DEFAULT_BUFFER_SIZE = 65536;
+
+    /**
+     * Smallest size of the buffer of bytes (it must hold a code point).
+     */
+    private static final int MIN_BUFFER_SIZE = 8;
+
+    /**
+     * Number of spaces of each level of indentation.
+     */
+    private static final int INDENT = 4;
+
+    /**
+     * Number of values of a matrix.
+     */
+    private static final int MATRIX_SIZE = 16;
+
+    /**
+     * Number of values of a row of a matrix, and of a quaternion.
+     */
+    private static final int ROW_SIZE = 4;
+
+    /**
+     * Initial capacity of the builder of numbers.
+     */
+    private static final int NUMBER_CAPACITY = 32;
+
+    /**
+     * Suffix of a number that has no fractional part.
+     */
+    private static final String ZERO_FRACTION = &quot;.0&quot;;
+
+    /**
+     * Suffix of the type of an array.
+     */
+    private static final String ARRAY_SUFFIX = &quot;[]&quot;;
+
+    /**
+     * Separator between a name and the start of an array.
+     */
+    private static final String EQUALS_BRACKET = &quot; = [&quot;;
+
+    /**
+     * Space.
+     */
+    private static final String SPACE = &quot; &quot;;
+
+    /**
+     * Line break.
+     */
+    private static final String NEWLINE = &quot;\n&quot;;
+
+    /**
+     * Separator between a name and its value.
+     */
+    private static final String EQUALS = &quot; = &quot;;
+
+    /**
+     * Separator between values.
+     */
+    private static final String COMMA = &quot;, &quot;;
+
+    /**
+     * Code point that replaces the one that cannot be encoded.
+     */
+    private static final int REPLACEMENT = 0xFFFD;
+
+    /**
+     * First code point that needs four bytes in UTF-8.
+     */
+    private static final int THREE_BYTES_LIMIT = 0x10000;
+
+    /**
+     * Closing of an array, with the line break.
+     */
+    private static final String CLOSE_ARRAY = &quot;]\n&quot;;
+
+    /**
+     * Message of an invalid count.
+     */
+    private static final String INVALID_COUNT = &quot;Invalid count&quot;;
+
+    /**
+     * Message of a value that is not an array.
+     */
+    private static final String NOT_ARRAY = &quot;The value is not a supported array&quot;;
+
+    /**
+     * Output where the text is written.
+     */
+    private final OutputStream out;
+
+    /**
+     * Buffer of bytes.
+     */
+    private final byte[] buffer;
+
+    /**
+     * Bytes of the UTF-8 encoding of the last code point.
+     */
+<span class="fc" id="L142">    private final byte[] utf8Bytes = new byte[UTF8Encoder.MAX_BYTES];</span>
+
+    /**
+     * Builder used to format numbers.
+     */
+<span class="fc" id="L147">    private final StringBuilder digits = new StringBuilder(NUMBER_CAPACITY);</span>
+
+    /**
+     * Number of bytes used of the buffer.
+     */
+    private int used;
+
+    /**
+     * Number of bytes already written to the output.
+     */
+    private long flushed;
+
+    /**
+     * Current level of indentation.
+     */
+    private int indent;
+
+    /**
+     * Indicates if the layer was started.
+     */
+    private boolean begun;
+
+    /**
+     * Indicates if the layer was ended.
+     */
+    private boolean ended;
+
+    /**
+     * Constructor.
+     *
+     * @param out output where the text is written; it is never closed.
+     */
+    public USDALayerWriter(final OutputStream out) {
+<span class="fc" id="L180">        this(out, DEFAULT_BUFFER_SIZE);</span>
+<span class="fc" id="L181">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param out        output where the text is written; it is never closed.
+     * @param bufferSize size of the buffer of bytes (at least 8).
+     * @throws IllegalArgumentException if the buffer is too small.
+     */
+<span class="fc" id="L190">    USDALayerWriter(final OutputStream out, final int bufferSize) {</span>
+<span class="fc bfc" id="L191" title="All 2 branches covered.">        if (bufferSize &lt; MIN_BUFFER_SIZE) {</span>
+<span class="fc" id="L192">            throw new IllegalArgumentException(&quot;The buffer is too small&quot;);</span>
+        }
+<span class="fc" id="L194">        this.out = out;</span>
+<span class="fc" id="L195">        this.buffer = new byte[bufferSize];</span>
+<span class="fc" id="L196">    }</span>
+
+    /**
+     * Flushes the buffer to the output, which is not closed.
+     *
+     * @throws IOException if the data cannot be written.
+     */
+    @Override
+    public void close() throws IOException {
+<span class="fc" id="L205">        flush();</span>
+<span class="fc" id="L206">    }</span>
+
+    /**
+     * Starts the layer, writing the header and its metadata.
+     *
+     * @param defaultPrim   name of the default prim.
+     * @param metersPerUnit number of meters of a unit of the scene; positive and finite.
+     * @param upAxis        up axis of the scene.
+     * @throws IOException              if the data cannot be written.
+     * @throws GeometryDataException    if {@code metersPerUnit} is not finite.
+     * @throws IllegalArgumentException if the default prim is not an identifier or {@code metersPerUnit} is not
+     *                                  positive.
+     * @throws IllegalStateException    if the layer was already started.
+     */
+    @Override
+    public void begin(final String defaultPrim, final double metersPerUnit, final USDUpAxis upAxis)
+            throws IOException, GeometryDataException {
+<span class="fc bfc" id="L223" title="All 2 branches covered.">        if (begun) {</span>
+<span class="fc" id="L224">            throw new IllegalStateException(&quot;The layer was already started&quot;);</span>
+        }
+<span class="fc" id="L226">        requireIdentifier(defaultPrim, false);</span>
+<span class="fc" id="L227">        checkFinite(metersPerUnit);</span>
+<span class="fc bfc" id="L228" title="All 2 branches covered.">        if (metersPerUnit &lt;= 0.0) {</span>
+<span class="fc" id="L229">            throw new IllegalArgumentException(&quot;metersPerUnit must be positive&quot;);</span>
+        }
+<span class="fc" id="L231">        begun = true;</span>
+<span class="fc" id="L232">        text(USDFormat.USDA_HEADER);</span>
+<span class="fc" id="L233">        text(&quot;\n(\n&quot;);</span>
+<span class="fc" id="L234">        indent = 1;</span>
+<span class="fc" id="L235">        line();</span>
+<span class="fc" id="L236">        text(USDFormat.META_DEFAULT_PRIM + EQUALS + USDNames.quote(defaultPrim) + NEWLINE);</span>
+<span class="fc" id="L237">        line();</span>
+<span class="fc" id="L238">        text(USDFormat.META_METERS_PER_UNIT + EQUALS);</span>
+<span class="fc" id="L239">        number(metersPerUnit);</span>
+<span class="fc" id="L240">        put('\n');</span>
+<span class="fc" id="L241">        line();</span>
+<span class="fc" id="L242">        text(USDFormat.META_UP_AXIS + EQUALS + USDNames.quote(upAxis.getToken()) + NEWLINE);</span>
+<span class="fc" id="L243">        indent = 0;</span>
+<span class="fc" id="L244">        text(&quot;)\n&quot;);</span>
+<span class="fc" id="L245">    }</span>
+
+    /**
+     * Starts a prim ({@code def}), nested in the one that is open (if any).
+     *
+     * @param typeName name of the type of the prim (e.g. {@code Mesh}).
+     * @param name     name of the prim.
+     * @param options  metadata of the prim.
+     * @throws IOException              if the data cannot be written.
+     * @throws IllegalArgumentException if a name is not valid.
+     * @throws IllegalStateException    if the layer is not open.
+     */
+    @Override
+    public void beginPrim(final String typeName, final String name, final PrimOptions options) throws IOException {
+<span class="fc" id="L259">        checkOpen();</span>
+<span class="fc" id="L260">        requireIdentifier(typeName, false);</span>
+<span class="fc" id="L261">        pushPrim(name);</span>
+<span class="fc" id="L262">        put('\n');</span>
+<span class="fc" id="L263">        line();</span>
+<span class="fc" id="L264">        text(USDFormat.SPECIFIER_DEF + SPACE + typeName + SPACE + USDNames.quote(name));</span>
+<span class="fc bfc" id="L265" title="All 4 branches covered.">        if (options != null &amp;&amp; !options.isEmpty()) {</span>
+<span class="fc" id="L266">            text(&quot; (\n&quot;);</span>
+<span class="fc" id="L267">            indent++;</span>
+<span class="fc bfc" id="L268" title="All 2 branches covered.">            if (options.kind() != null) {</span>
+<span class="fc" id="L269">                line();</span>
+<span class="fc" id="L270">                text(USDFormat.META_KIND + EQUALS + USDNames.quote(options.kind()) + NEWLINE);</span>
+            }
+<span class="fc bfc" id="L272" title="All 2 branches covered.">            if (options.displayName() != null) {</span>
+<span class="fc" id="L273">                line();</span>
+<span class="fc" id="L274">                text(USDFormat.META_DISPLAY_NAME + EQUALS + USDNames.quote(options.displayName()) + NEWLINE);</span>
+            }
+<span class="fc bfc" id="L276" title="All 2 branches covered.">            if (!options.apiSchemas().isEmpty()) {</span>
+<span class="fc" id="L277">                line();</span>
+<span class="fc" id="L278">                text(&quot;prepend &quot; + USDFormat.META_API_SCHEMAS + EQUALS_BRACKET);</span>
+<span class="fc" id="L279">                var first = true;</span>
+<span class="fc bfc" id="L280" title="All 2 branches covered.">                for (final var schema : options.apiSchemas()) {</span>
+<span class="fc" id="L281">                    requireIdentifier(schema, false);</span>
+<span class="fc bfc" id="L282" title="All 2 branches covered.">                    if (!first) {</span>
+<span class="fc" id="L283">                        text(COMMA);</span>
+                    }
+<span class="fc" id="L285">                    first = false;</span>
+<span class="fc" id="L286">                    text(USDNames.quote(schema));</span>
+<span class="fc" id="L287">                }</span>
+<span class="fc" id="L288">                text(CLOSE_ARRAY);</span>
+            }
+<span class="fc" id="L290">            indent--;</span>
+<span class="fc" id="L291">            line();</span>
+<span class="fc" id="L292">            put(')');</span>
+        }
+<span class="fc" id="L294">        put('\n');</span>
+<span class="fc" id="L295">        line();</span>
+<span class="fc" id="L296">        text(&quot;{\n&quot;);</span>
+<span class="fc" id="L297">        indent++;</span>
+<span class="fc" id="L298">    }</span>
+
+    /**
+     * Ends the innermost prim.
+     *
+     * @throws IOException           if the data cannot be written.
+     * @throws IllegalStateException if no prim is open.
+     */
+    @Override
+    public void endPrim() throws IOException {
+<span class="fc" id="L308">        checkOpen();</span>
+<span class="fc" id="L309">        popPrim();</span>
+<span class="fc" id="L310">        indent--;</span>
+<span class="fc" id="L311">        line();</span>
+<span class="fc" id="L312">        text(&quot;}\n&quot;);</span>
+<span class="fc" id="L313">    }</span>
+
+    /**
+     * Writes an attribute with a value that is kept in memory.
+     *
+     * @param type    USD type name (e.g. {@code float3}, {@code token[]}).
+     * @param name    name of the attribute.
+     * @param uniform true for a uniform attribute.
+     * @param value   value, of the Java type that the description of the class gives for {@code type}.
+     * @throws IOException              if the data cannot be written, or a number is not finite
+     *                                  ({@link GeometryDataException}).
+     * @throws IllegalArgumentException if a name is not valid or the value does not fit the type.
+     * @throws IllegalStateException    if the layer is not open.
+     */
+    @Override
+    public void attribute(final String type, final String name, final boolean uniform, final Object value)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L330">        checkOpen();</span>
+<span class="fc" id="L331">        requireIdentifier(type, true);</span>
+<span class="fc" id="L332">        requireIdentifier(name, true);</span>
+<span class="fc" id="L333">        line();</span>
+<span class="fc bfc" id="L334" title="All 2 branches covered.">        if (uniform) {</span>
+<span class="fc" id="L335">            text(&quot;uniform &quot;);</span>
+        }
+<span class="fc" id="L337">        text(type + SPACE + name + EQUALS);</span>
+<span class="fc" id="L338">        final var isArray = type.endsWith(ARRAY_SUFFIX);</span>
+<span class="fc bfc" id="L339" title="All 2 branches covered.">        final var base = isArray ? type.substring(0, type.length() - ARRAY_SUFFIX.length()) : type;</span>
+<span class="fc" id="L340">        final var tupleSize = tupleSizeOf(base);</span>
+<span class="fc bfc" id="L341" title="All 2 branches covered.">        if (isArray) {</span>
+<span class="fc" id="L342">            put('[');</span>
+<span class="fc" id="L343">            writeElements(base, value, tupleSize, lengthOf(value));</span>
+<span class="fc" id="L344">            put(']');</span>
+<span class="fc bfc" id="L345" title="All 4 branches covered.">        } else if (value instanceof float[] || value instanceof double[]) {</span>
+<span class="fc" id="L346">            writeTuple(value, 0, tupleSize);</span>
+        } else {
+<span class="fc" id="L348">            writeScalar(base, value);</span>
+        }
+<span class="fc" id="L350">        put('\n');</span>
+<span class="fc" id="L351">    }</span>
+
+    /**
+     * Writes an array of floats on one line.
+     *
+     * @param type          USD type name of an array (e.g. {@code point3f[]}).
+     * @param name          name of the attribute.
+     * @param tupleSize     number of floats of each element of the array.
+     * @param values        values; only the first {@code count} are used.
+     * @param count         number of floats to write, a multiple of {@code tupleSize}.
+     * @param interpolation interpolation of a primvar, or {@code null} for none.
+     * @throws IOException              if the data cannot be written, or a value is not finite
+     *                                  ({@link GeometryDataException}).
+     * @throws IllegalArgumentException if a name is not valid or the count does not fit.
+     * @throws IllegalStateException    if the layer is not open.
+     */
+    @Override
+    public void floatArray(final String type, final String name, final int tupleSize, final float[] values,
+                    final int count, final String interpolation) throws IOException, GeometryDataException {
+<span class="fc" id="L370">        checkOpen();</span>
+<span class="fc" id="L371">        requireIdentifier(type, true);</span>
+<span class="fc" id="L372">        requireIdentifier(name, true);</span>
+<span class="fc bfc" id="L373" title="All 8 branches covered.">        if (tupleSize &lt; 1 || count &lt; 0 || count &gt; values.length || count % tupleSize != 0) {</span>
+<span class="fc" id="L374">            throw new IllegalArgumentException(&quot;Invalid count or tuple size&quot;);</span>
+        }
+<span class="fc" id="L376">        line();</span>
+<span class="fc" id="L377">        text(type + SPACE + name + EQUALS_BRACKET);</span>
+<span class="fc" id="L378">        writeElements(&quot;&quot;, values, tupleSize, count);</span>
+<span class="fc" id="L379">        put(']');</span>
+<span class="fc bfc" id="L380" title="All 2 branches covered.">        if (interpolation != null) {</span>
+<span class="fc" id="L381">            text(&quot; (interpolation = &quot; + USDNames.quote(interpolation) + &quot;)&quot;);</span>
+        }
+<span class="fc" id="L383">        put('\n');</span>
+<span class="fc" id="L384">    }</span>
+
+    /**
+     * Writes an array of {@code int} on one line.
+     *
+     * @param name   name of the attribute.
+     * @param values values; only the first {@code count} are used.
+     * @param count  number of values to write.
+     * @throws IOException              if the data cannot be written.
+     * @throws GeometryDataException    never in practice for integers; part of the common contract.
+     * @throws IllegalArgumentException if the name is not valid or the count does not fit.
+     * @throws IllegalStateException    if the layer is not open.
+     */
+    @Override
+    public void intArray(final String name, final int[] values, final int count)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L400">        checkOpen();</span>
+<span class="fc" id="L401">        requireIdentifier(name, true);</span>
+<span class="fc bfc" id="L402" title="All 4 branches covered.">        if (count &lt; 0 || count &gt; values.length) {</span>
+<span class="fc" id="L403">            throw new IllegalArgumentException(INVALID_COUNT);</span>
+        }
+<span class="fc" id="L405">        line();</span>
+<span class="fc" id="L406">        text(USDFormat.TYPE_INT_ARRAY + SPACE + name + EQUALS_BRACKET);</span>
+<span class="fc" id="L407">        writeElements(&quot;&quot;, values, 1, count);</span>
+<span class="fc" id="L408">        text(CLOSE_ARRAY);</span>
+<span class="fc" id="L409">    }</span>
+
+    /**
+     * Writes an array of {@code int} whose values are all equal, on one line.
+     *
+     * @param name  name of the attribute.
+     * @param value value of every element.
+     * @param count number of elements.
+     * @throws IOException              if the data cannot be written.
+     * @throws IllegalArgumentException if the name is not valid or the count is negative.
+     * @throws IllegalStateException    if the layer is not open.
+     */
+    @Override
+    public void constantIntArray(final String name, final int value, final long count) throws IOException {
+<span class="fc" id="L423">        checkOpen();</span>
+<span class="fc" id="L424">        requireIdentifier(name, true);</span>
+<span class="fc bfc" id="L425" title="All 2 branches covered.">        if (count &lt; 0) {</span>
+<span class="fc" id="L426">            throw new IllegalArgumentException(INVALID_COUNT);</span>
+        }
+<span class="fc" id="L428">        line();</span>
+<span class="fc" id="L429">        text(USDFormat.TYPE_INT_ARRAY + SPACE + name + EQUALS_BRACKET);</span>
+<span class="fc bfc" id="L430" title="All 2 branches covered.">        for (var i = 0L; i &lt; count; i++) {</span>
+<span class="fc bfc" id="L431" title="All 2 branches covered.">            if (i &gt; 0) {</span>
+<span class="fc" id="L432">                text(COMMA);</span>
+            }
+<span class="fc" id="L434">            number(value);</span>
+        }
+<span class="fc" id="L436">        text(CLOSE_ARRAY);</span>
+<span class="fc" id="L437">    }</span>
+
+    /**
+     * Writes a relationship with one target.
+     *
+     * @param name       name of the relationship.
+     * @param targetPath path of the target prim.
+     * @throws IOException              if the data cannot be written.
+     * @throws IllegalArgumentException if the name or the path is not valid.
+     * @throws IllegalStateException    if the layer is not open.
+     */
+    @Override
+    public void relationship(final String name, final String targetPath) throws IOException {
+<span class="fc" id="L450">        checkOpen();</span>
+<span class="fc" id="L451">        requireIdentifier(name, true);</span>
+<span class="fc" id="L452">        line();</span>
+<span class="fc" id="L453">        text(&quot;rel &quot; + name + EQUALS + pathText(targetPath) + NEWLINE);</span>
+<span class="fc" id="L454">    }</span>
+
+    /**
+     * Ends the layer and flushes the buffer, without closing the output.
+     *
+     * @throws IOException           if the data cannot be written.
+     * @throws IllegalStateException if the layer is not open or a prim is still open.
+     */
+    @Override
+    public void end() throws IOException {
+<span class="fc" id="L464">        checkOpen();</span>
+<span class="fc bfc" id="L465" title="All 2 branches covered.">        if (getDepth() != 0) {</span>
+<span class="fc" id="L466">            throw new IllegalStateException(&quot;A prim is still open&quot;);</span>
+        }
+<span class="fc" id="L468">        ended = true;</span>
+<span class="fc" id="L469">        flush();</span>
+<span class="fc" id="L470">    }</span>
+
+    /**
+     * Writes an attribute connected to another one.
+     *
+     * @param type       USD type name of the attribute.
+     * @param name       name of the attribute.
+     * @param targetPath path of the attribute that it reads.
+     * @throws IOException              if the data cannot be written.
+     * @throws IllegalArgumentException if a name or the path is not valid.
+     * @throws IllegalStateException    if the layer is not open.
+     */
+    @Override
+    void connection(final String type, final String name, final String targetPath) throws IOException {
+<span class="fc" id="L484">        checkOpen();</span>
+<span class="fc" id="L485">        requireIdentifier(type, true);</span>
+<span class="fc" id="L486">        requireIdentifier(name, true);</span>
+<span class="fc" id="L487">        line();</span>
+<span class="fc" id="L488">        text(type + SPACE + name + &quot;.connect = &quot; + pathText(targetPath) + NEWLINE);</span>
+<span class="fc" id="L489">    }</span>
+
+    /**
+     * Declares an attribute that has no value.
+     *
+     * @param type USD type name of the attribute.
+     * @param name name of the attribute.
+     * @throws IOException              if the data cannot be written.
+     * @throws IllegalArgumentException if the type or the name is not valid.
+     * @throws IllegalStateException    if the layer is not open.
+     */
+    @Override
+    void declaration(final String type, final String name) throws IOException {
+<span class="fc" id="L502">        checkOpen();</span>
+<span class="fc" id="L503">        requireIdentifier(type, true);</span>
+<span class="fc" id="L504">        requireIdentifier(name, true);</span>
+<span class="fc" id="L505">        line();</span>
+<span class="fc" id="L506">        text(type + SPACE + name + NEWLINE);</span>
+<span class="fc" id="L507">    }</span>
+
+    /**
+     * Gets the number of bytes written so far, including those still buffered.
+     *
+     * @return number of bytes of the layer.
+     */
+    @Override
+    long getLength() {
+<span class="fc" id="L516">        return flushed + used;</span>
+    }
+
+    /**
+     * Checks that the layer is started and not ended.
+     */
+    private void checkOpen() {
+<span class="fc bfc" id="L523" title="All 4 branches covered.">        if (!begun || ended) {</span>
+<span class="fc" id="L524">            throw new IllegalStateException(&quot;The layer is not open&quot;);</span>
+        }
+<span class="fc" id="L526">    }</span>
+
+    /**
+     * Checks that a number is finite.
+     *
+     * @param value value to check.
+     * @throws GeometryDataException if it is not finite.
+     */
+    private static void checkFinite(final double value) throws GeometryDataException {
+<span class="fc bfc" id="L535" title="All 2 branches covered.">        if (!Double.isFinite(value)) {</span>
+<span class="fc" id="L536">            throw new GeometryDataException(&quot;A USD layer cannot hold a value that is not finite&quot;);</span>
+        }
+<span class="fc" id="L538">    }</span>
+
+    /**
+     * Gets the text of a path between angle brackets.
+     *
+     * @param path path to write.
+     * @return text of the path.
+     * @throws IllegalArgumentException if the path is empty or has characters that cannot be written.
+     */
+    private static String pathText(final String path) {
+<span class="fc bfc" id="L548" title="All 4 branches covered.">        if (path == null || path.isEmpty()) {</span>
+<span class="fc" id="L549">            throw new IllegalArgumentException(&quot;The path is empty&quot;);</span>
+        }
+<span class="fc bfc" id="L551" title="All 2 branches covered.">        for (var i = 0; i &lt; path.length(); i++) {</span>
+<span class="fc" id="L552">            final var c = path.charAt(i);</span>
+<span class="fc bfc" id="L553" title="All 6 branches covered.">            if (c == '&lt;' || c == '&gt;' || c &lt;= ' ') {</span>
+<span class="fc" id="L554">                throw new IllegalArgumentException(&quot;Invalid path: &quot; + path);</span>
+            }
+        }
+<span class="fc" id="L557">        return &quot;&lt;&quot; + path + &quot;&gt;&quot;;</span>
+    }
+
+    /**
+     * Gets the number of components of the tuple of a type.
+     *
+     * @param base USD type name without {@code []}.
+     * @return number of components (given by the first digit of the name), 1 if it is not a tuple.
+     */
+    private static int tupleSizeOf(final String base) {
+<span class="fc bfc" id="L567" title="All 2 branches covered.">        if (base.startsWith(&quot;matrix&quot;)) {</span>
+<span class="fc" id="L568">            return MATRIX_SIZE;</span>
+        }
+<span class="pc bpc" id="L570" title="1 of 2 branches missed.">        if (base.startsWith(&quot;quat&quot;)) {</span>
+<span class="nc" id="L571">            return ROW_SIZE;</span>
+        }
+<span class="fc bfc" id="L573" title="All 2 branches covered.">        for (var i = 0; i &lt; base.length(); i++) {</span>
+<span class="fc" id="L574">            final var c = base.charAt(i);</span>
+<span class="pc bpc" id="L575" title="1 of 4 branches missed.">            if (c &gt;= '0' &amp;&amp; c &lt;= '9') {</span>
+<span class="pc bpc" id="L576" title="1 of 4 branches missed.">                return c &gt;= '2' &amp;&amp; c &lt;= '4' ? c - '0' : 1;</span>
+            }
+        }
+<span class="fc" id="L579">        return 1;</span>
+    }
+
+    /**
+     * Gets the length of an array value.
+     *
+     * @param value array.
+     * @return its length.
+     * @throws IllegalArgumentException if the value is not an array of a supported type.
+     */
+    private static int lengthOf(final Object value) {
+<span class="fc bfc" id="L590" title="All 5 branches covered.">        return switch (value) {</span>
+<span class="fc" id="L591">            case int[] a -&gt; a.length;</span>
+<span class="fc" id="L592">            case float[] a -&gt; a.length;</span>
+<span class="fc" id="L593">            case double[] a -&gt; a.length;</span>
+<span class="fc" id="L594">            case String[] a -&gt; a.length;</span>
+<span class="fc" id="L595">            case null, default -&gt; throw new IllegalArgumentException(NOT_ARRAY);</span>
+        };
+    }
+
+    /**
+     * Writes the elements of an array, grouping the tuples between parentheses.
+     *
+     * @param base      USD type name of an element without {@code []}; {@code &quot;asset&quot;} writes asset paths.
+     * @param array     array with the components.
+     * @param tupleSize number of components of each element.
+     * @param count     number of components to write.
+     * @throws IOException if the data cannot be written.
+     * @throws GeometryDataException if a number is not finite.
+     */
+    private void writeElements(final String base, final Object array, final int tupleSize, final int count)
+            throws IOException, GeometryDataException {
+<span class="fc bfc" id="L611" title="All 2 branches covered.">        if (count % tupleSize != 0) {</span>
+<span class="fc" id="L612">            throw new IllegalArgumentException(&quot;The number of components does not fit the tuples&quot;);</span>
+        }
+<span class="fc" id="L614">        final var asset = USDFormat.TYPE_ASSET.equals(base);</span>
+<span class="fc bfc" id="L615" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i += tupleSize) {</span>
+<span class="fc bfc" id="L616" title="All 2 branches covered.">            if (i &gt; 0) {</span>
+<span class="fc" id="L617">                text(COMMA);</span>
+            }
+<span class="fc bfc" id="L619" title="All 2 branches covered.">            if (tupleSize == 1) {</span>
+<span class="fc" id="L620">                writeComponent(array, i, asset);</span>
+            } else {
+<span class="fc" id="L622">                writeTuple(array, i, tupleSize);</span>
+            }
+        }
+<span class="fc" id="L625">    }</span>
+
+    /**
+     * Writes a tuple of numbers between parentheses; a matrix is written as four rows.
+     *
+     * @param array number array with the components.
+     * @param start index of the first component.
+     * @param size  number of components.
+     * @throws IOException              if the data cannot be written.
+     * @throws IllegalArgumentException if the array is too short.
+     * @throws GeometryDataException if a number is not finite.
+     */
+    private void writeTuple(final Object array, final int start, final int size)
+            throws IOException, GeometryDataException {
+<span class="fc bfc" id="L639" title="All 2 branches covered.">        if (start + size &gt; lengthOf(array)) {</span>
+<span class="fc" id="L640">            throw new IllegalArgumentException(&quot;The tuple does not fit the array&quot;);</span>
+        }
+<span class="fc bfc" id="L642" title="All 2 branches covered.">        final var rows = size == MATRIX_SIZE;</span>
+<span class="fc" id="L643">        put('(');</span>
+<span class="fc bfc" id="L644" title="All 2 branches covered.">        for (var i = 0; i &lt; size; i++) {</span>
+<span class="fc bfc" id="L645" title="All 4 branches covered.">            if (rows &amp;&amp; i % ROW_SIZE == 0) {</span>
+<span class="fc bfc" id="L646" title="All 2 branches covered.">                if (i &gt; 0) {</span>
+<span class="fc" id="L647">                    text(&quot;), &quot;);</span>
+                }
+<span class="fc" id="L649">                put('(');</span>
+<span class="fc bfc" id="L650" title="All 2 branches covered.">            } else if (i &gt; 0) {</span>
+<span class="fc" id="L651">                text(COMMA);</span>
+            }
+<span class="fc" id="L653">            writeComponent(array, start + i, false);</span>
+        }
+<span class="fc bfc" id="L655" title="All 2 branches covered.">        if (rows) {</span>
+<span class="fc" id="L656">            put(')');</span>
+        }
+<span class="fc" id="L658">        put(')');</span>
+<span class="fc" id="L659">    }</span>
+
+    /**
+     * Writes one component of an array.
+     *
+     * @param array array of a supported type.
+     * @param index index of the component.
+     * @param asset true to write the strings as asset paths.
+     * @throws IOException if the data cannot be written.
+     * @throws GeometryDataException if a number is not finite.
+     */
+    private void writeComponent(final Object array, final int index, final boolean asset)
+            throws IOException, GeometryDataException {
+<span class="pc bpc" id="L672" title="1 of 5 branches missed.">        switch (array) {</span>
+<span class="fc" id="L673">            case int[] a -&gt; number(a[index]);</span>
+<span class="fc" id="L674">            case float[] a -&gt; number(a[index]);</span>
+<span class="fc" id="L675">            case double[] a -&gt; number(a[index]);</span>
+<span class="fc bfc" id="L676" title="All 2 branches covered.">            case String[] a -&gt; text(asset ? USDNames.assetPath(a[index]) : USDNames.quote(a[index]));</span>
+<span class="nc" id="L677">            case null, default -&gt; throw new IllegalArgumentException(NOT_ARRAY);</span>
+        }
+<span class="fc" id="L679">    }</span>
+
+    /**
+     * Writes a scalar value.
+     *
+     * @param base  USD type name.
+     * @param value value to write.
+     * @throws IOException              if the data cannot be written.
+     * @throws IllegalArgumentException if the value is of an unsupported type.
+     * @throws GeometryDataException if a number is not finite.
+     */
+    private void writeScalar(final String base, final Object value) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L691" title="All 7 branches covered.">        switch (value) {</span>
+<span class="fc bfc" id="L692" title="All 2 branches covered.">            case Boolean b -&gt; put(b ? '1' : '0');</span>
+<span class="fc" id="L693">            case Integer i -&gt; number(i);</span>
+<span class="fc" id="L694">            case Long l -&gt; number(l);</span>
+<span class="fc" id="L695">            case Float f -&gt; number(f);</span>
+<span class="fc" id="L696">            case Double d -&gt; number(d);</span>
+<span class="fc bfc" id="L697" title="All 2 branches covered.">            case String s -&gt; text(USDFormat.TYPE_ASSET.equals(base) ? USDNames.assetPath(s) : USDNames.quote(s));</span>
+<span class="fc" id="L698">            case null, default -&gt; throw new IllegalArgumentException(&quot;Unsupported value for type &quot; + base);</span>
+        }
+<span class="fc" id="L700">    }</span>
+
+    /**
+     * Writes the indentation of the current level.
+     *
+     * @throws IOException if the data cannot be written.
+     */
+    private void line() throws IOException {
+<span class="fc bfc" id="L708" title="All 2 branches covered.">        for (var i = indent * INDENT; i &gt; 0; i--) {</span>
+<span class="fc" id="L709">            put(' ');</span>
+        }
+<span class="fc" id="L711">    }</span>
+
+    /**
+     * Writes an {@code int} in decimal.
+     *
+     * @param value value to write.
+     * @throws IOException if the data cannot be written.
+     */
+    private void number(final long value) throws IOException {
+<span class="fc" id="L720">        digits.setLength(0);</span>
+<span class="fc" id="L721">        digits.append(value);</span>
+<span class="fc" id="L722">        putDigits();</span>
+<span class="fc" id="L723">    }</span>
+
+    /**
+     * Writes a {@code float} with the shortest text that reads back equal.
+     *
+     * @param value value to write.
+     * @throws IOException if the data cannot be written or the value is not finite ({@link GeometryDataException}).
+     */
+    private void number(final float value) throws IOException, GeometryDataException {
+<span class="fc" id="L732">        checkFinite(value);</span>
+<span class="fc" id="L733">        digits.setLength(0);</span>
+<span class="fc" id="L734">        digits.append(value);</span>
+<span class="fc" id="L735">        trimFraction();</span>
+<span class="fc" id="L736">        putDigits();</span>
+<span class="fc" id="L737">    }</span>
+
+    /**
+     * Writes a {@code double} with the shortest text that reads back equal.
+     *
+     * @param value value to write.
+     * @throws IOException if the data cannot be written or the value is not finite ({@link GeometryDataException}).
+     */
+    private void number(final double value) throws IOException, GeometryDataException {
+<span class="fc" id="L746">        checkFinite(value);</span>
+<span class="fc" id="L747">        digits.setLength(0);</span>
+<span class="fc" id="L748">        digits.append(value);</span>
+<span class="fc" id="L749">        trimFraction();</span>
+<span class="fc" id="L750">        putDigits();</span>
+<span class="fc" id="L751">    }</span>
+
+    /**
+     * Removes a fractional part that is zero from the builder of numbers.
+     */
+    private void trimFraction() {
+<span class="fc" id="L757">        final var length = digits.length();</span>
+<span class="pc bpc" id="L758" title="1 of 4 branches missed.">        if (length &gt; ZERO_FRACTION.length() &amp;&amp; digits.charAt(length - 1) == '0'</span>
+<span class="fc bfc" id="L759" title="All 2 branches covered.">                &amp;&amp; digits.charAt(length - 2) == '.') {</span>
+<span class="fc" id="L760">            digits.setLength(length - ZERO_FRACTION.length());</span>
+        }
+<span class="fc" id="L762">    }</span>
+
+    /**
+     * Writes the content of the builder of numbers, which is ASCII.
+     *
+     * @throws IOException if the data cannot be written.
+     */
+    private void putDigits() throws IOException {
+<span class="fc bfc" id="L770" title="All 2 branches covered.">        for (var i = 0; i &lt; digits.length(); i++) {</span>
+<span class="fc" id="L771">            put(digits.charAt(i));</span>
+        }
+<span class="fc" id="L773">    }</span>
+
+    /**
+     * Writes text as UTF-8. Unpaired surrogates are replaced by U+FFFD.
+     *
+     * @param text text to write.
+     * @throws IOException if the data cannot be written.
+     */
+    private void text(final String text) throws IOException {
+<span class="fc" id="L782">        var i = 0;</span>
+<span class="fc bfc" id="L783" title="All 2 branches covered.">        while (i &lt; text.length()) {</span>
+<span class="fc" id="L784">            final var codePoint = text.codePointAt(i);</span>
+<span class="fc" id="L785">            i += Character.charCount(codePoint);</span>
+<span class="pc bpc" id="L786" title="1 of 4 branches missed.">            utf8(Character.isSurrogate((char) codePoint) &amp;&amp; codePoint &lt; THREE_BYTES_LIMIT ? REPLACEMENT : codePoint);</span>
+<span class="fc" id="L787">        }</span>
+<span class="fc" id="L788">    }</span>
+
+    /**
+     * Writes a code point as UTF-8.
+     *
+     * @param codePoint code point that is not a surrogate.
+     * @throws IOException if the data cannot be written.
+     */
+    private void utf8(final int codePoint) throws IOException {
+<span class="fc" id="L797">        final var encoded = UTF8Encoder.encode(codePoint, utf8Bytes);</span>
+<span class="fc bfc" id="L798" title="All 2 branches covered.">        for (var i = 0; i &lt; encoded; i++) {</span>
+<span class="fc" id="L799">            put(utf8Bytes[i]);</span>
+        }
+<span class="fc" id="L801">    }</span>
+
+    /**
+     * Writes one byte, flushing the buffer when it is full.
+     *
+     * @param value byte to write.
+     * @throws IOException if the data cannot be written.
+     */
+    private void put(final int value) throws IOException {
+<span class="fc bfc" id="L810" title="All 2 branches covered.">        if (used == buffer.length) {</span>
+<span class="fc" id="L811">            flush();</span>
+        }
+<span class="fc" id="L813">        buffer[used++] = (byte) value;</span>
+<span class="fc" id="L814">    }</span>
+
+    /**
+     * Writes the buffer to the output.
+     *
+     * @throws IOException if the data cannot be written.
+     */
+    private void flush() throws IOException {
+<span class="fc bfc" id="L822" title="All 2 branches covered.">        if (used &gt; 0) {</span>
+<span class="fc" id="L823">            out.write(buffer, 0, used);</span>
+<span class="fc" id="L824">            flushed += used;</span>
+<span class="fc" id="L825">            used = 0;</span>
+        }
+<span class="fc" id="L827">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

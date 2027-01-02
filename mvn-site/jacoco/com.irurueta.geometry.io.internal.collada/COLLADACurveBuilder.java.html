@@ -1,0 +1,763 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>COLLADACurveBuilder.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.collada</a> &gt; <span class="el_source">COLLADACurveBuilder.java</span></div><h1>COLLADACurveBuilder.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.collada;
+
+import com.irurueta.geometry.io.AnimationChannel;
+import com.irurueta.geometry.io.AnimationTarget;
+import com.irurueta.geometry.io.GeometryDataException;
+import java.util.Arrays;
+import java.util.Objects;
+
+/**
+ * Converts the sampler of a COLLADA animation into a curve that can give channels of any target.
+ * &lt;p&gt;
+ * Each keyframe has its own interpolation, which applies to the segment starting at it, hence that of the last
+ * keyframe is ignored. The segment from keyframe {@code i} to {@code i + 1} uses the output and {@code OUT_TANGENT}
+ * of {@code i} and the {@code IN_TANGENT} of {@code i + 1}. For {@code BEZIER} those tangents are the first and second
+ * control points, in absolute terms. For {@code HERMITE} they are derivatives over the segment.
+ * &lt;p&gt;
+ * Tangents can be given in three layouts for {@code n} output values: a time followed by {@code n} values, a time and
+ * a value for each output value, or only {@code n} values, in which case control times are at one and two thirds of
+ * the segment.
+ */
+final class COLLADACurveBuilder {
+
+    /**
+     * Number of control points per segment that divide it into equal parts of time, plus one.
+     */
+    private static final int THIRDS = 3;
+
+    /**
+     * Start of the messages about wrong numbers of values.
+     */
+    private static final String EXPECTED = &quot;there must be &quot;;
+
+    /**
+     * Text of the messages between the number of keyframes and that of values.
+     */
+    private static final String KEYFRAMES_NOT = &quot; keyframes, not &quot;;
+
+    /**
+     * End of the messages about wrong numbers of values.
+     */
+    private static final String VALUES_SUFFIX = &quot; values&quot;;
+
+    /**
+     * Start of the messages that identify the animation.
+     */
+    private static final String ANIMATION_PREFIX = &quot;animation &quot;;
+
+    /**
+     * Separator between the animation and the message.
+     */
+    private static final String MESSAGE_SEPARATOR = &quot;: &quot;;
+
+    /**
+     * Constructor.
+     */
+    private COLLADACurveBuilder() {
+    }
+
+    /**
+     * Creates a curve from the keyframes of a sampler. Arrays are not modified nor kept.
+     *
+     * @param animationId    id of the animation, for error messages.
+     * @param times          times of the keyframes in seconds ({@code INPUT}).
+     * @param outputs        values of the keyframes ({@code OUTPUT}), {@code stride} for each one.
+     * @param stride         number of values of each keyframe.
+     * @param interpolations name of the interpolation of each keyframe, or null (all of them or a single one) for
+     *                       {@code LINEAR}.
+     * @param inTangents     incoming tangents, or null if there are none.
+     * @param outTangents    outgoing tangents, or null if there are none.
+     * @return the curve.
+     * @throws GeometryDataException if there are no keyframes, the times are not finite or do not increase, a number
+     *                               of values is wrong, a value or a used tangent is not finite, an interpolation is
+     *                               not supported, or a {@code BEZIER} or {@code HERMITE} segment has no tangents.
+     */
+    static Curve build(final String animationId, final double[] times, final double[] outputs, final int stride,
+                       final String[] interpolations, final Tangents inTangents, final Tangents outTangents)
+            throws GeometryDataException {
+<span class="fc" id="L93">        checkKeyframes(animationId, times, outputs, stride);</span>
+<span class="fc" id="L94">        final var count = times.length;</span>
+<span class="fc bfc" id="L95" title="All 4 branches covered.">        if (interpolations != null &amp;&amp; interpolations.length != count) {</span>
+<span class="fc" id="L96">            throw error(animationId, EXPECTED + count + &quot; interpolations, not &quot; + interpolations.length);</span>
+        }
+
+<span class="fc" id="L99">        final var segments = count - 1;</span>
+<span class="fc" id="L100">        final var types = new Segment[segments];</span>
+<span class="fc" id="L101">        var curved = false;</span>
+<span class="fc bfc" id="L102" title="All 2 branches covered.">        for (var k = 0; k &lt; segments; k++) {</span>
+<span class="fc bfc" id="L103" title="All 2 branches covered.">            types[k] = parse(animationId, interpolations == null ? null : interpolations[k]);</span>
+<span class="fc bfc" id="L104" title="All 4 branches covered.">            curved |= types[k] == Segment.BEZIER || types[k] == Segment.HERMITE;</span>
+        }
+<span class="fc bfc" id="L106" title="All 2 branches covered.">        if (!curved) {</span>
+<span class="fc" id="L107">            return new Curve(animationId, stride, times.clone(), outputs.clone(), types, null);</span>
+        }
+
+<span class="fc bfc" id="L110" title="All 4 branches covered.">        if (inTangents == null || outTangents == null) {</span>
+<span class="fc" id="L111">            throw error(animationId, &quot;BEZIER and HERMITE interpolations require IN_TANGENT and OUT_TANGENT&quot;);</span>
+        }
+<span class="fc" id="L113">        checkTangents(animationId, inTangents, count, stride);</span>
+<span class="fc" id="L114">        checkTangents(animationId, outTangents, count, stride);</span>
+
+<span class="fc" id="L116">        final var controls = new Controls(segments * stride);</span>
+<span class="fc bfc" id="L117" title="All 2 branches covered.">        for (var k = 0; k &lt; segments; k++) {</span>
+<span class="fc bfc" id="L118" title="All 4 branches covered.">            if (types[k] != Segment.BEZIER &amp;&amp; types[k] != Segment.HERMITE) {</span>
+<span class="fc" id="L119">                continue;</span>
+            }
+<span class="fc bfc" id="L121" title="All 2 branches covered.">            for (var j = 0; j &lt; stride; j++) {</span>
+<span class="fc" id="L122">                final var index = k * stride + j;</span>
+<span class="fc" id="L123">                controls.startTimes[index] = outTangents.time(k, j, stride);</span>
+<span class="fc" id="L124">                controls.startValues[index] = outTangents.value(k, j, stride);</span>
+<span class="fc" id="L125">                controls.endTimes[index] = inTangents.time(k + 1, j, stride);</span>
+<span class="fc" id="L126">                controls.endValues[index] = inTangents.value(k + 1, j, stride);</span>
+<span class="fc" id="L127">                checkFiniteTangent(animationId, outTangents, controls.startTimes[index], controls.startValues[index],</span>
+                        stride);
+<span class="fc" id="L129">                checkFiniteTangent(animationId, inTangents, controls.endTimes[index], controls.endValues[index],</span>
+                        stride);
+            }
+<span class="pc bpc" id="L132" title="1 of 6 branches missed.">            if (types[k] == Segment.HERMITE &amp;&amp; (outTangents.stride != stride || inTangents.stride != stride)) {</span>
+                // tangents with times make a curve that only Bezier can represent
+<span class="fc" id="L134">                toBezier(times, outputs, stride, k, controls);</span>
+<span class="fc" id="L135">                types[k] = Segment.BEZIER;</span>
+            }
+        }
+<span class="fc" id="L138">        return new Curve(animationId, stride, times.clone(), outputs.clone(), types, controls);</span>
+    }
+
+    /**
+     * Checks the times and values of the keyframes.
+     *
+     * @param animationId id of the animation.
+     * @param times       times.
+     * @param outputs     values.
+     * @param stride      number of values of each keyframe.
+     * @throws GeometryDataException if they are wrong.
+     */
+    private static void checkKeyframes(final String animationId, final double[] times, final double[] outputs,
+                                       final int stride) throws GeometryDataException {
+<span class="fc bfc" id="L152" title="All 2 branches covered.">        if (times.length == 0) {</span>
+<span class="fc" id="L153">            throw error(animationId, &quot;there are no keyframes&quot;);</span>
+        }
+<span class="fc bfc" id="L155" title="All 4 branches covered.">        if (stride &lt; 1 || outputs.length != (long) times.length * stride) {</span>
+<span class="fc" id="L156">            throw error(animationId, EXPECTED + stride + &quot; output values for each of the &quot; + times.length</span>
+                    + KEYFRAMES_NOT + outputs.length + VALUES_SUFFIX);
+        }
+<span class="fc bfc" id="L159" title="All 2 branches covered.">        for (var k = 0; k &lt; times.length; k++) {</span>
+<span class="fc bfc" id="L160" title="All 6 branches covered.">            if (!Double.isFinite(times[k]) || (k &gt; 0 &amp;&amp; times[k] &lt;= times[k - 1])) {</span>
+<span class="fc" id="L161">                throw error(animationId, &quot;times must be finite and increasing&quot;);</span>
+            }
+        }
+<span class="fc bfc" id="L164" title="All 2 branches covered.">        for (final var output : outputs) {</span>
+<span class="fc bfc" id="L165" title="All 2 branches covered.">            if (!Double.isFinite(output)) {</span>
+<span class="fc" id="L166">                throw error(animationId, &quot;output values must be finite&quot;);</span>
+            }
+        }
+<span class="fc" id="L169">    }</span>
+
+    /**
+     * Checks the layout and the number of values of tangents.
+     *
+     * @param animationId id of the animation.
+     * @param tangents    tangents.
+     * @param count       number of keyframes.
+     * @param stride      number of output values of each keyframe.
+     * @throws GeometryDataException if they are wrong.
+     */
+    private static void checkTangents(final String animationId, final Tangents tangents, final int count,
+                                      final int stride) throws GeometryDataException {
+<span class="fc" id="L182">        final var tangentStride = tangents.stride;</span>
+<span class="fc bfc" id="L183" title="All 6 branches covered.">        if (tangentStride != stride &amp;&amp; tangentStride != stride + 1 &amp;&amp; tangentStride != 2L * stride) {</span>
+<span class="fc" id="L184">            throw error(animationId, &quot;tangents of &quot; + tangentStride + &quot; values do not fit outputs of &quot; + stride</span>
+                    + VALUES_SUFFIX);
+        }
+<span class="fc bfc" id="L187" title="All 2 branches covered.">        if (tangents.values.length != (long) count * tangentStride) {</span>
+<span class="fc" id="L188">            throw error(animationId, EXPECTED + tangentStride + &quot; tangent values for each of the &quot; + count</span>
+                    + KEYFRAMES_NOT + tangents.values.length + VALUES_SUFFIX);
+        }
+<span class="fc" id="L191">    }</span>
+
+    /**
+     * Checks a tangent that is used.
+     *
+     * @param animationId id of the animation.
+     * @param tangents    tangents it belongs to.
+     * @param time        time of the tangent, which is NaN if the layout has no times.
+     * @param value       value of the tangent.
+     * @param stride      number of output values of each keyframe.
+     * @throws GeometryDataException if it is not finite.
+     */
+    private static void checkFiniteTangent(final String animationId, final Tangents tangents, final double time,
+                                           final double value, final int stride) throws GeometryDataException {
+<span class="fc bfc" id="L205" title="All 6 branches covered.">        if (!Double.isFinite(value) || (tangents.stride != stride &amp;&amp; !Double.isFinite(time))) {</span>
+<span class="fc" id="L206">            throw error(animationId, &quot;tangents must be finite&quot;);</span>
+        }
+<span class="fc" id="L208">    }</span>
+
+    /**
+     * Gets the interpolation of a segment.
+     *
+     * @param animationId id of the animation.
+     * @param name        name of the interpolation, or null.
+     * @return the interpolation.
+     * @throws GeometryDataException if it is not supported.
+     */
+    private static Segment parse(final String animationId, final String name) throws GeometryDataException {
+<span class="fc bfc" id="L219" title="All 2 branches covered.">        if (name == null) {</span>
+<span class="fc" id="L220">            return Segment.LINEAR;</span>
+        }
+<span class="fc bfc" id="L222" title="All 5 branches covered.">        return switch (name) {</span>
+<span class="fc" id="L223">            case &quot;STEP&quot; -&gt; Segment.STEP;</span>
+<span class="fc" id="L224">            case &quot;LINEAR&quot; -&gt; Segment.LINEAR;</span>
+<span class="fc" id="L225">            case &quot;BEZIER&quot; -&gt; Segment.BEZIER;</span>
+<span class="fc" id="L226">            case &quot;HERMITE&quot; -&gt; Segment.HERMITE;</span>
+<span class="fc" id="L227">            default -&gt; throw error(animationId, &quot;unsupported interpolation &quot; + name</span>
+                    + &quot;. Supported ones are LINEAR, BEZIER, HERMITE and STEP&quot;);
+        };
+    }
+
+    /**
+     * Converts the tangents of a Hermite segment, which have times or not, into Bezier control points.
+     *
+     * @param times    times of the keyframes.
+     * @param values   values of the keyframes.
+     * @param stride   number of values of each keyframe.
+     * @param segment  segment to convert.
+     * @param controls tangents of all segments, which become control points for this one.
+     */
+    private static void toBezier(final double[] times, final double[] values, final int stride, final int segment,
+                                 final Controls controls) {
+<span class="fc bfc" id="L243" title="All 2 branches covered.">        for (var j = 0; j &lt; stride; j++) {</span>
+<span class="fc" id="L244">            final var index = segment * stride + j;</span>
+<span class="fc" id="L245">            controls.startValues[index] = values[index] + controls.startValues[index] / THIRDS;</span>
+<span class="fc" id="L246">            controls.endValues[index] = values[index + stride] - controls.endValues[index] / THIRDS;</span>
+            // a missing time stays NaN, which stands for a third of the segment
+<span class="fc" id="L248">            controls.startTimes[index] = times[segment] + controls.startTimes[index] / THIRDS;</span>
+<span class="fc" id="L249">            controls.endTimes[index] = times[segment + 1] - controls.endTimes[index] / THIRDS;</span>
+        }
+<span class="fc" id="L251">    }</span>
+
+    /**
+     * Creates the exception of a wrong animation.
+     *
+     * @param animationId id of the animation.
+     * @param message     what is wrong.
+     * @return the exception.
+     */
+    private static GeometryDataException error(final String animationId, final String message) {
+<span class="fc" id="L261">        return new GeometryDataException(ANIMATION_PREFIX + animationId + MESSAGE_SEPARATOR + message);</span>
+    }
+
+    /**
+     * Tangents of the keyframes of a sampler, as they are in the file. The array is not copied.
+     *
+     * @param values values of all keyframes.
+     * @param stride number of values of each keyframe.
+     */
+<span class="fc" id="L270">    record Tangents(double[] values, int stride) {</span>
+
+        /**
+         * Gets the time of a tangent.
+         *
+         * @param keyframe   keyframe.
+         * @param component  output value the tangent is of.
+         * @param components number of output values of each keyframe.
+         * @return the time, or NaN if the layout has no times.
+         */
+        private double time(final int keyframe, final int component, final int components) {
+<span class="fc bfc" id="L281" title="All 2 branches covered.">            if (stride == components) {</span>
+<span class="fc" id="L282">                return Double.NaN;</span>
+            }
+<span class="fc" id="L284">            final var start = keyframe * stride;</span>
+<span class="fc bfc" id="L285" title="All 2 branches covered.">            return values[stride == components + 1 ? start : start + 2 * component];</span>
+        }
+
+        /**
+         * Gets the value of a tangent.
+         *
+         * @param keyframe   keyframe.
+         * @param component  output value the tangent is of.
+         * @param components number of output values of each keyframe.
+         * @return the value.
+         */
+        private double value(final int keyframe, final int component, final int components) {
+<span class="fc" id="L297">            final var start = keyframe * stride;</span>
+<span class="fc bfc" id="L298" title="All 2 branches covered.">            if (stride == components) {</span>
+<span class="fc" id="L299">                return values[start + component];</span>
+            }
+<span class="fc bfc" id="L301" title="All 2 branches covered.">            return values[stride == components + 1 ? start + 1 + component : start + 2 * component + 1];</span>
+        }
+    }
+
+    /**
+     * An immutable curve, independent of what it animates. Its transformations give new curves.
+     */
+    static final class Curve {
+
+        /**
+         * Id of the animation, for error messages.
+         */
+        private final String animationId;
+
+        /**
+         * Number of values of each keyframe.
+         */
+        private final int componentCount;
+
+        /**
+         * Times of the keyframes.
+         */
+        private final double[] times;
+
+        /**
+         * Values of the keyframes.
+         */
+        private final double[] values;
+
+        /**
+         * Interpolation of each segment.
+         */
+        private final Segment[] types;
+
+        /**
+         * Control points or tangents of the segments, or null if no segment needs them.
+         */
+        private final Controls controls;
+
+        /**
+         * Constructor. Arrays are kept and must not be modified.
+         *
+         * @param animationId    id of the animation.
+         * @param componentCount number of values of each keyframe.
+         * @param times          times of the keyframes.
+         * @param values         values of the keyframes.
+         * @param types          interpolation of each segment.
+         * @param controls       control points or tangents, or null.
+         */
+        private Curve(final String animationId, final int componentCount, final double[] times,
+<span class="fc" id="L351">                      final double[] values, final Segment[] types, final Controls controls) {</span>
+<span class="fc" id="L352">            this.animationId = animationId;</span>
+<span class="fc" id="L353">            this.componentCount = componentCount;</span>
+<span class="fc" id="L354">            this.times = times;</span>
+<span class="fc" id="L355">            this.values = values;</span>
+<span class="fc" id="L356">            this.types = types;</span>
+<span class="fc" id="L357">            this.controls = controls;</span>
+<span class="fc" id="L358">        }</span>
+
+        /**
+         * Gets the number of values of each keyframe.
+         *
+         * @return number of values.
+         */
+        int getComponentCount() {
+<span class="fc" id="L366">            return componentCount;</span>
+        }
+
+        /**
+         * Gets the time of the last keyframe.
+         *
+         * @return time in seconds.
+         */
+        double getLastTime() {
+<span class="fc" id="L375">            return times[times.length - 1];</span>
+        }
+
+        /**
+         * Multiplies each value by a factor, as to convert degrees to radians.
+         *
+         * @param factors one factor for each value.
+         * @return the curve.
+         * @throws IllegalArgumentException if the number of factors is wrong.
+         */
+        Curve scale(final double[] factors) {
+<span class="fc" id="L386">            return map(factors, new double[componentCount]);</span>
+        }
+
+        /**
+         * Replaces each value {@code v} by {@code factor * v + offset}.
+         *
+         * @param factors one factor for each value.
+         * @param offsets one offset for each value.
+         * @return the curve.
+         * @throws IllegalArgumentException if the number of factors or offsets is wrong.
+         */
+        Curve map(final double[] factors, final double[] offsets) {
+<span class="fc bfc" id="L398" title="All 4 branches covered.">            if (factors.length != componentCount || offsets.length != componentCount) {</span>
+<span class="fc" id="L399">                throw new IllegalArgumentException(EXPECTED + componentCount + &quot; factors and offsets&quot;);</span>
+            }
+<span class="fc" id="L401">            final var newValues = new double[values.length];</span>
+<span class="fc bfc" id="L402" title="All 2 branches covered.">            for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc" id="L403">                final var j = i % componentCount;</span>
+<span class="fc" id="L404">                newValues[i] = factors[j] * values[i] + offsets[j];</span>
+            }
+<span class="fc bfc" id="L406" title="All 2 branches covered.">            if (controls == null) {</span>
+<span class="fc" id="L407">                return new Curve(animationId, componentCount, times, newValues, types, null);</span>
+            }
+
+<span class="fc" id="L410">            final var length = controls.startValues.length;</span>
+<span class="fc" id="L411">            final var startValues = new double[length];</span>
+<span class="fc" id="L412">            final var endValues = new double[length];</span>
+<span class="fc bfc" id="L413" title="All 2 branches covered.">            for (var i = 0; i &lt; length; i++) {</span>
+<span class="fc" id="L414">                final var j = i % componentCount;</span>
+                // Hermite tangents are differences, which have no offset
+<span class="fc bfc" id="L416" title="All 2 branches covered.">                final var offset = types[i / componentCount] == Segment.HERMITE ? 0.0 : offsets[j];</span>
+<span class="fc" id="L417">                startValues[i] = factors[j] * controls.startValues[i] + offset;</span>
+<span class="fc" id="L418">                endValues[i] = factors[j] * controls.endValues[i] + offset;</span>
+            }
+<span class="fc" id="L420">            return new Curve(animationId, componentCount, times, newValues, types,</span>
+                    new Controls(controls.startTimes, startValues, controls.endTimes, endValues));
+        }
+
+        /**
+         * Chooses the values of each keyframe: value {@code i} of the result is value {@code order[i]} of this curve.
+         * It can reorder them, as matrices given by rows, or keep only some of them.
+         *
+         * @param order positions of the values of this curve, at least one.
+         * @return the curve.
+         * @throws IllegalArgumentException if no value is chosen.
+         * @throws IndexOutOfBoundsException if a position is out of range.
+         */
+        Curve reorder(final int[] order) {
+<span class="fc bfc" id="L434" title="All 2 branches covered.">            if (order.length == 0) {</span>
+<span class="fc" id="L435">                throw new IllegalArgumentException(&quot;at least one value must be chosen&quot;);</span>
+            }
+<span class="fc bfc" id="L437" title="All 2 branches covered.">            final var newControls = controls == null ? null : new Controls(</span>
+<span class="fc" id="L438">                    select(controls.startTimes, order), select(controls.startValues, order),</span>
+<span class="fc" id="L439">                    select(controls.endTimes, order), select(controls.endValues, order));</span>
+<span class="fc" id="L440">            return new Curve(animationId, order.length, times, select(values, order), types, newControls);</span>
+        }
+
+        /**
+         * Keeps the keyframes that affect a range of time, and shifts times so that the range starts at 0. Segments
+         * are not cut, so the curve can start before 0 and end after the end of the range.
+         *
+         * @param start start of the range.
+         * @param end   end of the range, not lower than the start.
+         * @return the curve.
+         * @throws IllegalArgumentException if the end is lower than the start or a bound is NaN.
+         */
+        Curve clip(final double start, final double end) {
+<span class="fc bfc" id="L453" title="All 2 branches covered.">            if (!(end &gt;= start)) {</span>
+<span class="fc" id="L454">                throw new IllegalArgumentException(&quot;the range &quot; + start + &quot; to &quot; + end + &quot; is not valid&quot;);</span>
+            }
+            // binary searches, because many clips can use a long curve
+<span class="fc" id="L457">            final var startPosition = Arrays.binarySearch(times, start);</span>
+            // the last keyframe that is not after the start, or the first one
+<span class="fc bfc" id="L459" title="All 2 branches covered.">            final var first = startPosition &gt;= 0 ? startPosition : Math.max(0, -startPosition - 2);</span>
+<span class="fc" id="L460">            final var endPosition = Arrays.binarySearch(times, end);</span>
+            // the first keyframe from there that is not before the end, or the last one
+<span class="fc" id="L462">            final var lastKept = Math.max(first,</span>
+<span class="fc bfc" id="L463" title="All 2 branches covered.">                    Math.min(times.length - 1, endPosition &gt;= 0 ? endPosition : -endPosition - 1));</span>
+
+<span class="fc" id="L465">            final var newTimes = shift(Arrays.copyOfRange(times, first, lastKept + 1), start);</span>
+<span class="fc" id="L466">            final var from = first * componentCount;</span>
+<span class="fc" id="L467">            final var to = lastKept * componentCount;</span>
+<span class="fc bfc" id="L468" title="All 2 branches covered.">            final var newControls = controls == null ? null : new Controls(</span>
+<span class="fc" id="L469">                    shift(Arrays.copyOfRange(controls.startTimes, from, to), start),</span>
+<span class="fc" id="L470">                    Arrays.copyOfRange(controls.startValues, from, to),</span>
+<span class="fc" id="L471">                    shift(Arrays.copyOfRange(controls.endTimes, from, to), start),</span>
+<span class="fc" id="L472">                    Arrays.copyOfRange(controls.endValues, from, to));</span>
+<span class="fc" id="L473">            return new Curve(animationId, componentCount, newTimes,</span>
+<span class="fc" id="L474">                    Arrays.copyOfRange(values, from, to + componentCount), Arrays.copyOfRange(types, first, lastKept),</span>
+                    newControls);
+        }
+
+        /**
+         * Creates the channel of this curve for a target. A curve whose segments have the same interpolation gives a
+         * channel of that interpolation, and otherwise a Bezier one. Copies for other targets can share the keyframes
+         * with {@link AnimationChannel#withTarget(AnimationTarget)}.
+         *
+         * @param target what the channel animates, with as many values as this curve.
+         * @return the channel.
+         * @throws IllegalArgumentException if the target has another number of values.
+         * @throws GeometryDataException    if the keyframes cannot make a channel, because values or times are not
+         *                                  valid after the transformations.
+         */
+        AnimationChannel toChannel(final AnimationTarget target) throws GeometryDataException {
+<span class="fc bfc" id="L490" title="All 2 branches covered.">            if (target.getComponentCount() != componentCount) {</span>
+<span class="fc" id="L491">                throw new IllegalArgumentException(&quot;the target must have &quot; + componentCount + &quot; values: &quot;</span>
+<span class="fc" id="L492">                        + target.getComponentCount());</span>
+            }
+            try {
+<span class="fc bfc" id="L495" title="All 2 branches covered.">                if (all(Segment.LINEAR)) {</span>
+<span class="fc" id="L496">                    return AnimationChannel.linear(target, times, values);</span>
+                }
+<span class="fc bfc" id="L498" title="All 2 branches covered.">                if (all(Segment.STEP)) {</span>
+<span class="fc" id="L499">                    return AnimationChannel.step(target, times, values);</span>
+                }
+<span class="fc bfc" id="L501" title="All 2 branches covered.">                return all(Segment.HERMITE) ? toHermite(target) : toBezierChannel(target);</span>
+<span class="fc" id="L502">            } catch (final IllegalArgumentException e) {</span>
+<span class="fc" id="L503">                throw new GeometryDataException(ANIMATION_PREFIX + animationId + MESSAGE_SEPARATOR + e.getMessage(), e);</span>
+            }
+        }
+
+        /**
+         * Indicates whether all segments have an interpolation. It is true if there are no segments.
+         *
+         * @param type interpolation.
+         * @return true if they do.
+         */
+        private boolean all(final Segment type) {
+<span class="fc" id="L514">            return Arrays.stream(types).allMatch(type::equals);</span>
+        }
+
+        /**
+         * Creates a Hermite channel, when all segments are Hermite.
+         *
+         * @param target what the channel animates.
+         * @return the channel.
+         */
+        private AnimationChannel toHermite(final AnimationTarget target) {
+<span class="fc" id="L524">            final var inTangents = new double[values.length];</span>
+<span class="fc" id="L525">            final var outTangents = new double[values.length];</span>
+<span class="fc" id="L526">            System.arraycopy(controls.startValues, 0, outTangents, 0, controls.startValues.length);</span>
+<span class="fc" id="L527">            System.arraycopy(controls.endValues, 0, inTangents, componentCount, controls.endValues.length);</span>
+<span class="fc" id="L528">            return AnimationChannel.hermite(target, times, values, inTangents, outTangents);</span>
+        }
+
+        /**
+         * Creates a Bezier channel that represents segments of any interpolation.
+         *
+         * @param target what the channel animates.
+         * @return the channel.
+         */
+        private AnimationChannel toBezierChannel(final AnimationTarget target) {
+            // a step is held until the double before its end, where an extra keyframe is added
+<span class="fc" id="L539">            var extra = 0;</span>
+<span class="fc bfc" id="L540" title="All 2 branches covered.">            for (var k = 0; k &lt; types.length; k++) {</span>
+<span class="fc bfc" id="L541" title="All 2 branches covered.">                if (isHeld(k)) {</span>
+<span class="fc" id="L542">                    extra++;</span>
+                }
+            }
+<span class="fc" id="L545">            final var segments = types.length + extra;</span>
+<span class="fc" id="L546">            final var newTimes = new double[segments + 1];</span>
+<span class="fc" id="L547">            final var newValues = new double[Math.multiplyExact(segments + 1, componentCount)];</span>
+<span class="fc" id="L548">            final var result = new Controls(segments * componentCount);</span>
+<span class="fc" id="L549">            var segment = 0;</span>
+<span class="fc bfc" id="L550" title="All 2 branches covered.">            for (var k = 0; k &lt; types.length; k++) {</span>
+<span class="fc" id="L551">                newTimes[segment] = times[k];</span>
+<span class="fc" id="L552">                copyKeyframe(k, newValues, segment);</span>
+<span class="fc bfc" id="L553" title="All 2 branches covered.">                if (isHeld(k)) {</span>
+<span class="fc" id="L554">                    final var holdEnd = Math.nextDown(times[k + 1]);</span>
+<span class="fc" id="L555">                    fill(result, segment, k, times[k], holdEnd, Segment.STEP);</span>
+<span class="fc" id="L556">                    segment++;</span>
+<span class="fc" id="L557">                    newTimes[segment] = holdEnd;</span>
+<span class="fc" id="L558">                    copyKeyframe(k, newValues, segment);</span>
+                    // nothing can be evaluated between these two keyframes
+<span class="fc" id="L560">                    fill(result, segment, k, holdEnd, times[k + 1], Segment.LINEAR);</span>
+<span class="fc" id="L561">                } else {</span>
+<span class="fc" id="L562">                    fill(result, segment, k, times[k], times[k + 1], types[k]);</span>
+                }
+<span class="fc" id="L564">                segment++;</span>
+            }
+<span class="fc" id="L566">            newTimes[segment] = times[types.length];</span>
+<span class="fc" id="L567">            copyKeyframe(types.length, newValues, segment);</span>
+
+<span class="fc" id="L569">            var startTimes = result.startTimes;</span>
+<span class="fc" id="L570">            var endTimes = result.endTimes;</span>
+<span class="pc bpc" id="L571" title="1 of 4 branches missed.">            if (isShared(startTimes) &amp;&amp; isShared(endTimes)) {</span>
+<span class="fc" id="L572">                startTimes = firstComponents(startTimes);</span>
+<span class="fc" id="L573">                endTimes = firstComponents(endTimes);</span>
+            }
+<span class="fc" id="L575">            return AnimationChannel.bezier(target, newTimes, newValues, startTimes, result.startValues, endTimes,</span>
+                    result.endValues);
+        }
+
+        /**
+         * Indicates whether a segment is a step that needs an extra keyframe.
+         *
+         * @param k segment.
+         * @return true if it is.
+         */
+        private boolean isHeld(final int k) {
+<span class="fc bfc" id="L586" title="All 4 branches covered.">            return types[k] == Segment.STEP &amp;&amp; Math.nextDown(times[k + 1]) &gt; times[k];</span>
+        }
+
+        /**
+         * Copies the values of a keyframe.
+         *
+         * @param k        keyframe of this curve.
+         * @param result   destination.
+         * @param keyframe keyframe of the destination.
+         */
+        private void copyKeyframe(final int k, final double[] result, final int keyframe) {
+<span class="fc" id="L597">            System.arraycopy(values, k * componentCount, result, keyframe * componentCount, componentCount);</span>
+<span class="fc" id="L598">        }</span>
+
+        /**
+         * Sets the control points of a Bezier segment.
+         *
+         * @param result  control points.
+         * @param segment segment of the result.
+         * @param k       segment of this curve.
+         * @param start   time where the segment starts.
+         * @param end     time where the segment ends.
+         * @param type    interpolation of the segment. A step holds the value of keyframe {@code k}, and the linear
+         *                segment after a held one goes from it to that of the next keyframe.
+         */
+        private void fill(final Controls result, final int segment, final int k, final double start,
+                          final double end, final Segment type) {
+<span class="fc" id="L613">            final var third = (end - start) / THIRDS;</span>
+<span class="fc bfc" id="L614" title="All 2 branches covered.">            for (var j = 0; j &lt; componentCount; j++) {</span>
+<span class="fc" id="L615">                final var from = k * componentCount + j;</span>
+<span class="fc" id="L616">                final var index = segment * componentCount + j;</span>
+<span class="fc" id="L617">                final var p0 = values[from];</span>
+<span class="fc" id="L618">                final var p1 = values[from + componentCount];</span>
+<span class="fc" id="L619">                var startTime = start + third;</span>
+<span class="fc" id="L620">                var endTime = end - third;</span>
+                final double startValue;
+                final double endValue;
+<span class="fc bfc" id="L623" title="All 4 branches covered.">                switch (type) {</span>
+                    case STEP -&gt; {
+<span class="fc" id="L625">                        startValue = p0;</span>
+<span class="fc" id="L626">                        endValue = p0;</span>
+<span class="fc" id="L627">                    }</span>
+                    case LINEAR -&gt; {
+<span class="fc" id="L629">                        startValue = p0 + (p1 - p0) / THIRDS;</span>
+<span class="fc" id="L630">                        endValue = p1 - (p1 - p0) / THIRDS;</span>
+<span class="fc" id="L631">                    }</span>
+                    case HERMITE -&gt; {
+<span class="fc" id="L633">                        startValue = p0 + controls.startValues[from] / THIRDS;</span>
+<span class="fc" id="L634">                        endValue = p1 - controls.endValues[from] / THIRDS;</span>
+<span class="fc" id="L635">                    }</span>
+                    default -&gt; {
+<span class="fc" id="L637">                        startValue = controls.startValues[from];</span>
+<span class="fc" id="L638">                        endValue = controls.endValues[from];</span>
+<span class="fc bfc" id="L639" title="All 2 branches covered.">                        if (!Double.isNaN(controls.startTimes[from])) {</span>
+<span class="fc" id="L640">                            startTime = controls.startTimes[from];</span>
+                        }
+<span class="fc bfc" id="L642" title="All 2 branches covered.">                        if (!Double.isNaN(controls.endTimes[from])) {</span>
+<span class="fc" id="L643">                            endTime = controls.endTimes[from];</span>
+                        }
+                    }
+                }
+<span class="fc" id="L647">                result.startTimes[index] = startTime;</span>
+<span class="fc" id="L648">                result.startValues[index] = startValue;</span>
+<span class="fc" id="L649">                result.endTimes[index] = endTime;</span>
+<span class="fc" id="L650">                result.endValues[index] = endValue;</span>
+            }
+<span class="fc" id="L652">        }</span>
+
+        /**
+         * Indicates whether every segment has the same control time for all its values.
+         *
+         * @param controlTimes control times, one for each segment and value.
+         * @return true if it does.
+         */
+        private boolean isShared(final double[] controlTimes) {
+<span class="fc bfc" id="L661" title="All 2 branches covered.">            for (var i = 0; i &lt; controlTimes.length; i++) {</span>
+<span class="fc bfc" id="L662" title="All 2 branches covered.">                if (controlTimes[i] != controlTimes[i - i % componentCount]) {</span>
+<span class="fc" id="L663">                    return false;</span>
+                }
+            }
+<span class="fc" id="L666">            return true;</span>
+        }
+
+        /**
+         * Gets the control time of the first value of each segment.
+         *
+         * @param controlTimes control times, one for each segment and value.
+         * @return one control time for each segment.
+         */
+        private double[] firstComponents(final double[] controlTimes) {
+<span class="fc" id="L676">            final var result = new double[controlTimes.length / componentCount];</span>
+<span class="fc bfc" id="L677" title="All 2 branches covered.">            for (var i = 0; i &lt; result.length; i++) {</span>
+<span class="fc" id="L678">                result[i] = controlTimes[i * componentCount];</span>
+            }
+<span class="fc" id="L680">            return result;</span>
+        }
+
+        /**
+         * Chooses values of each group of as many values as a keyframe has.
+         *
+         * @param array values of keyframes or segments.
+         * @param order positions of the chosen values.
+         * @return the chosen values.
+         */
+        private double[] select(final double[] array, final int[] order) {
+<span class="fc" id="L691">            final var groups = array.length / componentCount;</span>
+<span class="fc" id="L692">            final var result = new double[Math.multiplyExact(groups, order.length)];</span>
+<span class="fc bfc" id="L693" title="All 2 branches covered.">            for (var k = 0; k &lt; groups; k++) {</span>
+<span class="fc bfc" id="L694" title="All 2 branches covered.">                for (var i = 0; i &lt; order.length; i++) {</span>
+<span class="fc" id="L695">                    result[k * order.length + i] = array[k * componentCount</span>
+<span class="fc" id="L696">                            + Objects.checkIndex(order[i], componentCount)];</span>
+                }
+            }
+<span class="fc" id="L699">            return result;</span>
+        }
+
+        /**
+         * Subtracts a time from others, in place. NaN values are kept.
+         *
+         * @param array times.
+         * @param start time to subtract.
+         * @return the same array.
+         */
+        private static double[] shift(final double[] array, final double start) {
+<span class="fc bfc" id="L710" title="All 2 branches covered.">            for (var i = 0; i &lt; array.length; i++) {</span>
+<span class="fc" id="L711">                array[i] -= start;</span>
+            }
+<span class="fc" id="L713">            return array;</span>
+        }
+    }
+
+    /**
+     * Interpolation of a segment.
+     */
+<span class="fc" id="L720">    private enum Segment {</span>
+        /**
+         * The value is held.
+         */
+<span class="fc" id="L724">        STEP,</span>
+
+        /**
+         * Linear interpolation.
+         */
+<span class="fc" id="L729">        LINEAR,</span>
+
+        /**
+         * Bezier curve.
+         */
+<span class="fc" id="L734">        BEZIER,</span>
+
+        /**
+         * Hermite spline.
+         */
+<span class="fc" id="L739">        HERMITE</span>
+    }
+
+    /**
+     * Control points of Bezier segments, or tangents of Hermite ones, for each segment and value. Arrays are kept by
+     * reference.
+     *
+     * @param startTimes  times of the first control points, NaN for a third of the segment.
+     * @param startValues values of the first control points, or outgoing tangents.
+     * @param endTimes    times of the second control points, NaN for two thirds of the segment.
+     * @param endValues   values of the second control points, or incoming tangents.
+     */
+<span class="fc" id="L751">    private record Controls(double[] startTimes, double[] startValues, double[] endTimes, double[] endValues) {</span>
+
+        /**
+         * Constructor of control points to be filled.
+         *
+         * @param length number of segments by number of values.
+         */
+        private Controls(final int length) {
+<span class="fc" id="L759">            this(new double[length], new double[length], new double[length], new double[length]);</span>
+<span class="fc" id="L760">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

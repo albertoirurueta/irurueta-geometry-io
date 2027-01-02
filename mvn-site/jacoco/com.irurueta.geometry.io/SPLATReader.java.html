@@ -1,0 +1,480 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SPLATReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">SPLATReader.java</span></div><h1>SPLATReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.io.internal.splat.GaussianSplats;
+import java.io.File;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.Arrays;
+
+/**
+ * Reads Gaussian splats from {@code .splat} files (the format of antimatter15/splat): raw records of 32 bytes in
+ * little endian, without header or magic number.
+ * &lt;p&gt;
+ * A record is: 3 {@code float} (position), 3 {@code float} (linear scale), 4 bytes (red, green, blue and alpha) and 4
+ * bytes of rotation (the quaternion as w, x, y, z, each one as {@code q * 128 + 128}). The length of a file must be a
+ * multiple of 32, otherwise reading fails with a {@link GeometryDataException}.
+ * &lt;p&gt;
+ * Every chunk has {@link PrimitiveType#POINTS}, no indices, 8-bit RGB colours (for ordinary point cloud viewers) and
+ * the splat values in the convention of the 3DGS PLY, each one as a vertex attribute of 1 component: {@code f_dc_0..2}
+ * ({@code (c / 255 - 0.5) / C0}), {@code opacity} (logit of alpha; the bytes 0 and 255 are read as 0.25/255 and
+ * 254.75/255 because their logit is infinite), {@code scale_0..2} (natural logarithm of the scale) and
+ * {@code rot_0..3} (normalised quaternion as w, x, y, z). The format has no harmonics, so there are no {@code f_rest}
+ * attributes. Positions are returned as stored, in the axes of the 3DGS PLY (right, down, front), and no origin is
+ * subtracted because the positions are already single precision.
+ * &lt;p&gt;
+ * Records are read in blocks, so the memory used does not depend on the number of splats.
+ */
+public class SPLATReader extends GeometryReader {
+
+    /**
+     * Number of bytes of each splat.
+     */
+    public static final int RECORD_BYTES = 32;
+
+    /**
+     * Number of splats at the beginning of a file that {@link #isValidFile()} inspects.
+     */
+    public static final int VALIDATED_SPLATS = 16;
+
+    /**
+     * Fraction of the file that has to be read to notify a progress change.
+     */
+    public static final float PROGRESS_DELTA = 0.01f;
+
+    /**
+     * Approximate size in bytes of a block of records.
+     */
+    private static final int BLOCK_BYTES = 1048576;
+
+    /**
+     * Number of coordinates, scales and colour components of a splat.
+     */
+    private static final int AXES = 3;
+
+    /**
+     * Number of components of a rotation.
+     */
+    private static final int QUATERNION = 4;
+
+    /**
+     * Offset of the scales inside a record.
+     */
+    private static final int SCALE_OFFSET = 12;
+
+    /**
+     * Offset of the colour inside a record.
+     */
+    private static final int COLOR_OFFSET = 24;
+
+    /**
+     * Offset of the rotation inside a record.
+     */
+    private static final int ROTATION_OFFSET = 28;
+
+    /**
+     * Mask of an unsigned byte.
+     */
+    private static final int BYTE_MASK = 0xFF;
+
+    /**
+     * Default constructor.
+     */
+    public SPLATReader() {
+<span class="fc" id="L99">        super();</span>
+<span class="fc" id="L100">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param maxVerticesInChunk maximum number of splats in each chunk.
+     */
+    public SPLATReader(final int maxVerticesInChunk) {
+<span class="fc" id="L108">        super();</span>
+<span class="fc" id="L109">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L110">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f file to be read.
+     * @throws IOException raised if provided file does not exist or an I/O exception occurs.
+     */
+    public SPLATReader(final File f) throws IOException {
+<span class="fc" id="L119">        super(f);</span>
+<span class="fc" id="L120">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                  file to be read.
+     * @param maxVerticesInChunk maximum number of splats in each chunk.
+     * @throws IOException raised if provided file does not exist or an I/O exception occurs.
+     */
+    public SPLATReader(final File f, final int maxVerticesInChunk) throws IOException {
+<span class="fc" id="L130">        super(f);</span>
+<span class="fc" id="L131">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L132">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener listener to notify start, end and progress events.
+     */
+    public SPLATReader(final GeometryReaderListener listener) {
+<span class="fc" id="L140">        super(listener);</span>
+<span class="fc" id="L141">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f        file to be read.
+     * @param listener listener to notify start, end and progress events.
+     * @throws IOException raised if provided file does not exist or an I/O exception occurs.
+     */
+    public SPLATReader(final File f, final GeometryReaderListener listener) throws IOException {
+<span class="fc" id="L151">        super(f, listener);</span>
+<span class="fc" id="L152">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                  file to be read.
+     * @param listener           listener to notify start, end and progress events.
+     * @param maxVerticesInChunk maximum number of splats in each chunk.
+     * @throws IOException raised if provided file does not exist or an I/O exception occurs.
+     */
+    public SPLATReader(final File f, final GeometryReaderListener listener, final int maxVerticesInChunk)
+            throws IOException {
+<span class="fc" id="L164">        super(f, listener);</span>
+<span class="fc" id="L165">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L166">    }</span>
+
+    /**
+     * Indicates whether a file has been set.
+     *
+     * @return true if ready to read.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc" id="L175">        return hasFile();</span>
+    }
+
+    /**
+     * Gets the format of this reader.
+     *
+     * @return {@link GeometryFormat#SPLAT}.
+     */
+    @Override
+    public GeometryFormat getGeometryFormat() {
+<span class="fc" id="L185">        return GeometryFormat.SPLAT;</span>
+    }
+
+    /**
+     * Checks that the file looks like a {@code .splat} file: its length is a multiple of 32 and the first records
+     * have finite positions and finite positive scales. The format has no magic number, so this cannot be certain.
+     *
+     * @return true if the file may be a {@code .splat} file.
+     * @throws LockedException raised if this instance is locked.
+     * @throws IOException     if no file has been set or an I/O error occurs.
+     */
+    @Override
+    public boolean isValidFile() throws LockedException, IOException {
+<span class="fc" id="L198">        checkCanValidateFile();</span>
+        try {
+<span class="fc" id="L200">            final var length = file.length();</span>
+<span class="fc bfc" id="L201" title="All 4 branches covered.">            if (length == 0 || length % RECORD_BYTES != 0) {</span>
+<span class="fc" id="L202">                return false;</span>
+            }
+<span class="fc" id="L204">            final var count = (int) Math.min(VALIDATED_SPLATS, length / RECORD_BYTES);</span>
+<span class="fc" id="L205">            final var bytes = new byte[count * RECORD_BYTES];</span>
+<span class="fc" id="L206">            fileAccess.seek(0);</span>
+<span class="fc" id="L207">            var done = 0;</span>
+<span class="fc bfc" id="L208" title="All 2 branches covered.">            while (done &lt; bytes.length) {</span>
+<span class="fc" id="L209">                final var n = fileAccess.read(bytes, done, bytes.length - done);</span>
+<span class="pc bpc" id="L210" title="1 of 2 branches missed.">                if (n &lt;= 0) {</span>
+<span class="nc" id="L211">                    return false;</span>
+                }
+<span class="fc" id="L213">                done += n;</span>
+<span class="fc" id="L214">            }</span>
+<span class="fc" id="L215">            final var buffer = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc bfc" id="L216" title="All 2 branches covered.">            for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc bfc" id="L217" title="All 2 branches covered.">                if (!isValidRecord(buffer, i * RECORD_BYTES)) {</span>
+<span class="fc" id="L218">                    return false;</span>
+                }
+            }
+<span class="fc" id="L221">            return true;</span>
+        } finally {
+<span class="fc" id="L223">            fileAccess.seek(0);</span>
+        }
+    }
+
+    /**
+     * Starts reading the file.
+     *
+     * @return iterator of chunks of splats.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the length of the file is not a multiple of 32.
+     */
+    @Override
+    public DataChunkIterator read() throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc" id="L238">        prepareReading();</span>
+
+<span class="fc" id="L240">        final var iterator = readReleasingLockOnFailure(() -&gt; new SPLATReaderIterator());</span>
+<span class="fc" id="L241">        iterator.setListener(createRestartingIteratorListener());</span>
+<span class="fc bfc" id="L242" title="All 2 branches covered.">        if (!iterator.hasNext()) {</span>
+            // a file without splats never calls next
+<span class="fc" id="L244">            createRestartingIteratorListener().onIteratorFinished(iterator);</span>
+        }
+<span class="fc" id="L246">        return iterator;</span>
+    }
+
+    /**
+     * Checks a record: finite position, finite and positive scales.
+     *
+     * @param buffer buffer of the records.
+     * @param at     offset of the record.
+     * @return true if the record is plausible.
+     */
+    private static boolean isValidRecord(final ByteBuffer buffer, final int at) {
+<span class="fc bfc" id="L257" title="All 2 branches covered.">        for (var axis = 0; axis &lt; AXES; axis++) {</span>
+<span class="fc" id="L258">            final var position = buffer.getFloat(at + axis * Float.BYTES);</span>
+<span class="fc" id="L259">            final var scale = buffer.getFloat(at + SCALE_OFFSET + axis * Float.BYTES);</span>
+<span class="fc bfc" id="L260" title="All 6 branches covered.">            if (!Float.isFinite(position) || !Float.isFinite(scale) || !(scale &gt; 0.0f)) {</span>
+<span class="fc" id="L261">                return false;</span>
+            }
+        }
+<span class="fc" id="L264">        return true;</span>
+    }
+
+    /**
+     * Iterator of chunks of splats.
+     */
+    private final class SPLATReaderIterator implements DataChunkIterator {
+
+        /**
+         * Length of the file in bytes.
+         */
+        private final long fileLength;
+
+        /**
+         * Number of records in a block.
+         */
+        private final int blockRecords;
+
+        /**
+         * Bytes of a block.
+         */
+        private final byte[] block;
+
+        /**
+         * Little endian view of the block.
+         */
+        private final ByteBuffer buffer;
+
+        /**
+         * Splats not yet returned.
+         */
+        private long remaining;
+
+        /**
+         * Splats read so far.
+         */
+        private long read;
+
+        /**
+         * Position of the last progress notification.
+         */
+        private long previousPosition;
+
+        /**
+         * Listener of the iterator.
+         */
+        private DataChunkIteratorListener listener;
+
+        /**
+         * Constructor.
+         *
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the length is not a multiple of 32.
+         */
+<span class="fc" id="L318">        SPLATReaderIterator() throws IOException, GeometryDataException {</span>
+<span class="fc" id="L319">            fileLength = file.length();</span>
+<span class="fc bfc" id="L320" title="All 2 branches covered.">            if (fileLength % RECORD_BYTES != 0) {</span>
+<span class="fc" id="L321">                throw new GeometryDataException(&quot;Length of a .splat file must be a multiple of &quot; + RECORD_BYTES</span>
+                        + &quot; but is &quot; + fileLength);
+            }
+<span class="fc" id="L324">            remaining = fileLength / RECORD_BYTES;</span>
+<span class="fc" id="L325">            blockRecords = BLOCK_BYTES / RECORD_BYTES;</span>
+<span class="fc" id="L326">            block = new byte[BLOCK_BYTES];</span>
+<span class="fc" id="L327">            buffer = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN);</span>
+<span class="fc" id="L328">            fileAccess.seek(0);</span>
+<span class="fc" id="L329">        }</span>
+
+        // CPD-OFF: iterates the chunks as LASReaderIterator does; only the layout of the records differs.
+        /**
+         * Indicates whether there are more splats.
+         *
+         * @return true if another chunk is available.
+         */
+        @Override
+        public boolean hasNext() {
+<span class="fc bfc" id="L339" title="All 2 branches covered.">            return remaining &gt; 0;</span>
+        }
+
+        /**
+         * Reads the next chunk.
+         *
+         * @return chunk of splats.
+         * @throws NotAvailableException if there are no more chunks.
+         * @throws GeometryDataException if the file is truncated.
+         * @throws IOException           if an I/O error occurs.
+         */
+        @Override
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
+<span class="pc bpc" id="L352" title="1 of 2 branches missed.">            if (fileAccess == null) {</span>
+<span class="nc" id="L353">                throw new IOException();</span>
+            }
+<span class="fc bfc" id="L355" title="All 2 branches covered.">            if (!hasNext()) {</span>
+<span class="fc" id="L356">                throw new NotAvailableException();</span>
+            }
+<span class="fc" id="L358">            return readChunkReleasingLockOnFailure(this::readNextChunk);</span>
+        }
+
+        /**
+         * Sets the listener of the iterator.
+         *
+         * @param listener listener.
+         */
+        void setListener(final DataChunkIteratorListener listener) {
+<span class="fc" id="L367">            this.listener = listener;</span>
+<span class="fc" id="L368">        }</span>
+
+        // CPD-ON
+
+        /**
+         * Reads a chunk.
+         *
+         * @return chunk.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is truncated.
+         */
+        private DataChunk readNextChunk() throws IOException, GeometryDataException {
+<span class="fc" id="L380">            final var points = (int) Math.min(getEffectiveMaxVerticesInChunk(), remaining);</span>
+<span class="fc" id="L381">            final var coords = new float[AXES * points];</span>
+<span class="fc" id="L382">            final var colors = new short[AXES * points];</span>
+<span class="fc" id="L383">            final var dc = new float[AXES][points];</span>
+<span class="fc" id="L384">            final var opacity = new float[points];</span>
+<span class="fc" id="L385">            final var scale = new float[AXES][points];</span>
+<span class="fc" id="L386">            final var rotation = new float[QUATERNION][points];</span>
+<span class="fc" id="L387">            final var min = new float[AXES];</span>
+<span class="fc" id="L388">            final var max = new float[AXES];</span>
+<span class="fc" id="L389">            Arrays.fill(min, Float.MAX_VALUE);</span>
+<span class="fc" id="L390">            Arrays.fill(max, -Float.MAX_VALUE);</span>
+<span class="fc" id="L391">            final var q = new float[QUATERNION];</span>
+
+<span class="fc" id="L393">            final var progressStep = Math.max((long) (PROGRESS_DELTA * fileLength), 1);</span>
+<span class="fc" id="L394">            var done = 0;</span>
+<span class="fc bfc" id="L395" title="All 2 branches covered.">            while (done &lt; points) {</span>
+<span class="fc" id="L396">                final var count = Math.min(points - done, blockRecords);</span>
+<span class="fc" id="L397">                readBlock(count);</span>
+<span class="fc bfc" id="L398" title="All 2 branches covered.">                for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L399">                    final var at = i * RECORD_BYTES;</span>
+<span class="fc" id="L400">                    final var index = done + i;</span>
+<span class="fc bfc" id="L401" title="All 2 branches covered.">                    for (var axis = 0; axis &lt; AXES; axis++) {</span>
+<span class="fc" id="L402">                        final var value = buffer.getFloat(at + axis * Float.BYTES);</span>
+<span class="fc" id="L403">                        coords[index * AXES + axis] = value;</span>
+<span class="fc" id="L404">                        min[axis] = Math.min(min[axis], value);</span>
+<span class="fc" id="L405">                        max[axis] = Math.max(max[axis], value);</span>
+<span class="fc" id="L406">                        scale[axis][index] = GaussianSplats.scaleToLog(</span>
+<span class="fc" id="L407">                                buffer.getFloat(at + SCALE_OFFSET + axis * Float.BYTES));</span>
+<span class="fc" id="L408">                        final var color = block[at + COLOR_OFFSET + axis] &amp; BYTE_MASK;</span>
+<span class="fc" id="L409">                        colors[index * AXES + axis] = (short) color;</span>
+<span class="fc" id="L410">                        dc[axis][index] = GaussianSplats.splatColorToDc(color);</span>
+                    }
+<span class="fc" id="L412">                    opacity[index] = GaussianSplats.alphaToLogit(block[at + COLOR_OFFSET + AXES] &amp; BYTE_MASK);</span>
+<span class="fc bfc" id="L413" title="All 2 branches covered.">                    for (var c = 0; c &lt; QUATERNION; c++) {</span>
+<span class="fc" id="L414">                        q[c] = GaussianSplats.splatRotationToComponent(block[at + ROTATION_OFFSET + c] &amp; BYTE_MASK);</span>
+                    }
+<span class="fc" id="L416">                    GaussianSplats.normalize(q);</span>
+<span class="fc bfc" id="L417" title="All 2 branches covered.">                    for (var c = 0; c &lt; QUATERNION; c++) {</span>
+<span class="fc" id="L418">                        rotation[c][index] = q[c];</span>
+                    }
+                }
+<span class="fc" id="L421">                done += count;</span>
+<span class="fc" id="L422">                read += count;</span>
+
+<span class="fc" id="L424">                final var position = read * RECORD_BYTES;</span>
+<span class="pc bpc" id="L425" title="1 of 4 branches missed.">                if (SPLATReader.this.listener != null &amp;&amp; position - previousPosition &gt;= progressStep) {</span>
+<span class="fc" id="L426">                    previousPosition = position;</span>
+<span class="fc" id="L427">                    SPLATReader.this.listener.onReadProgressChange(SPLATReader.this, (float) position / fileLength);</span>
+                }
+<span class="fc" id="L429">            }</span>
+<span class="fc" id="L430">            remaining -= points;</span>
+
+<span class="fc" id="L432">            final var chunk = new DataChunk();</span>
+<span class="fc" id="L433">            chunk.setPrimitiveType(PrimitiveType.POINTS);</span>
+<span class="fc" id="L434">            chunk.setVerticesCoordinatesData(coords);</span>
+<span class="fc" id="L435">            chunk.setMinX(min[0]);</span>
+<span class="fc" id="L436">            chunk.setMinY(min[1]);</span>
+<span class="fc" id="L437">            chunk.setMinZ(min[2]);</span>
+<span class="fc" id="L438">            chunk.setMaxX(max[0]);</span>
+<span class="fc" id="L439">            chunk.setMaxY(max[1]);</span>
+<span class="fc" id="L440">            chunk.setMaxZ(max[2]);</span>
+<span class="fc" id="L441">            chunk.setColorData(colors);</span>
+<span class="fc" id="L442">            chunk.setColorComponents(AXES);</span>
+<span class="fc bfc" id="L443" title="All 2 branches covered.">            for (var axis = 0; axis &lt; AXES; axis++) {</span>
+<span class="fc" id="L444">                chunk.addVertexAttribute(new VertexAttribute(GaussianSplats.dcName(axis), 1, dc[axis]));</span>
+            }
+<span class="fc" id="L446">            chunk.addVertexAttribute(new VertexAttribute(GaussianSplats.OPACITY, 1, opacity));</span>
+<span class="fc bfc" id="L447" title="All 2 branches covered.">            for (var axis = 0; axis &lt; AXES; axis++) {</span>
+<span class="fc" id="L448">                chunk.addVertexAttribute(new VertexAttribute(GaussianSplats.scaleName(axis), 1, scale[axis]));</span>
+            }
+<span class="fc bfc" id="L450" title="All 2 branches covered.">            for (var c = 0; c &lt; QUATERNION; c++) {</span>
+<span class="fc" id="L451">                chunk.addVertexAttribute(new VertexAttribute(GaussianSplats.rotName(c), 1, rotation[c]));</span>
+            }
+
+<span class="pc bpc" id="L454" title="1 of 4 branches missed.">            if (!hasNext() &amp;&amp; listener != null) {</span>
+<span class="fc" id="L455">                listener.onIteratorFinished(this);</span>
+            }
+<span class="fc" id="L457">            return chunk;</span>
+        }
+
+        /**
+         * Reads whole records into the block.
+         *
+         * @param count number of records.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is truncated.
+         */
+        private void readBlock(final int count) throws IOException, GeometryDataException {
+<span class="fc" id="L468">            final var length = count * RECORD_BYTES;</span>
+<span class="fc" id="L469">            var done = 0;</span>
+<span class="fc bfc" id="L470" title="All 2 branches covered.">            while (done &lt; length) {</span>
+<span class="fc" id="L471">                final var n = fileAccess.read(block, done, length - done);</span>
+<span class="pc bpc" id="L472" title="1 of 2 branches missed.">                if (n &lt;= 0) {</span>
+<span class="nc" id="L473">                    throw new GeometryDataException(&quot;Truncated .splat records&quot;);</span>
+                }
+<span class="fc" id="L475">                done += n;</span>
+<span class="fc" id="L476">            }</span>
+<span class="fc" id="L477">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

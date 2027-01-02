@@ -1,0 +1,1198 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>USD, USDA, USDC and USDZ Format :: Irurueta Geometry I/O</title>
+    <meta name="description" content="USD support of irurueta-geometry-io: how USDZWriter writes USDZ packages and plain USDA or USDC layers, how USDZReader reads USDA files of the writer and of other tools, also with their animation and UsdSkel, units and up axis, points and lines, materials and textures, limits, checks with external tools and what is not supported.">
+    <meta name="keywords" content="USD, USDZ, USDA, USDC, OpenUSD, vertex animation, point cache, time samples of points, AR Quick Look, USDZWriter, USDZReader, USDZReaderListener, USDZWriterListener, USDLayerEncoding, USDUpAxis, UsdPreviewSurface, usdchecker, Blender, GeomSubset, xformOpOrder, indexed primvars, faceVarying, leftHanded, AnimatableReader, time samples, UsdSkel, SkelRoot, blend shapes, skinning">
+    <meta name="generator" content="Antora 3.2.2">
+    <link rel="stylesheet" href="../../_/css/site.css">
+    <link rel="stylesheet" href="../../pagefind/pagefind-ui.css">
+    <link rel="stylesheet" href="../../_/css/pagefind-site.css">
+<link rel="icon" type="image/svg+xml" href="../../_/img/logo.svg">
+  </head>
+  <body class="article">
+<script type="module">import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'; mermaid.initialize({"startOnLoad":true}); </script><header class="header">
+  <nav class="navbar">
+    <div class="navbar-brand">
+      <a class="navbar-item" href="../.."><img src="../../_/img/logo.svg" alt="Irurueta Geometry I/O" class="navbar-brand-logo">Irurueta Geometry I/O</a>
+      <div class="navbar-item search hide-for-print">
+        <div id="search"></div>
+      </div>
+    </div>
+  </nav>
+</header>
+<div class="body">
+<div class="nav-container" data-component="irurueta-geometry-io" data-version="1.7.1">
+  <aside class="nav">
+    <div class="panels">
+<div class="nav-panel-menu is-active" data-panel="menu">
+  <nav class="nav-menu">
+    <button class="nav-menu-toggle" aria-label="Toggle expand/collapse all" style="display: none"></button>
+    <h3 class="title"><a href="index.html">Irurueta Geometry I/O</a></h3>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="0">
+<ul class="nav-list">
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="index.html">Overview</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="whats-new.html">What&#8217;s New</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="installation.html">Installation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <button class="nav-item-toggle"></button>
+    <span class="nav-text">Supported formats</span>
+<ul class="nav-list">
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-obj.html">OBJ</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-stl.html">STL</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-ply.html">PLY</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-binary.html">Binary (v3 and v2)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-json.html">JSON</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-gltf.html">glTF (GLB and gltf)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3mf.html">3MF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-3ds.html">3DS (read only)</a>
+  </li>
+  <li class="nav-item is-current-page" data-depth="2">
+    <a class="nav-link" href="format-usdz.html">USD (USDZ, USDA and USDC)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-xyz.html">XYZ (XYZ, PTS, ASC and TXT)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-pcd.html">PCD</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-las.html">LAS</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-e57.html">E57</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-off.html">OFF</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-vtk.html">VTK (legacy and XML PolyData)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-collada.html">COLLADA (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-dxf.html">DXF (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-x3d.html">VRML and X3D (read only)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-splats.html">Gaussian splats (PLY, SPLAT and SPZ)</a>
+  </li>
+  <li class="nav-item" data-depth="2">
+    <a class="nav-link" href="format-sfm.html">Structure from Motion (COLMAP, NVM, Bundler and Meshroom)</a>
+  </li>
+</ul>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="conversion.html">Format conversion</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="simplification.html">Mesh simplification</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="animations.html">Scene hierarchy and animation</a>
+  </li>
+  <li class="nav-item" data-depth="1">
+    <a class="nav-link" href="reference.html">Reference</a>
+  </li>
+</ul>
+  </li>
+</ul>
+  </nav>
+</div>
+<div class="nav-panel-explore" data-panel="explore">
+  <div class="context">
+    <span class="title">Irurueta Geometry I/O</span>
+    <span class="version">1.7.1</span>
+  </div>
+  <ul class="components">
+    <li class="component is-current">
+      <div class="title"><a href="index.html">Irurueta Geometry I/O</a></div>
+      <ul class="versions">
+        <li class="version is-current is-latest">
+          <a href="index.html">1.7.1</a>
+        </li>
+      </ul>
+    </li>
+  </ul>
+</div>
+    </div>
+  </aside>
+</div>
+<main class="article">
+<div class="toolbar" role="navigation">
+<button class="nav-toggle"></button>
+  <a href="index.html" class="home-link"></a>
+<nav class="breadcrumbs" aria-label="breadcrumbs">
+  <ul>
+    <li><a href="index.html">Irurueta Geometry I/O</a></li>
+    <li>Supported formats</li>
+    <li><a href="format-usdz.html">USD (USDZ, USDA and USDC)</a></li>
+  </ul>
+</nav>
+<div class="edit-this-page"><a href="https://github.com/albertoirurueta/irurueta-geometry-io/edit/develop/docs/modules/ROOT/pages/format-usdz.adoc">Edit this Page</a></div>
+</div>
+  <div class="content">
+<aside class="toc sidebar" data-title="Contents" data-levels="2">
+  <div class="toc-menu"></div>
+</aside>
+<article class="doc" data-pagefind-body>
+<span data-pagefind-filter="component[data-component]" data-component="Irurueta Geometry I/O" hidden></span>
+<h1 class="page">USD, USDA, USDC and USDZ Format</h1>
+<div id="preamble">
+<div class="sectionbody">
+<div class="admonitionblock note">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-note" title="Note"></i>
+</td>
+<td class="content">
+This documentation was generated with the assistance of AI. Please report any inaccuracies.
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>USDZ is the format that the Apple AR stack takes directly (AR Quick Look, RealityKit, Reality Composer and Preview). It is an
+uncompressed ZIP package whose first file is a USD layer. <code>USDZWriter</code> re-encodes a mesh as a USD layer, in the text encoding
+(USDA) or in the binary crate encoding (USDC), inside a USDZ package or as a plain file. <code>USDZReader</code> reads USDA layers,
+those of the writer and those of other tools, as static scenes or with their <a href="#_animated_reading">animation</a>. Only the JDK is used: no library was added, and USDC has no written specification, so the crate
+encoding was written from the OpenUSD sources and checked with the tools listed in <a href="#_checks_with_external_tools">Checks with external tools</a>.</p>
+</div>
+<div class="paragraph">
+<p>Both classes work in chunks, as the rest of the library, so memory does not depend on the size of the mesh (see
+<a href="#_sizes_and_limits">Sizes and limits</a>).</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_encodings_and_packaging"><a class="anchor" href="#_encodings_and_packaging"></a>Encodings and packaging</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>Two independent options select what is written:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>The <strong>encoding</strong> of the layer (<code>USDLayerEncoding</code>): <code>USDA</code> is text and <code>USDC</code> is the binary crate format (version 0.8.0, what
+OpenUSD writes by default). Both encodings hold exactly the same prims, because they are written through the same code: <code>usdcat</code>
+prints the same text for the two.</p>
+</li>
+<li>
+<p>Whether the layer is <strong>packaged</strong> (<code>isPackaged()</code>): a USDZ package is an uncompressed ZIP with its files aligned to 64
+bytes, the layer as the first file and the images in <code>textures/</code>. Otherwise only the layer is written and its images go next
+to it.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>The defaults come from the name of the file:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 25%;">
+<col style="width: 50%;">
+<col style="width: 25%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Output</th>
+<th class="tableblock halign-left valign-top">Default</th>
+<th class="tableblock halign-left valign-top">Layer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>.usdz</code>, any other name, and any stream</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Package</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">USDC</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>.usda</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Plain text layer</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">USDA</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>.usdc</code> and <code>.usd</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Plain crate layer</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">USDC</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p><code>setLayerEncoding(null)</code> returns to the default of the name. The USDA package is a valid USDZ for the USD tools, but see
+<a href="#_checks_with_external_tools">Checks with external tools</a> for what could be verified in AR Quick Look.</p>
+</div>
+<div class="admonitionblock important">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-important" title="Important"></i>
+</td>
+<td class="content">
+A USDZ package is limited to 4 GiB and 65535 files, because the ZIP of USD has no ZIP64 extension (the OpenUSD
+reader does not support it). When the package would exceed them, <code>write()</code> fails with an <code>IOException</code> that says so and
+leaves nothing behind. Write a plain <code>.usdc</code> (or <code>.usda</code>) layer instead: a plain layer has no limit of this kind (plain layers of 5.2 GB (USDA) and 6.2 GB (USDC) were written, and
+<code>usdcat -l</code> read the USDA one).
+</td>
+</tr>
+</table>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_writing_a_usd_file"><a class="anchor" href="#_writing_a_usd_file"></a>Writing a USD file</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>USDZWriter</code> wraps <strong>any</strong> <code>GeometryReader</code> (already pointed at its own source file, in any supported format) and drives it
+internally&#8201;&#8212;&#8201;you do not call <code>reader.read()</code> yourself.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">// a USDZ package with a USDC layer (the default of .usdz)
+final var writer = new USDZWriter(GeometryReader.create(new File("model.ply")), new File("model.usdz"));
+writer.write();
+
+// a package whose root layer is text, with Z as the up axis
+final var text = new USDZWriter(new OBJReader(new File("model.obj")), new File("model.usdz"));
+text.setLayerEncoding(USDLayerEncoding.USDA);
+text.setUpAxis(USDUpAxis.Z);
+text.write();
+
+// a plain crate layer to a stream
+try (final var out = new FileOutputStream("model.usdc")) {
+    final var toStream = new USDZWriter(new STLReader(new File("model.stl")), out);
+    toStream.setPackaged(false);
+    toStream.write();
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p><code>write()</code> throws <code>GeometryDataException</code>, <code>IOException</code>, <code>NotReadyException</code> and <code>LockedException</code>. The setters
+(<code>setLayerEncoding</code>, <code>setPackaged</code>, <code>setMetersPerUnit</code>, <code>setUpAxis</code>, <code>setWidth</code> and <code>setTemporaryFolder</code>) throw <code>LockedException</code>
+while writing. <code>getFile()</code> is the output file (<code>null</code> for a stream) and <code>isReady()</code> is <code>true</code> when there is a reader and an
+output. The output is never written over the file of the reader. After a failure the output file and the temporary files are
+deleted, and a stream of the caller is never closed. The writer has the four constructors of <code>GLTFWriter</code> (reader and file or
+stream, with an optional listener).</p>
+</div>
+<div class="paragraph">
+<p>The layer and the images are staged in temporary files when they are packaged (the layer must be the first file of the package
+and its CRC must be known before its data), and a USDC layer is staged because its header is completed at the end. They need
+about the size of the output and are deleted when writing ends, also after a failure (<code>setTemporaryFolder</code> chooses the folder).
+A plain USDA layer is streamed to the output.</p>
+</div>
+<div class="sect2">
+<h3 id="_units_and_up_axis"><a class="anchor" href="#_units_and_up_axis"></a>Units and up axis</h3>
+<div class="paragraph">
+<p>Units and the up axis are only <strong>declared</strong>, as <code>ThreeMFWriter.setUnit</code> does: coordinates are never scaled or rotated.
+<code>metersPerUnit</code> is 1 by default (<code>USDZWriter.DEFAULT_METERS_PER_UNIT</code>, what AR Quick Look expects, <code>setMetersPerUnit</code> takes any
+positive finite value) and <code>upAxis</code> is <code>Y</code> by default (<code>USDUpAxis</code> has <code>Y</code> and <code>Z</code>). If your coordinates are in millimetres or
+have Z up, declare it, or scale and rotate the mesh before.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_what_is_written"><a class="anchor" href="#_what_is_written"></a>What is written</h3>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 40%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Library</th>
+<th class="tableblock halign-left valign-top">USD</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Chunk of triangles</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A <code>Mesh</code> with <code>points</code>, <code>faceVertexCounts</code> (all 3), <code>faceVertexIndices</code> and <code>subdivisionScheme = "none"</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Chunk of points</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A <code>Points</code> prim with <code>points</code> and a constant <code>widths</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Chunk of lines</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A linear <code>BasisCurves</code> prim with two points for each segment, <code>curveVertexCounts</code> (all 2) and a constant <code>widths</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Bounds</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">An <code>extent</code> computed from the points of every prim.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Name</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A valid and unique prim name; the original goes to <code>displayName</code> when it differs.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Transform</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>xformOp:transform</code> (row vectors) and <code>xformOpOrder</code>, when it is affine, finite and has a positive determinant; the identity
+is omitted. Otherwise it is applied to the coordinates.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Normals</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>normals</code>, a <code>vertex</code> primvar.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Texture coordinates</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>primvars:st</code> and <code>primvars:st1</code>. V is not flipped: USD and the library have the origin at the bottom.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Colours</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>primvars:displayColor</code> (linear) and <code>primvars:displayOpacity</code> (alpha). 8-bit colours are converted from sRGB to linear.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Extra attributes of 1 to 4 components</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>primvars:&lt;name&gt;</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Material</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A <code>Material</code> with a <code>UsdPreviewSurface</code> shader, a child of the root prim, written before the first chunk that uses it.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Chunks of points and lines are written as such, and not skipped, because a <code>Mesh</code> holds only faces. Points and lines whose
+indices are not <code>0..n-1</code> are gathered through them. All the primvars are <code>vertex</code> primvars. A coordinate that is not finite is a
+<code>GeometryDataException</code>; in the other attributes it is written as zero and the attribute is reported as lost. Chunks without
+vertices or without primitives are skipped. <code>setWidth(float)</code> sets the width of points and lines, in units of the scene
+(<code>USDZWriter.DEFAULT_WIDTH</code>, 0.01).</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_materials_and_textures"><a class="anchor" href="#_materials_and_textures"></a>Materials and textures</h3>
+<div class="paragraph">
+<p>Materials are written as <code>UsdPreviewSurface</code> networks (Phong materials are converted to PBR with <code>MaterialConverter.fillPbr</code>
+on a copy, so the source is never modified): base colour, opacity, metallic, roughness, emissive colour, occlusion and
+normal map, each texture with its coordinates reader, the transform of the scale and offset of the texture and its wrap modes.
+Each shader declares its outputs, because Blender and <code>UsdShade</code> do not find the surface of a material otherwise. Metallic and
+roughness maps can be different images; roughness is read from the green channel, metallic from the blue one and occlusion from
+the red one, following the convention of <code>Material</code>.</p>
+</div>
+<div class="paragraph">
+<p>A chunk with vertex colours and no base colour texture gets a material whose <code>diffuseColor</code> reads <code>displayColor</code>.
+<code>UsdPreviewSurface</code> cannot multiply two colours, so the base colour of the material multiplies the values of <code>displayColor</code> when
+they are written, and nothing is lost (a black Phong <code>Kd</code> is not applied). When the colours are translucent and the alpha mode is <code>BLEND</code>
+or <code>MASK</code>, or the chunk has no material, <code>opacity</code> reads <code>displayOpacity</code>, which is multiplied by the alpha of the base colour; an
+opaque material ignores it, as in glTF. With a base colour texture, the surface only reads the texture.</p>
+</div>
+<div class="paragraph">
+<p>A metallic or roughness factor that a physically based material lacks is written as 1, which is what it means in glTF and in
+this library, because the fallbacks of USD are different (0 and 0.5).</p>
+</div>
+<div class="paragraph">
+<p>A black base colour next to a base colour texture (Phong <code>Kd 0 0 0</code> with <code>map_Kd</code>) is not applied as a factor, because it
+would hide the texture.</p>
+</div>
+<div class="paragraph">
+<p>Images must be PNG or JPEG (they are recognised by their signature, not by their name); others are reported as lost. The USD
+tools choose how to read an image by its extension, so a name gets the one of its contents when it has another (<code>wood</code> and
+<code>wood.PNG</code> are written as <code>wood.png</code> in a package). In a package they go in <code>textures/</code>, each image once. When a plain layer is written to a stream, the listener must be a
+<code>USDZWriterListener</code>, whose additional method gives the stream of each image (its name is the asset path of the layer);
+otherwise the images are lost. Without a listener, the material library and the images of an OBJ source are found next to
+it, as <code>OBJWriter</code> does.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_features_that_are_lost"><a class="anchor" href="#_features_that_are_lost"></a>Features that are lost</h3>
+<div class="paragraph">
+<p><code>USDZWriter</code> reports the following through <code>getLostFeatures()</code>, the same for both encodings:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><code>MATERIALS</code> when the material has Phong data (it is approximated as PBR), as <code>GLTFWriter</code> does.</p>
+</li>
+<li>
+<p><code>TEXTURES</code> for the ambient, specular and bump maps, an alpha map that is not the image of the base colour, a map without
+an image, and an image that is neither PNG nor JPEG.</p>
+</li>
+<li>
+<p><code>NORMALS</code> of chunks of lines.</p>
+</li>
+<li>
+<p><code>VERTEX_COLORS</code> when a chunk has both 8-bit and float colours (only the float ones are written, as in glTF).</p>
+</li>
+<li>
+<p><code>FLOAT_COLORS</code> when a component is not finite, <code>EXTRA_ATTRIBUTES</code> with more than 4 components, or not finite.</p>
+</li>
+<li>
+<p><code>TRANSFORMS</code>, <code>NAMES</code>, <code>POINTS</code>, <code>LINES</code>, <code>TEXTURE_SAMPLING</code> and the second set of texture coordinates are not lost.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>See <a href="conversion.html" class="xref page">Format conversion</a> for the lost features of every conversion, and <code>setStrict(true)</code> to make them an error.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_reading_a_usd_file"><a class="anchor" href="#_reading_a_usd_file"></a>Reading a USD file</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p><code>USDZReader</code> reads a USDA layer, written by <code>USDZWriter</code> or by another tool, as a plain <code>.usda</code> file or as the root
+layer of a <code>.usdz</code> package. By default it is read as static; see <a href="#_animated_reading">Animated reading</a> for its animation.</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var reader = new USDZReader(new File("model.usdz"));
+if (reader.isValidFile()) {
+    final var iterator = reader.read();
+    while (iterator.hasNext()) {
+        final var chunk = iterator.next();
+        // chunk.getVerticesCoordinatesData(), chunk.getIndicesData(), chunk.getMaterial()...
+    }
+    final var metersPerUnit = reader.getMetersPerUnit();
+    final var upAxis = reader.getUpAxis();
+    reader.close();
+}</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p><code>GeometryReader.create(File)</code> recognises USD by its content (the <code>#usda</code> header, the <code>PXR-USDC</code>
+magic and a ZIP whose first entry is a USD layer, checked before STL) and by the extensions <code>.usdz</code>, <code>.usda</code>, <code>.usdc</code> and <code>.usd</code>,
+and returns a <code>USDZReader</code> (<code>GeometryFormat.USDZ</code>). <code>USDZReader</code> has the four constructors of <code>GLTFReader</code>, and
+<code>USDZReaderListener</code> (which extends <code>GeometryReaderListener</code>) receives the images used by the textures with <code>onTextureReceived</code>
+and <code>onTextureDataAvailable</code>, once for each image. Images are found in the package, or next to the file without leaving its
+folder. <code>getMetersPerUnit()</code> and <code>getUpAxis()</code> give the declaration of the layer (<code>null</code> before reading). Coordinates are
+returned as stored, whatever the unit.</p>
+</div>
+<div class="paragraph">
+<p><code>read()</code> parses the layer and stages the data that grows with the geometry in temporary files (it can be written in any
+order and faces can refer to any vertex, with no quadratic time), and each <code>next()</code> returns a chunk of a prim, in the order of
+the layer. In a static reading the transforms of its ancestors are applied, so chunks have no transform. A prim with material subsets gives one
+or more chunks for each material. Chunks have at most <code>maxVerticesInChunk</code> vertices. Colours are linear float colours, with
+4 components when the prim has <code>displayOpacity</code>. The temporary files and the ZIP are released at the end, after a failure,
+in <code>close()</code> and in <code>abandonReading()</code>, and <code>read()</code> works again afterwards.</p>
+</div>
+<div class="sect2">
+<h3 id="_geometry"><a class="anchor" href="#_geometry"></a>Geometry</h3>
+<div class="ulist">
+<ul>
+<li>
+<p><code>Mesh</code>, <code>Points</code> and linear <code>BasisCurves</code> prims (of segments) are read, inside <code>Xform</code>, <code>Scope</code>, <code>SkelRoot</code> and typeless
+prims. Prims of other types, with their descendants, and <code>over</code> and <code>class</code> prims are skipped.</p>
+</li>
+<li>
+<p>Faces can have any number of corners, and are triangulated. Faces with fewer than 3 corners are skipped.</p>
+</li>
+<li>
+<p><code>orientation = "leftHanded"</code> meshes are returned right-handed: the order of the corners is reversed, and normals are not
+changed. A mirroring transform also flips the winding, as for any other source.</p>
+</li>
+<li>
+<p>Subdivision surfaces are <strong>not</strong> subdivided: a mesh is read as its control mesh, whatever <code>subdivisionScheme</code> says.</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_primvars"><a class="anchor" href="#_primvars"></a>Primvars</h3>
+<div class="paragraph">
+<p><code>normals</code>, <code>primvars:st</code>, <code>primvars:st1</code>, <code>primvars:displayColor</code>, <code>primvars:displayOpacity</code> and other float primvars (read as
+extra vertex attributes) are read with any interpolation: <code>vertex</code>, <code>varying</code>, <code>faceVarying</code>, <code>uniform</code> and <code>constant</code>, with
+or without <code>:indices</code>.</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><code>normal3f[] primvars:normals</code> wins over <code>normals</code>, as in USD. A <code>primvars:normals</code> of another type is an extra attribute.</p>
+</li>
+<li>
+<p>Primvars other than the standard ones are ignored, without an error, when their <code>elementSize</code> is not 1 or when they are
+<code>constant</code> and have several elements (the joint weights of a skinned file, for example).</p>
+</li>
+<li>
+<p>A standard array whose length does not fit its interpolation, an index out of range and an unknown interpolation are a
+<code>GeometryDataException</code>.</p>
+</li>
+<li>
+<p>For <code>Points</code>, <code>uniform</code> is one element for the prim; for points and curves, <code>faceVarying</code> is one element for each point,
+and for curves <code>uniform</code> is one for each segment.</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_vertices"><a class="anchor" href="#_vertices"></a>Vertices</h3>
+<div class="paragraph">
+<p>A prim whose faces are all triangles, right-handed and without material subsets, and whose arrays are not indexed and have one
+element for each point or for the whole prim (as <code>USDZWriter</code> writes them), keeps the vertices of the file. In any other
+prim, a vertex of a chunk is a distinct combination of the indices of a corner:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>corners share a vertex only when <strong>all</strong> their indices are equal (point, normal, texture coordinates and so on);</p>
+</li>
+<li>
+<p>values are not compared, so the corners of a <code>faceVarying</code> array without indices are never shared, even if their values
+are equal. Such a chunk has one vertex for each corner of its faces;</p>
+</li>
+<li>
+<p>a <code>uniform</code> array without indices similarly keeps the corners of different faces apart;</p>
+</li>
+<li>
+<p>the lines of such a prim are returned with indices.</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_transforms"><a class="anchor" href="#_transforms"></a>Transforms</h3>
+<div class="paragraph">
+<p>The operations of <code>xformOpOrder</code> are composed, and then those of the ancestors:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><code>translate</code>, <code>scale</code>, <code>rotateX</code>, <code>rotateY</code>, <code>rotateZ</code>, the six rotations of three axes (<code>rotateXYZ</code> to <code>rotateZYX</code>), with
+angles in degrees, <code>orient</code> (a quaternion with the real part first) and <code>transform</code>, with any suffix
+(<code>xformOp:translate:pivot</code>);</p>
+</li>
+<li>
+<p><code>!invert!</code> inverts an operation, and <code>!resetXformStack!</code> ignores the transforms of the ancestors (and what comes before it
+in the order);</p>
+</li>
+<li>
+<p>operations that are not in the order are ignored, as USD does;</p>
+</li>
+<li>
+<p>an operation of the order that is missing or of another type, or an inverted one without inverse, is a
+<code>GeometryDataException</code> that names it, as are a wrong number of values, a value that is not finite and a zero quaternion.</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_materials_and_geomsubset"><a class="anchor" href="#_materials_and_geomsubset"></a>Materials and <code>GeomSubset</code></h3>
+<div class="paragraph">
+<p>Prims bound to a <code>UsdPreviewSurface</code> material get it. The <code>GeomSubset</code> children of a mesh that bind a material to some of
+its faces (<code>elementType = "face"</code>, the default, and <code>familyName = "materialBind"</code>) give those faces their material. A face
+in several subsets gets the one of the <strong>first</strong> in the order of the layer, and a face in none gets the material of the mesh.
+Other subsets are ignored.</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_animated_reading"><a class="anchor" href="#_animated_reading"></a>Animated reading</h3>
+<div class="paragraph">
+<p><code>USDZReader</code> is an <code>AnimatableReader</code> (see <a href="animations.html" class="xref page">Scene Hierarchy and Animation</a>) for text layers, plain or inside a USDZ package. It is
+disabled by default. Enable it before <code>read()</code>, and the scene is available as soon as <code>read()</code> returns:</p>
+</div>
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">final var reader = new USDZReader(new File("character.usdz"));
+reader.setAnimationEnabled(true);          // throws LockedException while reading
+reader.setInfluencesPerVertex(4);          // the default
+reader.setMaxJointsInChunk(64);            // unlimited by default
+reader.setMaxVerticesInChunk(65535);
+
+final var iterator = reader.read();
+final var scene = reader.getScene();       // null when animated reading is disabled or after a failure
+final var pose = new ScenePose(scene);
+if (!scene.getAnimations().isEmpty()) {    // a layer without anything animated has no animation
+    new AnimationSampler(scene, scene.getAnimations().get(0)).sample(1.0, pose);
+}
+while (iterator.hasNext()) {
+    final var chunk = iterator.next();     // chunk.getNode(), chunk.getSkin(), chunk.getMorphTargets()...
+}
+reader.close();                            // the scene is kept</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>Prims are not flattened then: each chunk keeps the data of its mesh, refers to the node of its prim and has the global
+matrix of that node in the rest pose as transform. A skinned chunk is deformed with <code>ChunkSkinner</code> or with the joint
+matrices of the pose, and its node matrix is not applied (<a href="animations.html#_skinned_meshes" class="xref page">skinned meshes</a>).</p>
+</div>
+<div class="paragraph">
+<p>The scene has:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>a node for each <code>Xform</code>, <code>Scope</code>, <code>SkelRoot</code>, <code>Skeleton</code>, <code>Camera</code>, geometry and typeless prim, named as its display
+name or its name. A prim with <code>!resetXformStack!</code> is a root node, with the visibility of its ancestors folded into its
+own;</p>
+</li>
+<li>
+<p>the joints of each <code>Skeleton</code>, as nodes under its node;</p>
+</li>
+<li>
+<p>the cameras and the materials that the chunks share;</p>
+</li>
+<li>
+<p>the skins and morph targets of the skinned meshes;</p>
+</li>
+<li>
+<p>a <a href="#_vertex_animations">vertex animation</a> for each geometry with samples of its points or normals;</p>
+</li>
+<li>
+<p>one <code>Animation</code>, if anything is animated, whose duration is that of the layer.</p>
+</li>
+</ul>
+</div>
+<div class="sect3">
+<h4 id="_time"><a class="anchor" href="#_time"></a>Time</h4>
+<div class="paragraph">
+<p>USD time codes become seconds: <code>(timeCode - start) / rate</code>. The rate is <code>timeCodesPerSecond</code>, else <code>framesPerSecond</code>, else
+24. The start is <code>startTimeCode</code>, or the earliest sample if it is not declared, and the end is <code>endTimeCode</code>, or the latest
+sample. When only one of them is declared and all the samples are beyond it, the other one is the declared one. Samples
+outside that range are kept, so that interpolation at its ends is right: their keyframe times are negative
+or beyond the duration. A layer cannot say how it is interpolated (it is a setting of the USD stage), so the default of USD
+is used: linear for numbers, spherical for quaternions and held for tokens. <code>GLTFWriter</code> starts animations at time 0, so
+a sample before <code>startTimeCode</code> is not held at negative times after a conversion to glTF.</p>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_what_is_read"><a class="anchor" href="#_what_is_read"></a>What is read</h4>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 40%;">
+<col style="width: 60%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">Time samples of</th>
+<th class="tableblock halign-left valign-top">Become</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>translate</code>, <code>scale</code>, rotations of one or three axes, <code>orient</code> and <code>transform</code> operations, inverted translations and
+rotations included</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Channels of the node. With the plain order translate, orient, scale (any can be missing) an animated <code>orient</code> gives
+<code>TRANSLATION</code>, <code>ROTATION</code> and <code>SCALE</code>; other transforms are lists of operations. A rotation of three axes becomes three
+operations, so that angles are interpolated as in USD.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>visibility</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A <code>STEP</code> channel of <code>VISIBILITY</code>: <code>invisible</code> is 0, <code>inherited</code> and a blocked sample are 1.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>focalLength</code>, <code>horizontalAperture</code>, <code>verticalAperture</code> and <code>clippingRange</code> of a <code>Camera</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Field of view (with the aspect ratio), or half width and height of an orthographic camera, <code>NEAR</code> and <code>FAR</code>.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>diffuseColor</code>, <code>opacity</code> and <code>emissiveColor</code> of a <code>UsdPreviewSurface</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>BASE_COLOR</code> (the opacity is its alpha) and <code>EMISSIVE_COLOR</code>. An input that reads a texture or a primvar is not animated.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>translations</code>, <code>rotations</code>, <code>scales</code> and <code>blendShapeWeights</code> of a <code>SkelAnimation</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">Channels of the joints and morph weights. Constant values are channels of one keyframe.</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock"><code>points</code> and <code>normals</code> of <code>Mesh</code>, <code>Points</code> and <code>BasisCurves</code></p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">A <a href="#_vertex_animations">vertex animation</a>.</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>Cameras look along -Z with Y up. A perspective camera has the vertical field of view and the aspect ratio that its focal
+length and apertures give, and an orthographic one a half width of <code>horizontalAperture / 20</code> units. The fallbacks are those
+of USD: focal length 50, apertures 20.955 and 15.2908 and clipping range 1 to 1000000.</p>
+</div>
+<div class="paragraph">
+<p>A linear channel cannot represent two things, which are <strong>resampled</strong> with extra keyframes until the error is at most 1e-6
+radians: the field of view of a linear <code>focalLength</code> or aperture, and an animated <code>orient</code> that is not in the plain order.
+Reading fails if that needs more than 1048576 keyframes.</p>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_vertex_animations"><a class="anchor" href="#_vertex_animations"></a>Vertex animations</h4>
+<div class="paragraph">
+<p>The time samples of <code>points</code> and <code>normals</code> of a geometry prim are a <code>VertexAnimation</code> of the scene, named as its node, and
+each of its chunks has a <code>VertexAnimationBinding</code> (<a href="animations.html#_vertex_animations" class="xref page">vertex animations</a>):</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>one frame for each sample, with its own times for positions and for normals. Samples can be in any order, and the last
+one wins if a time is repeated;</p>
+</li>
+<li>
+<p>the chunk has the default value, or the earliest sample if there is none, with its bounding box;</p>
+</li>
+<li>
+<p><code>Points</code> and <code>BasisCurves</code> are read as a <code>Mesh</code> is, provided their number of points does not change;</p>
+</li>
+<li>
+<p>normals of any interpolation can be animated, and normals are never computed. <code>primvars:normals</code> wins over <code>normals</code> and
+its samples;</p>
+</li>
+<li>
+<p>a layer whose only animation is of vertices still has one <code>Animation</code>, without channels, which gives its duration.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>Frames are held in the heap while they fit in <code>setMaxVertexAnimationMemory</code> and are otherwise read from a temporary file
+through a cache of <code>setVertexAnimationCacheSize</code> bytes
+(<a href="animations.html#_memory_limit_and_cache" class="xref page">memory limit and cache</a>). The application closes the scene
+(<a href="animations.html#_closing_the_scene" class="xref page">closing the scene</a>).</p>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_usdskel"><a class="anchor" href="#_usdskel"></a>UsdSkel</h4>
+<div class="imageblock"><div class="mermaid content" style=" ">flowchart LR
+    R["SkelRoot"] --> M["Mesh with skel influences"]
+    M -->|"skel:skeleton"| S["Skeleton<br/>joints as nodes, a skin"]
+    S -->|"skel:animationSource"| A["SkelAnimation<br/>joint channels, weights"]
+    M -->|"skel:blendShapes"| B["BlendShape<br/>morph targets"]</div></div>
+<div class="ulist">
+<ul>
+<li>
+<p>A mesh is <strong>skinned</strong> when it is inside a <code>SkelRoot</code>, has <code>primvars:skel:jointIndices</code> and <code>jointWeights</code> (<code>vertex</code>, or
+<code>constant</code> for a rigid mesh) and is bound to a skeleton (<code>skel:skeleton</code> and <code>skel:animationSource</code> are inherited). A mesh
+bound to a skeleton outside a <code>SkelRoot</code> is read as rigid.</p>
+</li>
+<li>
+<p><code>skel:joints</code> of a mesh, or of its nearest ancestor that declares it, maps its influences to the joints of the skeleton.
+The weights of its blend shapes follow the animation of its skeleton. Joints are nodes, children of the node of the
+<code>Skeleton</code>; their rest transforms are <code>restTransforms</code>, or those that <code>bindTransforms</code> give.</p>
+</li>
+<li>
+<p><code>skel:geomBindTransform</code> is part of the inverse bind matrices of the skin, so the chunk keeps the coordinates of its
+mesh and a writer that cannot keep skins places it as a static reading does. The skinned position is
+<code>skeletonNode * jointChain * inverse(bindTransform) * geomBindTransform * point</code>, so the transform of the mesh is not
+used. Meshes of a skeleton share the skin when they have the same <code>skel:geomBindTransform</code>.</p>
+</li>
+<li>
+<p>A vertex without a positive weight follows the node of its mesh, through one more joint.</p>
+</li>
+<li>
+<p>Blend shapes (<code>skel:blendShapeTargets</code>) become `MorphTarget`s with position and normal deltas, with rest weights 0.
+In-between shapes are skipped.</p>
+</li>
+<li>
+<p>The limits of influences per vertex, joints per chunk and vertices per chunk apply as in glTF and COLLADA. A skin has at
+most <code>SceneSkin.MAX_JOINTS</code> (65536) joints, and all skins together at most 1048576.</p>
+</li>
+</ul>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_skipped_and_rejected"><a class="anchor" href="#_skipped_and_rejected"></a>Skipped and rejected</h4>
+<div class="paragraph">
+<p>Skipped, without an error: samples of attributes that the reader does not use (<code>extent</code>, <code>purpose</code> and custom ones), of
+other inputs of <code>UsdPreviewSurface</code> and of textures, meshes bound to a skeleton outside a <code>SkelRoot</code> (read as rigid) and
+in-between blend shapes.</p>
+</div>
+<div class="paragraph">
+<p>A <code>GeometryDataException</code> that names the prim is thrown for:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>time samples of topology, primvars (<code>primvars:normals</code> too), <code>skel:</code> influences or <code>xformOpOrder</code> (with and without
+animation);</p>
+</li>
+<li>
+<p>only with animated reading: samples of <code>points</code> or <code>normals</code> with another number of elements than their value, a
+blocked sample of them, and a vertex animation in a mesh that also has a skin or blend shapes;</p>
+</li>
+<li>
+<p>a blocked sample (<code>None</code>) of an animated value that is read;</p>
+</li>
+<li>
+<p>an animated inverted <code>scale</code> or <code>transform</code>, because its inverse is not linear;</p>
+</li>
+<li>
+<p><code>dualQuaternion</code> skinning;</p>
+</li>
+<li>
+<p>a camera with an aperture offset or whose projection changes;</p>
+</li>
+<li>
+<p>a joint that does not exist, a repeated joint, a bind transform without inverse, and counts that do not match.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>Problems that only matter to animation (skeleton, cameras, blend shapes, time codes) never make a static reading fail.</p>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_static_reading_of_animated_files"><a class="anchor" href="#_static_reading_of_animated_files"></a>Static reading of animated files</h4>
+<div class="paragraph">
+<p>A static reading (the default) of a layer with time samples reads it as static: the default value of each attribute, or its
+earliest sample if it has no default, also for <code>points</code> and <code>normals</code>. Meshes of a <code>SkelRoot</code> are returned <strong>undeformed</strong>, as <code>COLLADAReader</code> returns the bind
+shape. Skeletons, blend shapes and cameras are not read.</p>
+</div>
+<div class="admonitionblock important">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-important" title="Important"></i>
+</td>
+<td class="content">
+Previous versions rejected time samples and skipped everything inside a <code>SkelRoot</code>, so a static reading of an
+animated or skinned layer now returns chunks where it failed or returned none.
+</td>
+</tr>
+</table>
+</div>
+</div>
+<div class="sect3">
+<h4 id="_memory_and_speed"><a class="anchor" href="#_memory_and_speed"></a>Memory and speed</h4>
+<div class="paragraph">
+<p>Positions, influences and offsets are kept in temporary files, so the heap does not grow with the mesh; the scene (nodes,
+keyframes and joints) is held in the heap, and frames of vertex animations up to their limit (their measures are in
+<a href="animations.html#_memory_and_speed_of_vertex_animations" class="xref page">memory and speed of vertex animations</a>). A static reading of
+a 2.24 GB layer (27 million points with normals) with <code>-Xmx200m</code> takes the same time, 18 to 21 s, with equal chunks, as
+before vertex animations. Measured with JDK 21 and <code>-Xmx200m</code> on an Apple silicon Mac (10 cores, 32 GB),
+on generated skinned layers with 128 joints, 4 influences for each vertex and 3 blend shapes with <code>pointIndices</code> over all
+points, with position and normal offsets. <code>random</code> has the faces and the <code>pointIndices</code> permuted:</p>
+</div>
+<table class="tableblock frame-all grid-all stretch">
+<colgroup>
+<col style="width: 42.8571%;">
+<col style="width: 14.2857%;">
+<col style="width: 14.2857%;">
+<col style="width: 14.2857%;">
+<col style="width: 14.2858%;">
+</colgroup>
+<thead>
+<tr>
+<th class="tableblock halign-left valign-top">File</th>
+<th class="tableblock halign-left valign-top">Face order</th>
+<th class="tableblock halign-left valign-top">Static (s)</th>
+<th class="tableblock halign-left valign-top">Animated (s)</th>
+<th class="tableblock halign-left valign-top">Animated, joint limit 64 (s)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.25 million points, 4.5 million triangles (554 MB)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">in order</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.5</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">3.9</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4.4</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4.5 million points, 9 million triangles (1.1 GB)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">in order</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">5.9</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">7.6</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">9.1</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">2.25 million points, 4.5 million triangles (554 MB)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">random</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">6.2</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">23 to 25</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">152</p></td>
+</tr>
+<tr>
+<td class="tableblock halign-left valign-top"><p class="tableblock">4.5 million points, 9 million triangles (1.1 GB)</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">random</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">11.8</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">58 to 61</p></td>
+<td class="tableblock halign-left valign-top"><p class="tableblock">329</p></td>
+</tr>
+</tbody>
+</table>
+<div class="paragraph">
+<p>The sum of the peaks of the heap pools stayed under 320 MB and did not grow with the mesh. With the faces in order, time is
+linear. With the faces in random order it grows a little faster than linearly (2.3 times for twice the size), because the
+points of a chunk are spread over more pages of the temporary files.</p>
+</div>
+<div class="admonitionblock warning">
+<table>
+<tr>
+<td class="icon">
+<i class="fa icon-warning" title="Warning"></i>
+</td>
+<td class="content">
+<div class="paragraph">
+<p>With a limit of joints and faces in random order, the 9 million triangles gave 414612 chunks of at most 117 vertices and
+took about 6 times as long. Reorder such a mesh, so that neighbouring faces are together, before using a limit of joints.</p>
+</div>
+</td>
+</tr>
+</table>
+</div>
+<div class="paragraph">
+<p>Static readings are not slower than before: a layer of 2.30 GB written by <code>USDZWriter</code> (25 million vertices, 50 million
+triangles) took 9.0 to 9.3 s against 9.1 to 10.5 s before, with equal chunks.</p>
+</div>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_limits_of_the_reader"><a class="anchor" href="#_limits_of_the_reader"></a>Limits of the reader</h3>
+<div class="paragraph">
+<p>The reader is not a general USD reader. It only reads text layers, and fails with a <code>GeometryDataException</code> that names what
+is not supported, on:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>USDC layers (a file with the crate magic is detected, <code>isValidFile()</code> is false and <code>read()</code> says that USDC cannot be read);</p>
+</li>
+<li>
+<p>references, payloads, variants and the other composition arcs;</p>
+</li>
+<li>
+<p>time samples of topology, primvars, <code>skel:</code> influences or <code>xformOpOrder</code>, and what
+<a href="#_skipped_and_rejected">Skipped and rejected</a> lists for an animated reading;</p>
+</li>
+<li>
+<p>curves that are not linear, or whose segments have more than two points;</p>
+</li>
+<li>
+<p>textures that read a primvar other than <code>st</code> and <code>st1</code>;</p>
+</li>
+<li>
+<p>a mesh that needs more than 32 indices for each corner (many indexed <code>faceVarying</code> or <code>uniform</code> primvars).</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>Silently ignored, or read differently from a full USD runtime:</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>a material binding inherited from an ancestor is not applied: only bindings of the geometry prim and of its subsets are;</p>
+</li>
+<li>
+<p><code>holeIndices</code>, so the holes are returned as faces;</p>
+</li>
+<li>
+<p>subdivision, so subdivision surfaces come out as their control mesh;</p>
+</li>
+<li>
+<p>names of materials, because <code>Material</code> has no name.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p>Composition is a follow-up, and so is reading USDC (see <a href="#_reading_usdc_what_the_study_found">Reading USDC: what the study found</a>).</p>
+</div>
+</div>
+<div class="sect2">
+<h3 id="_reading_usdc_what_the_study_found"><a class="anchor" href="#_reading_usdc_what_the_study_found"></a>Reading USDC: what the study found</h3>
+<div class="paragraph">
+<p><strong>USDC layers still cannot be read.</strong> <a href="https://github.com/albertoirurueta/irurueta-geometry-io/issues/103">Issue #103</a> studied
+what a reader needs. It added no reader, only a prototype decoder in the test code. Its conclusion is that a reader looks
+feasible without a new dependency.</p>
+</div>
+<div class="paragraph">
+<p><strong>Versions.</strong> In 214 crate layers (the OpenUSD test suite, which is most of them, the USD working group assets, Apple&#8217;s AR
+Quick Look gallery and the files shipped with Xcode and macOS on one machine) the versions went from 0.4.0 to 0.11.0, and
+184 were 0.8.0; one more layer was 0.0.0, malformed on purpose. OpenUSD 26.11.1 reads 0.4.0 to 0.16.0, writes new files
+as 0.8.0 and raises the version when a value needs it (according to its sources). This sample is not representative of all
+tools. The prototype accepts 0.4.0 (structure only for non-empty arrays) and 0.7.0 to 0.12.0; no run of it used a 0.12.0
+file, and it rejects 0.5.0, 0.6.0 and 0.13.0 or later.</p>
+</div>
+<div class="paragraph">
+<p><strong>What a reader needs:</strong></p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p>the header, the table of contents and the sections <code>TOKENS</code>, <code>STRINGS</code>, <code>FIELDS</code>, <code>FIELDSETS</code>, <code>PATHS</code> and <code>SPECS</code>;</p>
+</li>
+<li>
+<p>an LZ4 block decoder with matches and the integer coding of the crate format, also for compressed arrays;</p>
+</li>
+<li>
+<p>the value types of static scenes and of animation (dictionaries, list operations and time samples among them), and a
+clear error for the types that are not supported, because skipping a spline or an array edit would give wrong values;</p>
+</li>
+<li>
+<p>checks of every index, count and offset against corrupt files, which the prototype does not do.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p><strong>What can be shared.</strong> The text reader receives a layer through an internal callback interface (<code>USDAParser.Handler</code>). A
+crate parser that calls it could reuse the building of the scene; it has to give the same Java values, types and order as
+the text parser, reach the layer by position inside a package, and report a prim path where text reports a line. This
+comes from reading the code: it was not tried.</p>
+</div>
+<div class="paragraph">
+<p><strong>Bounded memory.</strong> Only the structure has to be in the heap. For 50,000 small meshes converted with <code>usdcat</code>, it took 225
+bytes of heap per prim in compact arrays (keeping each path as a <code>String</code> adds 466 more), so it grows with the number of
+prims and properties, not of vertices or faces. An estimate from that figure is about 225 MB for a million such prims.
+Arrays can stay in the file: raw arrays are read by position, and a compressed integer array of 24 million face indices
+was decoded block by block with <code>-Xmx16m</code>, in about 0.5 s with shuffled faces. The prototype itself holds the whole file
+in memory. Not verified: arrays larger than one LZ4 chunk (about 2 GB decompressed), files over 2 GB, streaming of
+compressed floating point arrays, of 64-bit integers and of time samples, and large layers written by other tools.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_sizes_and_limits"><a class="anchor" href="#_sizes_and_limits"></a>Sizes and limits</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Bounded memory.</strong> Memory is the arrays of one chunk plus the staging structures; it does not depend on the size of the
+mesh. Measured with <code>-Xmx200m</code> on a mesh of 64 million vertices and 128 million triangles (2.43 GB as PLY), the peak
+memory footprint was 235 to 279 MB for every writer and order, also with the faces in random order. See
+<a href="reference.html#_usd_memory_and_speed" class="xref page">USD: memory and speed</a>.</p>
+</li>
+<li>
+<p><strong>Files of other tools.</strong> Polygons, indexed primvars and material subsets are read with <code>-Xmx200m</code> too. With faces in
+random order, time grows somewhat faster than linearly (see
+<a href="reference.html#_usd_memory_and_speed" class="xref page">USD: memory and speed</a>).</p>
+</li>
+<li>
+<p><strong>Package limit.</strong> 4 GiB and 65535 files (see above). The mesh of 2.43 GB gives a 1.42 GB package.</p>
+</li>
+<li>
+<p><strong>Compressed indices.</strong> <code>faceVertexCounts</code> and <code>curveVertexCounts</code> are always written compressed (they are constant) and, in a
+USDC layer written by <code>USDZWriter</code>, <code>faceVertexIndices</code> is compressed (integer coding and LZ4 blocks of literals, written
+in Java) when the array has up to 4M elements, and raw above that to bound memory. Compression makes the layer 42% smaller
+(27% for a real scan, 23% with random faces) for 0 to 15% more time. Arrays of floats are written raw.</p>
+</li>
+<li>
+<p><strong>Many prims.</strong> Time and memory grow linearly with the number of prims: 5000 chunks with 1000 materials are written in 127 ms
+(USDC, 933 KB) and 90 ms (USDA, 2.4 MB), and 40000 chunks with 8000 materials write without failure.</p>
+</li>
+<li>
+<p>The temporary files need free disk space of about the size of the output.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_what_is_not_supported"><a class="anchor" href="#_what_is_not_supported"></a>What is not supported</h2>
+<div class="sectionbody">
+<div class="ulist">
+<ul>
+<li>
+<p><strong>Writing</strong>: animation, skinning, cameras, lights, subdivision surfaces, <code>GeomSubset</code>, variants, composition arcs (references,
+payloads), a real LZ4 compressor (the blocks are literals), ZIP64 packages, and names of materials.</p>
+</li>
+<li>
+<p><strong>Reading</strong>: USDC, composition, time samples of topology and primvars, in-between blend shapes, <code>dualQuaternion</code> skinning and lights; see
+<a href="#_limits_of_the_reader">Limits of the reader</a>.</p>
+</li>
+</ul>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_checks_with_external_tools"><a class="anchor" href="#_checks_with_external_tools"></a>Checks with external tools</h2>
+<div class="sectionbody">
+<div class="paragraph">
+<p>The files were checked outside the unit tests, with files kept out of the repository (CI checks USDC without external tools: a
+test decodes what the writer wrote, and three golden files, written once with <code>USDZWriter</code> and verified with the tools below,
+are compared byte by byte):</p>
+</div>
+<div class="ulist">
+<ul>
+<li>
+<p><strong><code>usdchecker --arkit --strict</code></strong> of Apple USD Tools 0.25.11: 68 files (17 sources, the 11 synthetic ones of
+<code>FormatConversionTest</code> and six real files, in USDA and USDC, packaged and plain) passed with exit code 0, "Success!" and no
+warnings. <code>usdcat</code> of the USDA and the USDC file of the same source printed the same text in the 34 pairs.</p>
+</li>
+<li>
+<p><strong><code>usd-core</code></strong> 26.8 (PyPI, Python 3.9): the 68 files open, with the same number of faces, points, line segments and point prims
+as the source, bounding boxes equal within 1e-3, <code>metersPerUnit</code> 1, <code>upAxis</code> Y, <code>displayColor</code> where there are colours and a
+surface source in every material. <code>UsdUtils.ComplianceChecker</code> is not in the <code>usd-core</code> wheel, so <code>usdchecker</code> was used.</p>
+</li>
+<li>
+<p><strong>Blender</strong> 5.3.1 (headless, <code>wm.usd_import</code>): the 68 files import without errors, with the same number of vertices and faces.
+Lines are <code>CURVES</code> objects, points are <code>POINTCLOUD</code> objects, and materials have their PBR networks and images.</p>
+</li>
+<li>
+<p><strong>Renders</strong> with <code>usdrecord</code> (Hydra Storm) and Blender Workbench of a mesh (binary STL), a mesh of 5 chunks and 5 materials with
+JPEG textures, and a textured OBJ, each as a USDC and as a USDA package: the images are identical between the encodings.</p>
+</li>
+<li>
+<p><strong>Defects found by the tools and fixed:</strong> shaders did not declare their outputs (<code>usdchecker</code> accepted it, but Blender found no
+surface and built empty materials); the USDA encoding wrote negative zero as <code>0</code> while USDC kept it; and a black base colour
+with a texture was written as a factor that hid the texture.</p>
+</li>
+</ul>
+</div>
+<div class="paragraph">
+<p><strong>AR Quick Look.</strong> <code>qlmanage -t</code> does not produce a thumbnail in a headless session for any USDZ, not even for one made by
+Apple&#8217;s <code>usdzip</code> from a text layer (it hangs until it times out), so Quick Look <strong>could not be checked</strong> here, and that includes
+the USDA package. Whether AR Quick Look and RealityKit open a package whose root layer is USDA is therefore <strong>unverified</strong>: it
+is a manual check, which is open. The package passes <code>usdchecker --arkit</code>, which is what Apple publishes for its requirements,
+but that is not the same as opening it. If a USDA package does not open on your devices, write the default (USDC) package. To
+check, open the <code>.usdz</code> files in AR Quick Look on an iPhone or iPad (for example from Files or Messages). No screenshot of an
+online viewer was possible either: the Needle viewer did not load an uploaded file in the automated browser.</p>
+</div>
+</div>
+</div>
+<div class="sect1">
+<h2 id="_examples"><a class="anchor" href="#_examples"></a>Examples</h2>
+<div class="sectionbody">
+<div class="listingblock">
+<div class="content">
+<pre class="highlightjs highlight"><code class="language-java hljs" data-lang="java">// Convert any source to USDZ and look at what was lost
+final var writer = new USDZWriter(GeometryReader.create(new File("scan.ply")), new File("scan.usdz"));
+writer.write();
+for (final var feature : writer.getLostFeatures()) {
+    System.out.println("Not stored in the USDZ file: " + feature);
+}
+
+// Convert a USDA layer (or a USDA package) to another format, as a static scene
+final var obj = new OBJWriter(new USDZReader(new File("scan.usda")), new File("scan.obj"));
+obj.write();
+
+// Points and lines of a source that holds them are written as Points and BasisCurves prims
+final var plain = new USDZWriter(new OBJReader(new File("cloud.obj")), new File("cloud.usdc"));
+plain.setWidth(0.002f);
+plain.write();</code></pre>
+</div>
+</div>
+<div class="paragraph">
+<p>See <a href="conversion.html" class="xref page">Format conversion</a> for what every conversion keeps and loses.</p>
+</div>
+</div>
+</div>
+</article>
+  </div>
+</main>
+</div>
+<footer class="footer">
+  <p>Made with ♥ from <strong>BCN</strong></p>
+</footer>
+<script id="site-script" src="../../_/js/site.js" data-ui-root-path="../../_"></script>
+<script async src="../../_/js/vendor/highlight.js"></script>
+<script defer src="../../pagefind/pagefind-ui.js"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var el = document.getElementById('search')
+    if (!el || typeof PagefindUI === 'undefined') return
+    new PagefindUI({ element: '#search', showSubResults: true })
+    el.classList.add('is-ready')
+  })
+</script>
+  </body>
+</html>

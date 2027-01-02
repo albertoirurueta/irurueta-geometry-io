@@ -1,0 +1,660 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>COLLADAModel.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.collada</a> &gt; <span class="el_source">COLLADAModel.java</span></div><h1>COLLADAModel.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.collada;
+
+import com.irurueta.geometry.io.TransformOperation;
+import com.irurueta.geometry.io.internal.core.StagedDeformation.Influences;
+import com.irurueta.geometry.io.internal.core.StagedMesh;
+import com.irurueta.geometry.io.internal.core.StagedMesh.StagedArray;
+import com.irurueta.geometry.io.internal.core.StagedScene;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Structure of a COLLADA document, without its arrays: units, the scene that is used, the libraries of effects,
+ * materials, images, controllers and cameras, the geometries (whose arrays are staged in temporary files, see
+ * {@link StagedMesh}) and the nodes. It is filled by {@link COLLADASceneReader}, whatever the order of the libraries
+ * of the document, and read by it and by {@link COLLADAMaterialBuilder} once the document has been read.
+ * &lt;p&gt;
+ * Identifiers are stored without the leading {@code #} of a URL fragment. This class is not thread safe.
+ */
+final class COLLADAModel {
+
+    /**
+     * Name of the shading property of ambient colors.
+     */
+    static final String AMBIENT = &quot;ambient&quot;;
+
+    /**
+     * Name of the shading property of diffuse colors and textures.
+     */
+    static final String DIFFUSE = &quot;diffuse&quot;;
+
+    /**
+     * Name of the shading property of specular colors.
+     */
+    static final String SPECULAR = &quot;specular&quot;;
+
+    /**
+     * Name of the shading property of emitted colors.
+     */
+    static final String EMISSION = &quot;emission&quot;;
+
+    /**
+     * Name of the shading property of the transparent color.
+     */
+    static final String TRANSPARENT = &quot;transparent&quot;;
+
+    /**
+     * Name of the shading property of the specular exponent.
+     */
+    static final String SHININESS = &quot;shininess&quot;;
+
+    /**
+     * Name of the shading property of the amount of transparency.
+     */
+    static final String TRANSPARENCY = &quot;transparency&quot;;
+
+    /**
+     * Effects by identifier.
+     */
+<span class="fc" id="L76">    private final Map&lt;String, Effect&gt; effects = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Identifier of the effect of each material, by identifier of the material.
+     */
+<span class="fc" id="L81">    private final Map&lt;String, String&gt; materialEffects = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Image references (the text of {@code init_from}) by identifier of the image.
+     */
+<span class="fc" id="L86">    private final Map&lt;String, String&gt; images = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Controllers by identifier.
+     */
+<span class="fc" id="L91">    private final Map&lt;String, Controller&gt; controllers = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Geometries by identifier, in the order of the document.
+     */
+<span class="fc" id="L96">    private final Map&lt;String, Geometry&gt; geometries = new LinkedHashMap&lt;&gt;();</span>
+
+    /**
+     * Nodes that have an identifier, by identifier.
+     */
+<span class="fc" id="L101">    private final Map&lt;String, Node&gt; nodes = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Root nodes of each visual scene, by identifier of the scene.
+     */
+<span class="fc" id="L106">    private final Map&lt;String, List&lt;Node&gt;&gt; visualScenes = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Cameras by identifier, only filled when animated reading is enabled.
+     */
+<span class="fc" id="L111">    private final Map&lt;String, Camera&gt; cameras = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Weights of the morph controllers, by the identifier of their source and that of its {@code float_array}, only
+     * filled when animated reading is enabled.
+     */
+<span class="fc" id="L117">    private final Map&lt;String, MorphWeightSource&gt; morphWeightSources = new HashMap&lt;&gt;();</span>
+
+    /**
+     * Size of a unit in meters.
+     */
+<span class="fc" id="L122">    private double metersPerUnit = 1.0;</span>
+
+    /**
+     * Up axis: {@code 'X'}, {@code 'Y'} or {@code 'Z'}.
+     */
+<span class="fc" id="L127">    private char upAxis = 'Y';</span>
+
+    /**
+     * Identifier of the visual scene of {@code scene}, or null if the document has no scene.
+     */
+    private String sceneId;
+
+    /**
+     * Constructor.
+     */
+<span class="fc" id="L137">    COLLADAModel() {</span>
+        // nothing to initialise
+<span class="fc" id="L139">    }</span>
+
+    /**
+     * Gets the size of a unit in meters.
+     *
+     * @return meters per unit, 1 if the document does not say.
+     */
+    double getMetersPerUnit() {
+<span class="fc" id="L147">        return metersPerUnit;</span>
+    }
+
+    /**
+     * Sets the size of a unit in meters.
+     *
+     * @param metersPerUnit meters per unit.
+     */
+    void setMetersPerUnit(final double metersPerUnit) {
+<span class="fc" id="L156">        this.metersPerUnit = metersPerUnit;</span>
+<span class="fc" id="L157">    }</span>
+
+    /**
+     * Gets the up axis.
+     *
+     * @return {@code 'X'}, {@code 'Y'} or {@code 'Z'}; {@code 'Y'} if the document does not say.
+     */
+    char getUpAxis() {
+<span class="fc" id="L165">        return upAxis;</span>
+    }
+
+    /**
+     * Sets the up axis.
+     *
+     * @param upAxis {@code 'X'}, {@code 'Y'} or {@code 'Z'}.
+     */
+    void setUpAxis(final char upAxis) {
+<span class="fc" id="L174">        this.upAxis = upAxis;</span>
+<span class="fc" id="L175">    }</span>
+
+    /**
+     * Gets the identifier of the visual scene of the document.
+     *
+     * @return identifier, or null if the document has no {@code scene} with a visual scene.
+     */
+    String getSceneId() {
+<span class="fc" id="L183">        return sceneId;</span>
+    }
+
+    /**
+     * Sets the identifier of the visual scene of the document.
+     *
+     * @param sceneId identifier.
+     */
+    void setSceneId(final String sceneId) {
+<span class="fc" id="L192">        this.sceneId = sceneId;</span>
+<span class="fc" id="L193">    }</span>
+
+    /**
+     * Gets the effects.
+     *
+     * @return effects by identifier (modifiable).
+     */
+    Map&lt;String, Effect&gt; getEffects() {
+<span class="fc" id="L201">        return effects;</span>
+    }
+
+    /**
+     * Gets the materials.
+     *
+     * @return identifier of the effect of each material, by identifier of the material (modifiable).
+     */
+    Map&lt;String, String&gt; getMaterialEffects() {
+<span class="fc" id="L210">        return materialEffects;</span>
+    }
+
+    /**
+     * Gets the images.
+     *
+     * @return references to the file of each image, by identifier of the image (modifiable).
+     */
+    Map&lt;String, String&gt; getImages() {
+<span class="fc" id="L219">        return images;</span>
+    }
+
+    /**
+     * Gets the controllers.
+     *
+     * @return controllers by identifier (modifiable).
+     */
+    Map&lt;String, Controller&gt; getControllers() {
+<span class="fc" id="L228">        return controllers;</span>
+    }
+
+    /**
+     * Gets the sources of the weights of the morph controllers.
+     *
+     * @return where the weights are, by the identifier of the source and by that of its {@code float_array}
+     * (modifiable).
+     */
+    Map&lt;String, MorphWeightSource&gt; getMorphWeightSources() {
+<span class="fc" id="L238">        return morphWeightSources;</span>
+    }
+
+    /**
+     * Gets the geometries.
+     *
+     * @return geometries by identifier, in document order (modifiable).
+     */
+    Map&lt;String, Geometry&gt; getGeometries() {
+<span class="fc" id="L247">        return geometries;</span>
+    }
+
+    /**
+     * Gets the nodes that have an identifier, of the libraries of nodes and of the visual scenes.
+     *
+     * @return nodes by identifier (modifiable).
+     */
+    Map&lt;String, Node&gt; getNodes() {
+<span class="fc" id="L256">        return nodes;</span>
+    }
+
+    /**
+     * Gets the visual scenes.
+     *
+     * @return root nodes of each scene, by identifier of the scene (modifiable).
+     */
+    Map&lt;String, List&lt;Node&gt;&gt; getVisualScenes() {
+<span class="fc" id="L265">        return visualScenes;</span>
+    }
+
+    /**
+     * Gets the cameras.
+     *
+     * @return cameras by identifier (modifiable).
+     */
+    Map&lt;String, Camera&gt; getCameras() {
+<span class="fc" id="L274">        return cameras;</span>
+    }
+
+    /**
+     * Closes the staged meshes and positions of all the geometries. It can be called any number of times.
+     */
+    void closeGeometries() {
+<span class="fc" id="L281">        geometries.values().forEach(Geometry::close);</span>
+<span class="fc" id="L282">    }</span>
+
+    /**
+     * Deletes the staged influences of all the controllers. It can be called any number of times.
+     */
+    void closeControllers() {
+<span class="fc" id="L288">        controllers.values().forEach(Controller::close);</span>
+<span class="fc" id="L289">    }</span>
+
+    /**
+     * Kind of an instance in a node.
+     */
+<span class="fc" id="L294">    enum InstanceKind {</span>
+
+        /**
+         * {@code instance_geometry}.
+         */
+<span class="fc" id="L299">        GEOMETRY,</span>
+
+        /**
+         * {@code instance_controller}.
+         */
+<span class="fc" id="L304">        CONTROLLER,</span>
+
+        /**
+         * {@code instance_node}.
+         */
+<span class="fc" id="L309">        NODE</span>
+    }
+
+    /**
+     * Type of projection of a camera.
+     */
+<span class="fc" id="L315">    enum CameraType {</span>
+
+        /**
+         * {@code perspective}.
+         */
+<span class="fc" id="L320">        PERSPECTIVE,</span>
+
+        /**
+         * {@code orthographic}.
+         */
+<span class="fc" id="L325">        ORTHOGRAPHIC</span>
+    }
+
+    /**
+     * Value of a shading property of an effect.
+     *
+     * @param value   numbers of {@code color} (3 or 4 values) or {@code float} (1 value), or null.
+     * @param texture value of the {@code texture} attribute of a {@code texture} element, or null.
+     * @param param   value of the {@code ref} attribute of a {@code param} element, or null.
+     * @param sid     value of the {@code sid} attribute of the {@code color} or {@code float} element, or null.
+     */
+<span class="fc" id="L336">    record Property(float[] value, String texture, String param, String sid) {</span>
+
+        /**
+         * Creates a property without scoped identifier.
+         *
+         * @param value   numbers, or null.
+         * @param texture value of the {@code texture} attribute, or null.
+         * @param param   value of the {@code ref} attribute, or null.
+         */
+        Property(final float[] value, final String texture, final String param) {
+<span class="fc" id="L346">            this(value, texture, param, null);</span>
+<span class="fc" id="L347">        }</span>
+    }
+
+    /**
+     * Parameter of an effect ({@code newparam}).
+     *
+     * @param value         numbers of a {@code float} or {@code float4}-like parameter, or null.
+     * @param surfaceImage  identifier of the image of a surface ({@code init_from}), or null.
+     * @param samplerSource name of the surface parameter of a sampler, or null.
+     * @param samplerImage  identifier of the image of a sampler of COLLADA 1.5 ({@code instance_image}), or null.
+     */
+<span class="fc" id="L358">    record Param(float[] value, String surfaceImage, String samplerSource, String samplerImage) {</span>
+    }
+
+    /**
+     * Effect of the common profile.
+     *
+     * @param properties shading properties by name: ambient, diffuse, specular, emission, transparent, shininess and
+     *                   transparency.
+     * @param params     parameters by {@code sid}.
+     * @param opaque     value of the {@code opaque} attribute of {@code transparent}, or null.
+     */
+<span class="fc" id="L369">    record Effect(Map&lt;String, Property&gt; properties, Map&lt;String, Param&gt; params, String opaque) {</span>
+    }
+
+    /**
+     * Controller (skin or morph). Closing it deletes the staged influences of its skin.
+     *
+     * @param source    identifier of the source geometry or controller.
+     * @param bindShape bind shape matrix in column-major order, or null if it is the identity.
+     * @param skin      joints and weights of a skin, or null if it is not one, it has neither {@code joints} nor
+     *                  {@code vertex_weights}, or animated reading is not enabled.
+     * @param morph     targets of a morph, or null if it is not one, it has no targets, or animated reading is not
+     *                  enabled.
+     * @param name      name, or null.
+     */
+<span class="fc" id="L383">    record Controller(String source, double[] bindShape, Skin skin, Morph morph, String name)</span>
+            implements AutoCloseable {
+
+        /**
+         * Creates a controller without name.
+         *
+         * @param source    identifier of the source geometry or controller.
+         * @param bindShape bind shape matrix, or null.
+         * @param skin      joints and weights of a skin, or null.
+         * @param morph     targets of a morph, or null.
+         */
+        Controller(final String source, final double[] bindShape, final Skin skin, final Morph morph) {
+<span class="fc" id="L395">            this(source, bindShape, skin, morph, null);</span>
+<span class="fc" id="L396">        }</span>
+
+        /**
+         * Creates a controller that does not deform.
+         *
+         * @param source    identifier of the source geometry or controller.
+         * @param bindShape bind shape matrix, or null.
+         */
+        Controller(final String source, final double[] bindShape) {
+<span class="fc" id="L405">            this(source, bindShape, null, null);</span>
+<span class="fc" id="L406">        }</span>
+
+        @Override
+        public void close() {
+<span class="fc bfc" id="L410" title="All 2 branches covered.">            if (skin != null) {</span>
+<span class="fc" id="L411">                skin.close();</span>
+            }
+<span class="fc" id="L413">        }</span>
+    }
+
+    /**
+     * Skin of a controller. Its influences are in temporary files, indexed by position, which it owns until they are
+     * given to a {@link StagedScene}: closing it deletes them.
+     *
+     * @param joints              names of the joints of the {@code JOINT} input of {@code vertex_weights}.
+     * @param byId                true if the names are identifiers of nodes ({@code IDREF_array}), false if they are
+     *                            scoped identifiers ({@code Name_array}).
+     * @param inverseBindMatrices 16 values for each joint, by columns, in the order of the joints; null for
+     *                            identities.
+     * @param influences          joints and weights of each position. The joint index {@code joints.size()} is the
+     *                            bind shape.
+     * @param positionCount       number of positions that have influences.
+     * @param usesBindShape       true if some position has a weight over 0 for the bind shape, which then needs one
+     *                            more joint.
+     */
+    record Skin(List&lt;String&gt; joints, boolean byId, double[] inverseBindMatrices, Influences influences,
+                long positionCount, boolean usesBindShape) implements AutoCloseable {
+
+        /**
+         * Copies the names of the joints.
+         */
+<span class="fc" id="L437">        Skin {</span>
+<span class="fc" id="L438">            joints = List.copyOf(joints);</span>
+<span class="fc" id="L439">        }</span>
+
+        @Override
+        public void close() {
+<span class="fc" id="L443">            influences.joints().close();</span>
+<span class="fc" id="L444">            influences.weights().close();</span>
+<span class="fc" id="L445">        }</span>
+    }
+
+    /**
+     * Morph of a controller.
+     *
+     * @param relative true if the method is {@code RELATIVE}, false if it is {@code NORMALIZED}.
+     * @param targets  identifiers of the target geometries.
+     * @param weights  weight of each target.
+     */
+    record Morph(boolean relative, List&lt;String&gt; targets, double[] weights) {
+
+        /**
+         * Copies the identifiers of the targets.
+         */
+<span class="fc" id="L460">        Morph {</span>
+<span class="fc" id="L461">            targets = List.copyOf(targets);</span>
+<span class="fc" id="L462">        }</span>
+    }
+
+    /**
+     * Source of the weights of a morph controller: the weight {@code i} is the value {@code offset + i * stride} of
+     * its {@code float_array}.
+     *
+     * @param controller identifier of the controller.
+     * @param offset     offset of the accessor.
+     * @param stride     stride of the accessor.
+     * @param count      number of weights.
+     */
+<span class="fc" id="L474">    record MorphWeightSource(String controller, int offset, int stride, int count) {</span>
+    }
+
+    /**
+     * Geometry whose mesh is staged.
+     *
+     * @param name      name, or null.
+     * @param meshes    staged meshes, whose keys are the symbols of the materials. There are several if the primitives
+     *                  have different inputs. They are closed by {@link StagedScene} once they are part of it.
+     * @param positions mesh that holds the positions of the {@code vertices} element: one of {@code meshes}, or one
+     *                  without primitives. It is null without {@code vertices} positions, and when animated reading is
+     *                  not enabled.
+     */
+<span class="fc" id="L487">    record Geometry(String name, List&lt;StagedMesh&lt;String&gt;&gt; meshes, StagedMesh&lt;String&gt; positions)</span>
+            implements AutoCloseable {
+
+        /**
+         * Creates a geometry without its positions apart.
+         *
+         * @param name   name, or null.
+         * @param meshes staged meshes.
+         */
+        Geometry(final String name, final List&lt;StagedMesh&lt;String&gt;&gt; meshes) {
+<span class="fc" id="L497">            this(name, meshes, null);</span>
+<span class="fc" id="L498">        }</span>
+
+        @Override
+        public void close() {
+<span class="fc" id="L502">            meshes.forEach(StagedMesh::close);</span>
+<span class="fc bfc" id="L503" title="All 2 branches covered.">            if (positions != null) {</span>
+<span class="fc" id="L504">                positions.close();</span>
+            }
+<span class="fc" id="L506">        }</span>
+
+        /**
+         * Gets the positions of the {@code vertices} element.
+         *
+         * @return staged positions, or null.
+         */
+        StagedArray stagedPositions() {
+<span class="fc bfc" id="L514" title="All 2 branches covered.">            return positions != null ? positions.getPositions() : null;</span>
+        }
+    }
+
+    /**
+     * Instance of a geometry, controller or node.
+     *
+     * @param kind     kind.
+     * @param target   identifier of the instanced element.
+     * @param bindings identifiers of the materials by symbol, from {@code bind_material}.
+     * @param skeletons identifiers of the nodes of the {@code skeleton} elements of a controller. It is empty unless
+     *                  animated reading is enabled.
+     */
+    record NodeInstance(InstanceKind kind, String target, Map&lt;String, String&gt; bindings, List&lt;String&gt; skeletons) {
+
+        /**
+         * Copies the identifiers of the skeletons.
+         */
+<span class="fc" id="L532">        NodeInstance {</span>
+<span class="fc" id="L533">            skeletons = List.copyOf(skeletons);</span>
+<span class="fc" id="L534">        }</span>
+
+        /**
+         * Creates an instance without skeletons.
+         *
+         * @param kind     kind.
+         * @param target   identifier of the instanced element.
+         * @param bindings identifiers of the materials by symbol.
+         */
+        NodeInstance(final InstanceKind kind, final String target, final Map&lt;String, String&gt; bindings) {
+<span class="fc" id="L544">            this(kind, target, bindings, List.of());</span>
+<span class="fc" id="L545">        }</span>
+    }
+
+    /**
+     * Node of the scene graph.
+     *
+     * @param id            identifier, or null.
+     * @param name          name, or null.
+     * @param matrix        local matrix in column-major order, composed from its transformations in order.
+     * @param operations    transformations in order, named after their {@code sid}, with angles in radians. It is
+     *                      empty unless animated reading is enabled.
+     * @param nullRotations values as read (axis and angle in degrees) of the {@code rotate} elements whose axis
+     *                      cannot be normalised, by their position in {@code operations}, where they are a rotation of
+     *                      0 around X.
+     * @param instances     instances of geometries, controllers and nodes.
+     * @param cameras       identifiers of the instanced cameras. It is empty unless animated reading is enabled.
+     * @param children      child nodes.
+     * @param sid           scoped identifier, or null.
+     */
+    record Node(String id, String name, double[] matrix, List&lt;TransformOperation&gt; operations,
+                Map&lt;Integer, double[]&gt; nullRotations, List&lt;NodeInstance&gt; instances, List&lt;String&gt; cameras,
+                List&lt;Node&gt; children, String sid) {
+
+        /**
+         * Copies the collections of what is only kept for an animated reading.
+         */
+<span class="fc" id="L571">        Node {</span>
+<span class="fc" id="L572">            operations = List.copyOf(operations);</span>
+<span class="fc" id="L573">            nullRotations = Map.copyOf(nullRotations);</span>
+<span class="fc" id="L574">            cameras = List.copyOf(cameras);</span>
+<span class="fc" id="L575">        }</span>
+
+        /**
+         * Creates a node without scoped identifier.
+         *
+         * @param id            identifier, or null.
+         * @param name          name, or null.
+         * @param matrix        local matrix.
+         * @param operations    transformations in order.
+         * @param nullRotations values of the rotations without axis.
+         * @param instances     instances.
+         * @param cameras       identifiers of the cameras.
+         * @param children      child nodes.
+         */
+        // it keeps the components of the node that had no scoped identifier, one more than the rule allows
+        @SuppressWarnings(&quot;checkstyle:ParameterNumber&quot;)
+        Node(final String id, final String name, final double[] matrix, final List&lt;TransformOperation&gt; operations,
+             final Map&lt;Integer, double[]&gt; nullRotations, final List&lt;NodeInstance&gt; instances,
+             final List&lt;String&gt; cameras, final List&lt;Node&gt; children) {
+<span class="fc" id="L594">            this(id, name, matrix, operations, nullRotations, instances, cameras, children, null);</span>
+<span class="fc" id="L595">        }</span>
+    }
+
+    /**
+     * Value of a parameter of a camera.
+     *
+     * @param value number, as read: angles are in degrees.
+     * @param sid   value of the {@code sid} attribute, or null.
+     */
+<span class="fc" id="L604">    record CameraValue(double value, String sid) {</span>
+    }
+
+    /**
+     * Camera. Its values are not checked.
+     *
+     * @param name   name, or null.
+     * @param type   type of projection.
+     * @param values values that the projection has, by the name of their element: {@link #XFOV}, {@link #YFOV},
+     *               {@link #XMAG}, {@link #YMAG}, {@link #ASPECT_RATIO}, {@link #ZNEAR} and {@link #ZFAR}.
+     */
+    record Camera(String name, CameraType type, Map&lt;String, CameraValue&gt; values) {
+
+        /**
+         * Name of the element of the horizontal field of view.
+         */
+        static final String XFOV = &quot;xfov&quot;;
+
+        /**
+         * Name of the element of the vertical field of view.
+         */
+        static final String YFOV = &quot;yfov&quot;;
+
+        /**
+         * Name of the element of the horizontal magnification.
+         */
+        static final String XMAG = &quot;xmag&quot;;
+
+        /**
+         * Name of the element of the vertical magnification.
+         */
+        static final String YMAG = &quot;ymag&quot;;
+
+        /**
+         * Name of the element of the aspect ratio.
+         */
+        static final String ASPECT_RATIO = &quot;aspect_ratio&quot;;
+
+        /**
+         * Name of the element of the near plane.
+         */
+        static final String ZNEAR = &quot;znear&quot;;
+
+        /**
+         * Name of the element of the far plane.
+         */
+        static final String ZFAR = &quot;zfar&quot;;
+
+        /**
+         * Copies the values.
+         */
+<span class="fc" id="L655">        Camera {</span>
+<span class="fc" id="L656">            values = Map.copyOf(values);</span>
+<span class="fc" id="L657">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

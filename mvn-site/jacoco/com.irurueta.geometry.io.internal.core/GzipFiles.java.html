@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GzipFiles.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">GzipFiles.java</span></div><h1>GzipFiles.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import java.io.BufferedInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.util.Arrays;
+import java.util.zip.GZIPInputStream;
+
+/**
+ * Utilities to handle gzip compressed files (one or several concatenated members) without loading them in memory:
+ * detection of the gzip signature, reading of the first decompressed bytes and decompression to a temporary file in
+ * blocks.
+ */
+public final class GzipFiles {
+
+    /**
+     * Mask to read a byte as unsigned.
+     */
+    private static final int BYTE_MASK = 0xFF;
+
+    /**
+     * First byte of the gzip signature.
+     */
+    private static final int MAGIC_1 = 0x1F;
+
+    /**
+     * Second byte of the gzip signature.
+     */
+    private static final int MAGIC_2 = 0x8B;
+
+    /**
+     * Size of the blocks used to copy data.
+     */
+    private static final int BLOCK_SIZE = 64 * 1024;
+
+    /**
+     * Prefix of the temporary files.
+     */
+    private static final String PREFIX = &quot;gzip-&quot;;
+
+    /**
+     * Suffix of the temporary files.
+     */
+    private static final String SUFFIX = &quot;.tmp&quot;;
+
+    /**
+     * Constructor to prevent instantiation.
+     */
+    private GzipFiles() {
+    }
+
+    /**
+     * Indicates whether the given first bytes of a file start with the gzip signature.
+     *
+     * @param head first bytes of a file.
+     * @return true if it is gzip data, false otherwise (also when there are fewer than 2 bytes).
+     */
+    public static boolean isGzip(final byte[] head) {
+<span class="fc bfc" id="L80" title="All 8 branches covered.">        return head != null &amp;&amp; head.length &gt;= 2</span>
+                &amp;&amp; (head[0] &amp; BYTE_MASK) == MAGIC_1 &amp;&amp; (head[1] &amp; BYTE_MASK) == MAGIC_2;
+    }
+
+    /**
+     * Reads the first bytes of the decompressed content of a file.
+     *
+     * @param file      gzip file.
+     * @param maxLength maximum number of bytes to read.
+     * @return decompressed bytes (fewer than requested if the content is shorter), or an empty array when the file
+     * cannot be read, is not gzip or is not valid.
+     */
+    public static byte[] readHead(final File file, final int maxLength) {
+<span class="fc" id="L93">        try (var in = new GZIPInputStream(new FileInputStream(file), BLOCK_SIZE)) {</span>
+<span class="fc" id="L94">            final var buffer = new byte[Math.max(maxLength, 0)];</span>
+<span class="fc" id="L95">            var total = 0;</span>
+<span class="fc bfc" id="L96" title="All 2 branches covered.">            while (total &lt; buffer.length) {</span>
+<span class="fc" id="L97">                final var n = in.read(buffer, total, buffer.length - total);</span>
+<span class="fc bfc" id="L98" title="All 2 branches covered.">                if (n &lt; 0) {</span>
+<span class="fc" id="L99">                    break;</span>
+                }
+<span class="fc" id="L101">                total += n;</span>
+<span class="fc" id="L102">            }</span>
+<span class="fc bfc" id="L103" title="All 2 branches covered.">            return total == buffer.length ? buffer : Arrays.copyOf(buffer, total);</span>
+<span class="fc" id="L104">        } catch (final IOException e) {</span>
+<span class="fc" id="L105">            return new byte[0];</span>
+        }
+    }
+
+    /**
+     * Decompresses a gzip file into a new temporary file, in blocks. The caller must delete the result.
+     *
+     * @param file     gzip file.
+     * @param maxBytes maximum number of decompressed bytes allowed.
+     * @return temporary file with the decompressed content.
+     * @throws GeometryDataException if the file is not gzip, is truncated or corrupted, exceeds the limit or cannot be
+     *                         read or written.
+     */
+    public static File decompress(final File file, final long maxBytes) throws GeometryDataException {
+<span class="fc" id="L119">        File result = null;</span>
+<span class="fc" id="L120">        var success = false;</span>
+<span class="fc" id="L121">        try (InputStream in = new GZIPInputStream(new BufferedInputStream(new FileInputStream(file), BLOCK_SIZE),</span>
+                BLOCK_SIZE)) {
+<span class="fc" id="L123">            result = Files.createTempFile(PREFIX, SUFFIX).toFile();</span>
+<span class="fc" id="L124">            try (OutputStream out = new FileOutputStream(result)) {</span>
+<span class="fc" id="L125">                final var buffer = new byte[BLOCK_SIZE];</span>
+<span class="fc" id="L126">                var total = 0L;</span>
+                int n;
+<span class="fc bfc" id="L128" title="All 2 branches covered.">                while ((n = in.read(buffer)) &gt;= 0) {</span>
+<span class="fc" id="L129">                    total += n;</span>
+<span class="fc bfc" id="L130" title="All 2 branches covered.">                    if (total &gt; maxBytes) {</span>
+<span class="fc" id="L131">                        throw new GeometryDataException(&quot;Decompressed size exceeds the limit of &quot; + maxBytes</span>
+                                + &quot; bytes&quot;);
+                    }
+<span class="fc" id="L134">                    out.write(buffer, 0, n);</span>
+                }
+            }
+<span class="fc" id="L137">            success = true;</span>
+<span class="fc" id="L138">            return result;</span>
+<span class="fc" id="L139">        } catch (final IOException e) {</span>
+<span class="fc" id="L140">            throw new GeometryDataException(&quot;Invalid, truncated or corrupted gzip file&quot;, e);</span>
+        } finally {
+<span class="fc bfc" id="L142" title="All 4 branches covered.">            if (!success &amp;&amp; result != null) {</span>
+<span class="fc" id="L143">                deleteQuietly(result);</span>
+            }
+        }
+    }
+
+    /**
+     * Deletes a file, ignoring any failure so that the original error is the one reported.
+     *
+     * @param file file to be deleted.
+     * @return true if the file was deleted, false if it did not exist or could not be deleted.
+     */
+    private static boolean deleteQuietly(final File file) {
+        try {
+<span class="fc" id="L156">            return Files.deleteIfExists(file.toPath());</span>
+<span class="nc" id="L157">        } catch (final IOException e) {</span>
+<span class="nc" id="L158">            return false;</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

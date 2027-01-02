@@ -1,0 +1,574 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>USDAModel.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.usd</a> &gt; <span class="el_source">USDAModel.java</span></div><h1>USDAModel.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.usd;
+
+import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.PrimitiveType;
+import com.irurueta.geometry.io.Scene;
+import com.irurueta.geometry.io.Texture;
+import com.irurueta.geometry.io.USDUpAxis;
+import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import com.irurueta.geometry.io.internal.core.StagedDeformation;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * What {@link USDASceneReader} found in a USDA layer: its structure and the positions of the data that was staged, never
+ * the data. The arrays that grow with the geometry (positions, normals, texture coordinates, colours, extra attributes
+ * and indices) were written, in little-endian, to the temporary file of a {@link ChunkStaging}, and a
+ * {@link StagedArray} only holds where each one is. Floats take {@link Float#BYTES} bytes and integers
+ * {@link Integer#BYTES} bytes.
+ * &lt;p&gt;
+ * Materials are small, so they are built in memory: {@link #getMaterials()} has one {@link Material} for each
+ * {@code Material} prim that a geometry prim uses, shared by all of its prims, and {@link #getNetworks()} keeps the
+ * shader networks they were built from.
+ * &lt;p&gt;
+ * An animated reading also writes the time samples of points and normals in the temporary file of a second staging.
+ * Instances own the temporary files, which are deleted by {@link #close()}.
+ */
+public final class USDAModel implements AutoCloseable {
+
+    /**
+     * Unit of the coordinates.
+     */
+    private final double metersPerUnit;
+
+    /**
+     * Axis that points up.
+     */
+    private final USDUpAxis upAxis;
+
+    /**
+     * Geometry prims, in the order of the layer.
+     */
+    private final List&lt;Primitive&gt; primitives;
+
+    /**
+     * Shader networks of the material prims, in the order of the layer.
+     */
+    private final List&lt;Network&gt; networks;
+
+    /**
+     * Materials by the path of their prim.
+     */
+    private final Map&lt;String, Material&gt; materials;
+
+    /**
+     * Asset paths of the images used by the textures, each one once, in the order they are found.
+     */
+    private final List&lt;String&gt; images;
+
+    /**
+     * Staging with the arrays.
+     */
+    private final ChunkStaging staging;
+
+    /**
+     * Staging with the frames of points and normals, or null if there are none or it has been handed over.
+     */
+    private ChunkStaging frames;
+
+    /**
+     * What an animated reading keeps to build the scene, or null for a static one.
+     */
+    private USDAStructure structure;
+
+    /**
+     * Deletes the temporary files of the deformations.
+     */
+<span class="fc" id="L95">    private final List&lt;Runnable&gt; resources = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Scene of an animated reading, or null if it has not been built.
+     */
+    private Scene scene;
+
+    /**
+     * Binding of each primitive to the scene, empty if it has not been built.
+     */
+<span class="fc" id="L105">    private List&lt;Binding&gt; bindings = List.of();</span>
+
+    /**
+     * Constructor.
+     *
+     * @param metersPerUnit unit of the coordinates in meters.
+     * @param upAxis        axis that points up.
+     * @param primitives    geometry prims.
+     * @param networks      shader networks.
+     * @param materials     materials by the path of their prim.
+     * @param images        asset paths of the images.
+     * @param staging       finished staging that holds the arrays, whose temporary file is owned by the model.
+     * @throws NullPointerException if any argument is {@code null}.
+     */
+    USDAModel(final double metersPerUnit, final USDUpAxis upAxis, final List&lt;Primitive&gt; primitives,
+              final List&lt;Network&gt; networks, final Map&lt;String, Material&gt; materials, final List&lt;String&gt; images,
+<span class="fc" id="L121">              final ChunkStaging staging) {</span>
+<span class="fc" id="L122">        this.metersPerUnit = metersPerUnit;</span>
+<span class="fc" id="L123">        this.upAxis = Objects.requireNonNull(upAxis, &quot;upAxis is required&quot;);</span>
+<span class="fc" id="L124">        this.primitives = List.copyOf(primitives);</span>
+<span class="fc" id="L125">        this.networks = List.copyOf(networks);</span>
+<span class="fc" id="L126">        this.materials = Map.copyOf(materials);</span>
+<span class="fc" id="L127">        this.images = List.copyOf(images);</span>
+<span class="fc" id="L128">        this.staging = Objects.requireNonNull(staging, &quot;staging is required&quot;);</span>
+<span class="fc" id="L129">    }</span>
+
+    /**
+     * Deletes the temporary file with the arrays, that of the frames unless it has been handed over, and those of the
+     * deformations of the scene.
+     */
+    @Override
+    public void close() {
+<span class="fc" id="L137">        resources.forEach(Runnable::run);</span>
+<span class="fc" id="L138">        resources.clear();</span>
+<span class="fc" id="L139">        staging.close();</span>
+<span class="fc bfc" id="L140" title="All 2 branches covered.">        if (frames != null) {</span>
+<span class="fc" id="L141">            frames.close();</span>
+<span class="fc" id="L142">            frames = null;</span>
+        }
+<span class="fc" id="L144">    }</span>
+
+    /**
+     * Gets the unit of the coordinates.
+     *
+     * @return meters for each unit.
+     */
+    public double getMetersPerUnit() {
+<span class="fc" id="L152">        return metersPerUnit;</span>
+    }
+
+    /**
+     * Gets the axis that points up.
+     *
+     * @return up axis.
+     */
+    public USDUpAxis getUpAxis() {
+<span class="fc" id="L161">        return upAxis;</span>
+    }
+
+    /**
+     * Gets the geometry prims.
+     *
+     * @return the prims, in the order of the layer.
+     */
+    public List&lt;Primitive&gt; getPrimitives() {
+<span class="fc" id="L170">        return primitives;</span>
+    }
+
+    /**
+     * Gets the materials that geometry prims use. A prim that uses none of them has no entry for its material path
+     * (see {@link Primitive#materialPath()}).
+     *
+     * @return materials by the path of their prim.
+     */
+    public Map&lt;String, Material&gt; getMaterials() {
+<span class="fc" id="L180">        return materials;</span>
+    }
+
+    /**
+     * Gets the asset paths of the images that the textures of the materials read.
+     *
+     * @return asset paths, each one once. The identifier of the {@link Texture} of an image is its position.
+     */
+    public List&lt;String&gt; getImages() {
+<span class="fc" id="L189">        return images;</span>
+    }
+
+    /**
+     * Gets the staging that holds the arrays. It has been finished, so {@link ChunkStaging#openFileAccess()} can read
+     * it.
+     *
+     * @return the staging.
+     */
+    public ChunkStaging getStaging() {
+<span class="fc" id="L199">        return staging;</span>
+    }
+
+    /**
+     * Gets the scene of an animated reading.
+     *
+     * @return scene built by {@link USDASceneBuilder#build(USDAModel)}, or null if it has not been built.
+     */
+    public Scene getScene() {
+<span class="fc" id="L208">        return scene;</span>
+    }
+
+    /**
+     * Gets the binding of a primitive to the scene.
+     *
+     * @param primitive position of the primitive in {@link #getPrimitives()}.
+     * @return binding, or null if the scene has not been built.
+     * @throws IndexOutOfBoundsException if the scene has been built and there is no primitive at that position.
+     */
+    public Binding getBinding(final int primitive) {
+<span class="fc bfc" id="L219" title="All 2 branches covered.">        return scene != null ? bindings.get(primitive) : null;</span>
+    }
+
+    /**
+     * Gets the shader networks of the {@code Material} prims.
+     *
+     * @return the networks, in the order of the layer.
+     */
+    List&lt;Network&gt; getNetworks() {
+<span class="fc" id="L228">        return networks;</span>
+    }
+
+    /**
+     * Gets the staging that holds the frames of the points and normals of an animated reading, which has been finished.
+     *
+     * @return the staging, or null if no prim has frames or it has been handed over.
+     */
+    ChunkStaging getFrames() {
+<span class="fc" id="L237">        return frames;</span>
+    }
+
+    /**
+     * Hands over the staging of the frames, so that {@link #close()} no longer deletes its file: the caller has to
+     * close it.
+     *
+     * @return the staging, or null if no prim has frames or it had already been handed over.
+     */
+    ChunkStaging takeFrames() {
+<span class="fc" id="L247">        final var result = frames;</span>
+<span class="fc" id="L248">        frames = null;</span>
+<span class="fc" id="L249">        return result;</span>
+    }
+
+    /**
+     * Gets what an animated reading keeps to build the scene.
+     *
+     * @return structure of the layer, or null if it was read as static.
+     */
+    USDAStructure getStructure() {
+<span class="fc" id="L258">        return structure;</span>
+    }
+
+    /**
+     * Sets what an animated reading keeps to build the scene.
+     *
+     * @param newStructure structure of the layer.
+     */
+    void setStructure(final USDAStructure newStructure) {
+<span class="fc" id="L267">        structure = newStructure;</span>
+<span class="fc" id="L268">    }</span>
+
+    /**
+     * Sets the staging of the frames, which is then owned by the model.
+     *
+     * @param newFrames finished staging.
+     */
+    void setFrames(final ChunkStaging newFrames) {
+<span class="fc" id="L276">        frames = newFrames;</span>
+<span class="fc" id="L277">    }</span>
+
+    /**
+     * Sets the scene of an animated reading.
+     *
+     * @param newScene    scene.
+     * @param newBindings binding of each primitive, in the order of {@link #getPrimitives()}.
+     */
+    void setScene(final Scene newScene, final List&lt;Binding&gt; newBindings) {
+<span class="fc" id="L286">        bindings = List.copyOf(newBindings);</span>
+<span class="fc" id="L287">        scene = newScene;</span>
+<span class="fc" id="L288">    }</span>
+
+    /**
+     * Keeps a resource that {@link #close()} must release.
+     *
+     * @param closer releases the resource.
+     */
+    void addResource(final Runnable closer) {
+<span class="fc" id="L296">        resources.add(closer);</span>
+<span class="fc" id="L297">    }</span>
+
+    /**
+     * How a primitive belongs to the scene.
+     *
+     * @param node        node of its prim in the scene.
+     * @param deformation skin and blend shapes that deform it, or null if nothing does. Its files are deleted by
+     *                    {@link USDAModel#close()}.
+     */
+<span class="fc" id="L306">    public record Binding(int node, StagedDeformation deformation) {</span>
+    }
+
+    /**
+     * How the elements of an array are assigned to a prim. {@code varying} is read as {@link #VERTEX}.
+     */
+<span class="fc" id="L312">    public enum Interpolation {</span>
+
+        /**
+         * One element for each point.
+         */
+<span class="fc" id="L317">        VERTEX,</span>
+
+        /**
+         * One element for each corner of the faces of a mesh.
+         */
+<span class="fc" id="L322">        FACE_VARYING,</span>
+
+        /**
+         * One element for each face of a mesh or segment of a curve.
+         */
+<span class="fc" id="L327">        UNIFORM,</span>
+
+        /**
+         * One element for the whole prim.
+         */
+<span class="fc" id="L332">        CONSTANT</span>
+    }
+
+    /**
+     * Position of an array in the staging.
+     *
+     * @param offset        position in bytes of the first value.
+     * @param count         number of values (floats or integers, tuples flattened).
+     * @param components    number of values of each element: 1 for scalars, 2 for texture coordinates and 3 for
+     *                      positions, normals and colours.
+     * @param interpolation how the elements are assigned to the prim. An array of points is never
+     *                      {@link Interpolation#UNIFORM} nor {@link Interpolation#FACE_VARYING}, and one of curves is
+     *                      never {@link Interpolation#FACE_VARYING}.
+     * @param indices       integers that give the element of each point, corner or face of an indexed primvar, or null if
+     *                      it is not indexed. A constant array is never indexed.
+     */
+<span class="fc" id="L348">    public record StagedArray(long offset, long count, int components, Interpolation interpolation,</span>
+                              StagedArray indices) {
+
+        /**
+         * Constructor of an array that is not indexed, with one element for each vertex or one for the whole prim.
+         *
+         * @param offset     position in bytes of the first value.
+         * @param count      number of values.
+         * @param components number of values of each element.
+         * @param constant   true if the array has one element for the whole prim.
+         */
+        public StagedArray(final long offset, final long count, final int components, final boolean constant) {
+<span class="fc bfc" id="L360" title="All 2 branches covered.">            this(offset, count, components, constant ? Interpolation.CONSTANT : Interpolation.VERTEX, null);</span>
+<span class="fc" id="L361">        }</span>
+
+        /**
+         * Tells whether the array has one element for the whole prim, to be expanded when the chunk is built.
+         *
+         * @return true if the interpolation is constant.
+         */
+        public boolean constant() {
+<span class="fc bfc" id="L369" title="All 2 branches covered.">            return interpolation == Interpolation.CONSTANT;</span>
+        }
+
+        /**
+         * Gets the number of elements.
+         *
+         * @return number of values divided by the components of each element.
+         */
+        long elements() {
+<span class="fc" id="L378">            return count / components;</span>
+        }
+    }
+
+    /**
+     * A time sample of the points or normals of a prim, whose values are in the staging of the frames: x, y and z of
+     * each element, as little-endian floats.
+     *
+     * @param time     time code of the sample, which is finite.
+     * @param offset   position in bytes of the first value, a multiple of the size of an element.
+     * @param elements number of elements.
+     */
+<span class="fc" id="L390">    record Frame(double time, long offset, long elements) {</span>
+    }
+
+    /**
+     * Subset of the faces of a mesh that has its own material.
+     *
+     * @param offset       position in bytes of the face indices, which are integers lower than the number of faces.
+     * @param count        number of face indices.
+     * @param ascending    true if the face indices never decrease.
+     * @param materialPath path of the material, or null if the faces of the subset only show their vertex colours.
+     */
+<span class="fc" id="L401">    public record MaterialSubset(long offset, long count, boolean ascending, String materialPath) {</span>
+    }
+
+    /**
+     * Topology of a prim that cannot be turned into chunks directly: a mesh with faces that are not triangles, that is
+     * left-handed or has material subsets, or any prim with indexed, {@code uniform} or {@code faceVarying} arrays.
+     *
+     * @param countsOffset position in bytes of {@code faceVertexCounts}, one integer for each face, or -1 if the prim is
+     *                     not a mesh.
+     * @param faces        number of faces of a mesh or of segments of a curve, or 0 for points. Faces with fewer than 3
+     *                     corners are counted.
+     * @param corners      number of corners of the faces of a mesh, those of faces with fewer than 3 included, or number
+     *                     of points of the other prims.
+     * @param triangles    number of triangles of the faces of a mesh, or 0 for the other prims.
+     * @param leftHanded   true if the faces of the mesh are left-handed.
+     * @param subsets      material subsets, in the order of the layer. A face in several of them gets the first one.
+     */
+    public record Topology(long countsOffset, long faces, long corners, long triangles, boolean leftHanded,
+                           List&lt;MaterialSubset&gt; subsets) {
+
+        /**
+         * Constructor that copies the list of subsets.
+         */
+<span class="fc" id="L424">        public Topology {</span>
+<span class="fc" id="L425">            subsets = List.copyOf(subsets);</span>
+<span class="fc" id="L426">        }</span>
+    }
+
+    /**
+     * Extra attribute of a prim, from a primvar that is not one of the standard ones.
+     *
+     * @param name  name of the primvar without {@code primvars:}.
+     * @param array position of its values.
+     */
+<span class="fc" id="L435">    public record NamedArray(String name, StagedArray array) {</span>
+    }
+
+    /**
+     * Geometry prim: a {@code Mesh}, a {@code Points} or a linear {@code BasisCurves}.
+     *
+     * @param type                          type of the primitives. Lines have two points for each segment and no
+     *                                      indices.
+     * @param path                          path of the prim.
+     * @param name                          name of the chunk: the display name of the prim, or its name.
+     * @param transform                     4x4 matrix with column vectors in column-major order that takes the points to
+     *                                      the root of the layer, or null if it is the identity.
+     * @param points                        positions.
+     * @param normals                       normals, or null.
+     * @param textureCoordinates            first set of texture coordinates ({@code primvars:st}), or null.
+     * @param secondTextureCoordinates      second set of texture coordinates ({@code primvars:st1}), or null.
+     * @param colors                        {@code primvars:displayColor}, or null.
+     * @param opacities                     {@code primvars:displayOpacity}, or null.
+     * @param indices                       {@code faceVertexIndices} of a mesh, or null.
+     * @param attributes                    other float primvars.
+     * @param materialPath                  path of the material that it is bound to, or null if it has none.
+     * @param doubleSided                   true if the prim is double sided.
+     * @param topology                      description of the general topology, or null if the arrays can be turned into
+     *                                      chunks directly: the faces are triangles and right-handed, there are no
+     *                                      subsets and no array is indexed, {@code uniform} or {@code faceVarying}.
+     */
+    public record Primitive(PrimitiveType type, String path, String name, double[] transform, StagedArray points,
+                     StagedArray normals, StagedArray textureCoordinates, StagedArray secondTextureCoordinates,
+                     StagedArray colors, StagedArray opacities, StagedArray indices, List&lt;NamedArray&gt; attributes,
+                     String materialPath, boolean doubleSided, Topology topology) {
+
+        /**
+         * Constructor that copies the list of attributes and the matrix.
+         */
+<span class="fc" id="L469">        public Primitive {</span>
+<span class="fc" id="L470">            attributes = List.copyOf(attributes);</span>
+<span class="fc bfc" id="L471" title="All 2 branches covered.">            transform = transform != null ? transform.clone() : null;</span>
+<span class="fc" id="L472">        }</span>
+
+        /**
+         * Constructor of a prim without general topology.
+         *
+         * @param type                     type of the primitives.
+         * @param path                     path of the prim.
+         * @param name                     name of the chunk.
+         * @param transform                transform, or null.
+         * @param points                   positions.
+         * @param normals                  normals, or null.
+         * @param textureCoordinates       first set of texture coordinates, or null.
+         * @param secondTextureCoordinates second set of texture coordinates, or null.
+         * @param colors                   colours, or null.
+         * @param opacities                opacities, or null.
+         * @param indices                  indices of the faces, or null.
+         * @param attributes               other primvars.
+         * @param materialPath             path of the material, or null.
+         * @param doubleSided              true if the prim is double sided.
+         */
+        // the parameters are the components of the record that a prim without general topology has
+        @SuppressWarnings(&quot;checkstyle:ParameterNumber&quot;)
+        public Primitive(final PrimitiveType type, final String path, final String name, final double[] transform,
+                         final StagedArray points, final StagedArray normals, final StagedArray textureCoordinates,
+                         final StagedArray secondTextureCoordinates, final StagedArray colors,
+                         final StagedArray opacities, final StagedArray indices, final List&lt;NamedArray&gt; attributes,
+                         final String materialPath, final boolean doubleSided) {
+<span class="fc" id="L499">            this(type, path, name, transform, points, normals, textureCoordinates, secondTextureCoordinates, colors,</span>
+                    opacities, indices, attributes, materialPath, doubleSided, null);
+<span class="fc" id="L501">        }</span>
+
+        /**
+         * Gets the number of vertices.
+         *
+         * @return number of points.
+         */
+        public long vertexCount() {
+<span class="fc" id="L509">            return points.elements();</span>
+        }
+    }
+
+    /**
+     * Shader prim.
+     *
+     * @param path        path of the prim.
+     * @param id          {@code info:id}, or null.
+     * @param values      values of the inputs (without {@code inputs:}), as given by {@link USDAParser}.
+     * @param connections paths of the outputs that the inputs read (without {@code inputs:}), such as
+     *                    {@code /Root/Mat/Tex.outputs:rgb}.
+     * @param samples     time samples of the inputs (without {@code inputs:}): all of them for the inputs that can be
+     *                    animated when the reading is animated, or else only the earliest one.
+     */
+    record Shader(String path, String id, Map&lt;String, Object&gt; values, Map&lt;String, String&gt; connections,
+                  Map&lt;String, USDASamples&gt; samples) {
+
+        /**
+         * Constructor that copies the maps.
+         */
+<span class="fc" id="L530">        Shader {</span>
+<span class="fc" id="L531">            values = Map.copyOf(values);</span>
+<span class="fc" id="L532">            connections = Map.copyOf(connections);</span>
+<span class="fc" id="L533">            samples = Map.copyOf(samples);</span>
+<span class="fc" id="L534">        }</span>
+
+        /**
+         * Gets the value of an input.
+         *
+         * @param input name of the input without {@code inputs:}.
+         * @return its default value, or that of its earliest sample if it has no default, in the form in which the
+         * parser gives default values; or null if it has neither or that sample is blocked.
+         */
+        Object value(final String input) {
+<span class="fc" id="L544">            final var value = values.get(input);</span>
+<span class="fc" id="L545">            final var inputSamples = samples.get(input);</span>
+<span class="pc bpc" id="L546" title="1 of 6 branches missed.">            if (value != null || inputSamples == null || inputSamples.isEmpty()) {</span>
+<span class="fc" id="L547">                return value;</span>
+            }
+<span class="fc" id="L549">            final var numbers = inputSamples.valuesAt(0);</span>
+<span class="pc bpc" id="L550" title="1 of 2 branches missed.">            if (numbers == null) {</span>
+<span class="nc" id="L551">                return inputSamples.tokenAt(0);</span>
+            }
+<span class="fc bfc" id="L553" title="All 2 branches covered.">            return numbers.length == 1 ? (Object) numbers[0] : Arrays.stream(numbers).boxed().toList();</span>
+        }
+    }
+
+    /**
+     * Shader network of a {@code Material} prim.
+     *
+     * @param path    path of the prim.
+     * @param surface path of the shader that {@code outputs:surface} reads, or null.
+     * @param shaders shaders of the material by path.
+     */
+    record Network(String path, String surface, Map&lt;String, Shader&gt; shaders) {
+
+        /**
+         * Constructor that copies the map.
+         */
+<span class="fc" id="L569">        Network {</span>
+<span class="fc" id="L570">            shaders = Map.copyOf(shaders);</span>
+<span class="fc" id="L571">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

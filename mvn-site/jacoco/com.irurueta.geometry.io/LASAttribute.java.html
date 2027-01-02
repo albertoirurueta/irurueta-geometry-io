@@ -1,0 +1,102 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>LASAttribute.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">LASAttribute.java</span></div><h1>LASAttribute.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import java.util.Locale;
+
+/**
+ * Per point values of a LAS file that a reader can expose as extra vertex attributes (and that a writer can store).
+ * &lt;p&gt;
+ * The name of each attribute is the name of the value in lower case, see {@link #getAttributeName()}. The values are
+ * stored as {@code float}, so {@link #GPS_TIME} loses precision.
+ */
+<span class="fc" id="L26">public enum LASAttribute {</span>
+
+    /**
+     * Pulse return magnitude (raw, from 0 to 65535).
+     */
+<span class="fc" id="L31">    INTENSITY,</span>
+
+    /**
+     * Pulse return number of a given output pulse.
+     */
+<span class="fc" id="L36">    RETURN_NUMBER,</span>
+
+    /**
+     * Total number of returns of a given pulse.
+     */
+<span class="fc" id="L41">    NUMBER_OF_RETURNS,</span>
+
+    /**
+     * Classification (5 bits in record formats 0 to 5, 8 bits in formats 6 to 10).
+     */
+<span class="fc" id="L46">    CLASSIFICATION,</span>
+
+    /**
+     * Scan angle in degrees (the rank in record formats 0 to 5, the stored value times 0.006 in formats 6 to 10).
+     */
+<span class="fc" id="L51">    SCAN_ANGLE,</span>
+
+    /**
+     * User data byte.
+     */
+<span class="fc" id="L56">    USER_DATA,</span>
+
+    /**
+     * Identifier of the source of the point (flight line).
+     */
+<span class="fc" id="L61">    POINT_SOURCE_ID,</span>
+
+    /**
+     * GPS time of the point.
+     */
+<span class="fc" id="L66">    GPS_TIME,</span>
+
+    /**
+     * Near infrared channel (record formats 8 and 10).
+     */
+<span class="fc" id="L71">    NIR,</span>
+
+    /**
+     * Classification flags (synthetic, key-point, withheld, overlap; record formats 6 to 10). Off by default.
+     */
+<span class="fc" id="L76">    CLASSIFICATION_FLAGS,</span>
+
+    /**
+     * Scanner channel (record formats 6 to 10). Off by default.
+     */
+<span class="fc" id="L81">    SCANNER_CHANNEL,</span>
+
+    /**
+     * Scan direction flag. Off by default.
+     */
+<span class="fc" id="L86">    SCAN_DIRECTION,</span>
+
+    /**
+     * Edge of flight line flag. Off by default.
+     */
+<span class="fc" id="L91">    EDGE_OF_FLIGHT_LINE;</span>
+
+    /**
+     * Gets the name of the vertex attribute that holds this value: the name of the constant in lower case.
+     *
+     * @return attribute name.
+     */
+    public String getAttributeName() {
+<span class="fc" id="L99">        return name().toLowerCase(Locale.ROOT);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

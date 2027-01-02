@@ -1,0 +1,268 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ChunkChecks.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">ChunkChecks.java</span></div><h1>ChunkChecks.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.MorphTarget;
+import com.irurueta.geometry.io.PrimitiveType;
+import java.util.List;
+
+/**
+ * Checks that the arrays of a {@link DataChunk} are consistent, so that writers can trust their lengths and indices.
+ * Shared by the writers of the library.
+ */
+public final class ChunkChecks {
+
+    /**
+     * Number of coordinates of a vertex.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * Number of texture coordinates of a vertex.
+     */
+    private static final int UV = 2;
+
+    /**
+     * Start of the messages of the errors of joints.
+     */
+    private static final String JOINT_PREFIX = &quot;Joint &quot;;
+
+    /**
+     * Constructor.
+     */
+    private ChunkChecks() {
+    }
+
+    /**
+     * Runs every check on a chunk.
+     *
+     * @param chunk chunk to check.
+     * @return number of vertices of the chunk.
+     * @throws GeometryDataException if the length of any array does not match the number of vertices, the indices
+     *                               are not valid for the primitive type, only one of the joint indices and weights is
+     *                               present, a value of the joint palette is not a joint of the skin, or a joint index
+     *                               is not lower than the length of the joint palette or, without a palette, than the
+     *                               number of joints of the skin, or an array of deltas of a morph target does not
+     *                               have 3 values per vertex.
+     */
+    public static int check(final DataChunk chunk) throws GeometryDataException {
+<span class="fc" id="L64">        final var indices = chunk.getIndicesData();</span>
+<span class="fc" id="L65">        final var colorComponents = chunk.getColorComponents();</span>
+<span class="fc bfc" id="L66" title="All 2 branches covered.">        final var primitiveType = chunk.isPrimitiveTypeAvailable() ? chunk.getPrimitiveType()</span>
+<span class="fc bfc" id="L67" title="All 2 branches covered.">                : indices != null ? PrimitiveType.TRIANGLES : PrimitiveType.POINTS;</span>
+
+<span class="fc" id="L69">        final var vertexCount = checkVertexCount(chunk.getVerticesCoordinatesData());</span>
+<span class="fc" id="L70">        checkLength(chunk.getNormalsData(), vertexCount, XYZ, &quot;normals&quot;);</span>
+<span class="fc" id="L71">        checkLength(chunk.getTextureCoordinatesData(), vertexCount, UV, &quot;texture coordinates&quot;);</span>
+<span class="fc" id="L72">        checkLength(chunk.getColorData(), vertexCount, colorComponents, &quot;colors&quot;);</span>
+<span class="fc" id="L73">        checkLength(chunk.getSecondTextureCoordinatesData(), vertexCount, UV, &quot;second texture coordinates&quot;);</span>
+<span class="fc" id="L74">        checkLength(chunk.getFloatColorData(), vertexCount, colorComponents, &quot;float colors&quot;);</span>
+<span class="fc bfc" id="L75" title="All 2 branches covered.">        for (final var extra : chunk.getVertexAttributes()) {</span>
+<span class="fc" id="L76">            requireLength(extra.getValues().length, vertexCount, extra.getComponents(),</span>
+<span class="fc" id="L77">                    &quot;vertex attribute &quot; + extra.getName());</span>
+<span class="fc" id="L78">        }</span>
+<span class="fc" id="L79">        checkInfluences(chunk, vertexCount);</span>
+<span class="fc" id="L80">        checkMorphTargets(chunk.getMorphTargets(), vertexCount);</span>
+<span class="fc" id="L81">        checkIndices(indices, vertexCount, primitiveType.verticesPerPrimitive());</span>
+<span class="fc" id="L82">        return vertexCount;</span>
+    }
+
+    /**
+     * Checks the coordinates and gets the number of vertices.
+     *
+     * @param coords coordinates, which can be null.
+     * @return number of vertices.
+     * @throws GeometryDataException if the length is not a multiple of 3.
+     */
+    public static int checkVertexCount(final float[] coords) throws GeometryDataException {
+<span class="fc bfc" id="L93" title="All 2 branches covered.">        if (coords == null) {</span>
+<span class="fc" id="L94">            return 0;</span>
+        }
+<span class="fc bfc" id="L96" title="All 2 branches covered.">        if (coords.length % XYZ != 0) {</span>
+<span class="fc" id="L97">            throw new GeometryDataException(&quot;The length of the coordinates is not a multiple of 3&quot;);</span>
+        }
+<span class="fc" id="L99">        return coords.length / XYZ;</span>
+    }
+
+    /**
+     * Checks that the length of an array is a number of values per vertex.
+     *
+     * @param length      length of the array.
+     * @param vertexCount number of vertices.
+     * @param components  components per vertex.
+     * @param name        name of the array for the message.
+     * @throws GeometryDataException if the length of the array does not match the vertices.
+     */
+    public static void requireLength(final int length, final int vertexCount, final int components,
+                                      final String name) throws GeometryDataException {
+<span class="fc bfc" id="L113" title="All 2 branches covered.">        if (length != (long) vertexCount * components) {</span>
+<span class="fc" id="L114">            throw new GeometryDataException(&quot;The length of the &quot; + name + &quot; is not &quot; + components</span>
+                    + &quot; times the number of vertices&quot;);
+        }
+<span class="fc" id="L117">    }</span>
+
+    /**
+     * Checks that an array has a number of values per vertex.
+     *
+     * @param array       float array or null.
+     * @param vertexCount number of vertices.
+     * @param components  components per vertex.
+     * @param name        name of the array for the message.
+     * @throws GeometryDataException if the length of the array does not match the vertices.
+     */
+    static void checkLength(final float[] array, final int vertexCount, final int components,
+                                    final String name) throws GeometryDataException {
+<span class="fc bfc" id="L130" title="All 2 branches covered.">        if (array != null) {</span>
+<span class="fc" id="L131">            requireLength(array.length, vertexCount, components, name);</span>
+        }
+<span class="fc" id="L133">    }</span>
+
+    /**
+     * Checks that an array has a number of values per vertex.
+     *
+     * @param array       colours or null.
+     * @param vertexCount number of vertices.
+     * @param components  components per vertex.
+     * @param name        name of the array for the message.
+     * @throws GeometryDataException if the length of the array does not match the vertices.
+     */
+    static void checkLength(final short[] array, final int vertexCount, final int components,
+                                    final String name) throws GeometryDataException {
+<span class="fc bfc" id="L146" title="All 2 branches covered.">        if (array != null) {</span>
+<span class="fc" id="L147">            requireLength(array.length, vertexCount, components, name);</span>
+        }
+<span class="fc" id="L149">    }</span>
+
+    /**
+     * Checks the indices.
+     *
+     * @param indices              indices or null.
+     * @param vertexCount          number of vertices.
+     * @param verticesPerPrimitive number of vertices of each primitive (1, 2 or 3).
+     * @throws GeometryDataException if the number of indices (or the number of vertices when there are no indices) is
+     *                               not a
+     *                         multiple of the vertices of a primitive, or an index is not lower than the number of
+     *                         vertices.
+     */
+    static void checkIndices(final int[] indices, final int vertexCount, final int verticesPerPrimitive)
+            throws GeometryDataException {
+<span class="fc bfc" id="L164" title="All 2 branches covered.">        if (indices == null) {</span>
+<span class="fc bfc" id="L165" title="All 2 branches covered.">            if (vertexCount % verticesPerPrimitive != 0) {</span>
+<span class="fc" id="L166">                throw new GeometryDataException(&quot;The number of vertices is not a multiple of &quot; + verticesPerPrimitive);</span>
+            }
+<span class="fc" id="L168">            return;</span>
+        }
+<span class="fc bfc" id="L170" title="All 2 branches covered.">        if (indices.length % verticesPerPrimitive != 0) {</span>
+<span class="fc" id="L171">            throw new GeometryDataException(&quot;The number of indices is not a multiple of &quot; + verticesPerPrimitive);</span>
+        }
+<span class="fc bfc" id="L173" title="All 2 branches covered.">        for (final var index : indices) {</span>
+<span class="fc bfc" id="L174" title="All 4 branches covered.">            if (index &lt; 0 || index &gt;= vertexCount) {</span>
+<span class="fc" id="L175">                throw new GeometryDataException(&quot;Index &quot; + index + &quot; is not lower than the number of vertices &quot;</span>
+                        + vertexCount);
+            }
+        }
+<span class="fc" id="L179">    }</span>
+
+    /**
+     * Checks the joint palette and the joint indices and weights. Nothing is done for chunks without them.
+     *
+     * @param chunk       chunk to check.
+     * @param vertexCount number of vertices.
+     * @throws GeometryDataException if a value of the joint palette is not a joint of the skin, only one of both arrays
+     *                               is present, their length does not match the vertices, or a joint index is not lower
+     *                               than the length of the joint palette or, without a palette, than the number of
+     *                               joints of the skin.
+     */
+    private static void checkInfluences(final DataChunk chunk, final int vertexCount) throws GeometryDataException {
+<span class="fc" id="L192">        final var palette = chunk.getJointPalette();</span>
+<span class="fc" id="L193">        final var skin = chunk.getSkin();</span>
+<span class="fc bfc" id="L194" title="All 4 branches covered.">        if (palette != null &amp;&amp; skin != null) {</span>
+<span class="fc" id="L195">            checkPalette(palette, skin.getJointCount());</span>
+        }
+<span class="fc" id="L197">        final var joints = chunk.getJointIndicesData();</span>
+<span class="fc" id="L198">        final var weights = chunk.getJointWeightsData();</span>
+<span class="fc bfc" id="L199" title="All 4 branches covered.">        if (joints == null &amp;&amp; weights == null) {</span>
+<span class="fc" id="L200">            return;</span>
+        }
+<span class="fc bfc" id="L202" title="All 4 branches covered.">        if (joints == null || weights == null) {</span>
+<span class="fc" id="L203">            throw new GeometryDataException(&quot;Joint indices and joint weights must be both present or both absent&quot;);</span>
+        }
+<span class="fc" id="L205">        final var influences = chunk.getInfluencesPerVertex();</span>
+<span class="fc" id="L206">        requireLength(joints.length, vertexCount, influences, &quot;joint indices&quot;);</span>
+<span class="fc" id="L207">        requireLength(weights.length, vertexCount, influences, &quot;joint weights&quot;);</span>
+<span class="fc bfc" id="L208" title="All 2 branches covered.">        if (palette != null) {</span>
+<span class="fc" id="L209">            checkJoints(joints, palette.length, &quot;length of the joint palette&quot;);</span>
+<span class="fc bfc" id="L210" title="All 2 branches covered.">        } else if (skin != null) {</span>
+<span class="fc" id="L211">            checkJoints(joints, skin.getJointCount(), &quot;number of joints&quot;);</span>
+        }
+<span class="fc" id="L213">    }</span>
+
+    /**
+     * Checks that every array of deltas of the morph targets has 3 values per vertex.
+     *
+     * @param targets     morph targets of the chunk.
+     * @param vertexCount number of vertices.
+     * @throws GeometryDataException if the length of an array of deltas does not match the vertices.
+     */
+    private static void checkMorphTargets(final List&lt;MorphTarget&gt; targets, final int vertexCount)
+            throws GeometryDataException {
+<span class="fc bfc" id="L224" title="All 2 branches covered.">        for (var i = 0; i &lt; targets.size(); i++) {</span>
+<span class="fc" id="L225">            final var target = targets.get(i);</span>
+<span class="fc" id="L226">            final var targetName = &quot;morph target &quot; + i</span>
+<span class="fc bfc" id="L227" title="All 2 branches covered.">                    + (target.getName() != null ? &quot; (&quot; + target.getName() + &quot;)&quot; : &quot;&quot;);</span>
+<span class="fc" id="L228">            checkLength(target.getPositionDeltas(), vertexCount, XYZ, &quot;position deltas of &quot; + targetName);</span>
+<span class="fc" id="L229">            checkLength(target.getNormalDeltas(), vertexCount, XYZ, &quot;normal deltas of &quot; + targetName);</span>
+        }
+<span class="fc" id="L231">    }</span>
+
+    /**
+     * Checks that every value of a joint palette is a joint of the skin.
+     *
+     * @param palette    joint palette of the chunk.
+     * @param jointCount number of joints of the skin.
+     * @throws GeometryDataException if a value is negative or not lower than the number of joints of the skin.
+     */
+    private static void checkPalette(final int[] palette, final int jointCount) throws GeometryDataException {
+<span class="fc bfc" id="L241" title="All 2 branches covered.">        for (final var joint : palette) {</span>
+<span class="fc bfc" id="L242" title="All 4 branches covered.">            if (joint &lt; 0 || joint &gt;= jointCount) {</span>
+<span class="fc" id="L243">                throw new GeometryDataException(JOINT_PREFIX + joint + &quot; of the joint palette is not a joint of &quot;</span>
+                        + &quot;the skin, which has &quot; + jointCount + &quot; joints&quot;);
+            }
+        }
+<span class="fc" id="L247">    }</span>
+
+    /**
+     * Checks that every joint index is lower than a limit.
+     *
+     * @param joints    unsigned joint indices.
+     * @param limit     length of the joint palette, or number of joints of the skin without a palette.
+     * @param limitName name of the limit for the message.
+     * @throws GeometryDataException if a joint index is not lower than the limit.
+     */
+    private static void checkJoints(final short[] joints, final int limit, final String limitName)
+            throws GeometryDataException {
+<span class="fc bfc" id="L259" title="All 2 branches covered.">        for (final var value : joints) {</span>
+<span class="fc" id="L260">            final var joint = Short.toUnsignedInt(value);</span>
+<span class="fc bfc" id="L261" title="All 2 branches covered.">            if (joint &gt;= limit) {</span>
+<span class="fc" id="L262">                throw new GeometryDataException(JOINT_PREFIX + joint + &quot; is not lower than the &quot; + limitName + &quot; &quot;</span>
+                        + limit);
+            }
+        }
+<span class="fc" id="L266">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

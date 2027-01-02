@@ -1,0 +1,392 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>BinaryV3ChunkAnimationDecoder.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.binary</a> &gt; <span class="el_source">BinaryV3ChunkAnimationDecoder.java</span></div><h1>BinaryV3ChunkAnimationDecoder.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.binary;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.internal.core.ChunkArrays;
+import com.irurueta.geometry.io.internal.core.ChunkSplitter;
+import com.irurueta.geometry.io.internal.core.StoredAnimation;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Collects and validates the descriptors of the animation data of a chunk of a binary v3 file, and builds its
+ * {@link StoredAnimation}. One instance is used for each chunk.
+ */
+final class BinaryV3ChunkAnimationDecoder {
+
+    /**
+     * Number of coordinates of a delta of a morph target.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * Number of references of a chunk: node and skin.
+     */
+    private static final int REFERENCES = 2;
+
+    /**
+     * Index returned for a chunk without node or skin.
+     */
+    private static final int NONE = -1;
+
+    /**
+     * Mask to read a value as an unsigned short.
+     */
+    private static final int UNSIGNED_SHORT_MASK = 0xffff;
+
+    /**
+     * Offset of the section of the chunk in the file.
+     */
+    private final long sectionOffset;
+
+    /**
+     * Size of the section of the chunk.
+     */
+    private final long sectionSize;
+
+    /**
+     * End of the table of descriptors, from the start of the section.
+     */
+    private final long tableEnd;
+
+    /**
+     * Number of vertices of the chunk.
+     */
+    private final long vertexCount;
+
+    /**
+     * Arrays that cannot be repeated, indexed by semantic from {@link BinaryV3Format#SEMANTIC_SCENE_REFERENCES}.
+     */
+<span class="fc" id="L78">    private final ChunkSplitter.StoredArray[] arrays = new ChunkSplitter.StoredArray[</span>
+            BinaryV3Format.SEMANTIC_MORPH_TARGETS - BinaryV3Format.SEMANTIC_SCENE_REFERENCES + 1];
+
+    /**
+     * Arrays of position deltas, in order.
+     */
+<span class="fc" id="L84">    private final List&lt;ChunkSplitter.StoredArray&gt; morphPositions = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Arrays of normal deltas, in order.
+     */
+<span class="fc" id="L89">    private final List&lt;ChunkSplitter.StoredArray&gt; morphNormals = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Indicates whether any descriptor has been added.
+     */
+    private boolean available;
+
+    /**
+     * Constructor.
+     *
+     * @param sectionOffset offset of the section of the chunk in the file.
+     * @param sectionSize   size of the section of the chunk.
+     * @param tableEnd      end of the table of descriptors, from the start of the section.
+     * @param vertexCount   number of vertices of the chunk.
+     */
+    BinaryV3ChunkAnimationDecoder(
+<span class="fc" id="L105">            final long sectionOffset, final long sectionSize, final long tableEnd, final long vertexCount) {</span>
+<span class="fc" id="L106">        this.sectionOffset = sectionOffset;</span>
+<span class="fc" id="L107">        this.sectionSize = sectionSize;</span>
+<span class="fc" id="L108">        this.tableEnd = tableEnd;</span>
+<span class="fc" id="L109">        this.vertexCount = vertexCount;</span>
+<span class="fc" id="L110">    }</span>
+
+    /**
+     * Indicates if a semantic is one of the animation data.
+     *
+     * @param semantic semantic of a descriptor.
+     * @return true if it is between the semantics of the scene references and of the normal deltas.
+     */
+    static boolean isAnimationSemantic(final long semantic) {
+<span class="pc bpc" id="L119" title="1 of 4 branches missed.">        return semantic &gt;= BinaryV3Format.SEMANTIC_SCENE_REFERENCES</span>
+                &amp;&amp; semantic &lt;= BinaryV3Format.SEMANTIC_MORPH_NORMALS;
+    }
+
+    /**
+     * Validates a descriptor and keeps the location of its array.
+     *
+     * @param semantic   semantic, which must be one of the animation data.
+     * @param type       component type.
+     * @param components components per element.
+     * @param count      number of elements.
+     * @param offset     offset of the array from the start of the section.
+     * @param size       size of the array in bytes.
+     * @throws GeometryDataException if the descriptor is not valid.
+     */
+    void add(final int semantic, final int type, final long components, final long count, final long offset,
+             final long size) throws GeometryDataException {
+<span class="fc bfc" id="L136" title="All 4 branches covered.">        if (type != expectedType(semantic) || !isValidComponents(semantic, components)</span>
+<span class="fc bfc" id="L137" title="All 2 branches covered.">                || !isValidCount(semantic, count)) {</span>
+<span class="fc" id="L138">            throw new GeometryDataException(&quot;Invalid attribute &quot; + semantic);</span>
+        }
+<span class="fc bfc" id="L140" title="All 3 branches covered.">        final var elementSize = switch (type) {</span>
+<span class="fc" id="L141">            case BinaryV3Format.TYPE_UNSIGNED_BYTE -&gt; Byte.BYTES;</span>
+<span class="fc" id="L142">            case BinaryV3Format.TYPE_UNSIGNED_SHORT -&gt; Short.BYTES;</span>
+<span class="fc" id="L143">            default -&gt; Integer.BYTES;</span>
+        };
+        // both factors are unsigned 32-bit values and components are limited, so the product does not overflow
+<span class="fc" id="L146">        final var elements = count * components;</span>
+<span class="fc bfc" id="L147" title="All 4 branches covered.">        if (elements &gt; ChunkArrays.MAX_ARRAY_LENGTH || size != elements * elementSize) {</span>
+<span class="fc" id="L148">            throw new GeometryDataException(&quot;Invalid size of attribute &quot; + semantic);</span>
+        }
+<span class="fc bfc" id="L150" title="All 8 branches covered.">        if (offset &lt; tableEnd || offset % elementSize != 0 || offset &gt; sectionSize || size &gt; sectionSize - offset) {</span>
+<span class="fc" id="L151">            throw new GeometryDataException(&quot;Attribute &quot; + semantic + &quot; is out of the chunk&quot;);</span>
+        }
+
+<span class="fc" id="L154">        final var array = new ChunkSplitter.StoredArray(sectionOffset + offset, elementSize, (int) components,</span>
+                (int) elements);
+<span class="fc bfc" id="L156" title="All 2 branches covered.">        if (semantic == BinaryV3Format.SEMANTIC_MORPH_POSITIONS) {</span>
+<span class="fc" id="L157">            morphPositions.add(array);</span>
+<span class="fc bfc" id="L158" title="All 2 branches covered.">        } else if (semantic == BinaryV3Format.SEMANTIC_MORPH_NORMALS) {</span>
+<span class="fc" id="L159">            morphNormals.add(array);</span>
+        } else {
+<span class="fc bfc" id="L161" title="All 2 branches covered.">            if (array(semantic) != null) {</span>
+<span class="fc" id="L162">                throw new GeometryDataException(&quot;Duplicated attribute &quot; + semantic);</span>
+            }
+<span class="fc" id="L164">            arrays[semantic - BinaryV3Format.SEMANTIC_SCENE_REFERENCES] = array;</span>
+        }
+<span class="fc" id="L166">        available = true;</span>
+<span class="fc" id="L167">    }</span>
+
+    /**
+     * Builds the description of the animation data, reading the references, the palette and the description of the
+     * morph targets.
+     *
+     * @param decoder decoder that reads the file.
+     * @param order   byte order of the file.
+     * @return the description, or null if no descriptor has been added.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the data is not consistent.
+     */
+    StoredAnimation build(final BinaryV3Decoder decoder, final ByteOrder order)
+            throws IOException, GeometryDataException {
+<span class="fc bfc" id="L181" title="All 2 branches covered.">        if (!available) {</span>
+<span class="fc" id="L182">            return null;</span>
+        }
+<span class="fc" id="L184">        var node = NONE;</span>
+<span class="fc" id="L185">        var skin = NONE;</span>
+<span class="fc" id="L186">        final var references = array(BinaryV3Format.SEMANTIC_SCENE_REFERENCES);</span>
+<span class="fc bfc" id="L187" title="All 2 branches covered.">        if (references != null) {</span>
+<span class="fc" id="L188">            final var buffer = read(decoder, order, references);</span>
+<span class="fc" id="L189">            node = buffer.getInt();</span>
+<span class="fc" id="L190">            skin = buffer.getInt();</span>
+<span class="fc bfc" id="L191" title="All 4 branches covered.">            if (node &lt; NONE || skin &lt; NONE) {</span>
+<span class="fc" id="L192">                throw new GeometryDataException(&quot;Invalid node or skin of a chunk&quot;);</span>
+            }
+        }
+<span class="fc" id="L195">        final var joints = array(BinaryV3Format.SEMANTIC_JOINT_INDICES);</span>
+<span class="fc" id="L196">        final var weights = array(BinaryV3Format.SEMANTIC_JOINT_WEIGHTS);</span>
+<span class="fc bfc" id="L197" title="All 8 branches covered.">        if ((joints == null) != (weights == null)</span>
+<span class="fc bfc" id="L198" title="All 2 branches covered.">                || joints != null &amp;&amp; joints.components() != weights.components()) {</span>
+<span class="fc" id="L199">            throw new GeometryDataException(&quot;Joint indices and joint weights do not match&quot;);</span>
+        }
+<span class="fc" id="L201">        return new StoredAnimation(node, skin, readPalette(decoder, order), joints, weights,</span>
+<span class="fc" id="L202">                readMorphTargets(decoder, order));</span>
+    }
+
+    /**
+     * Reads the joint palette.
+     *
+     * @param decoder decoder that reads the file.
+     * @param order   byte order of the file.
+     * @return the palette, or null if there is none.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before.
+     */
+    private int[] readPalette(final BinaryV3Decoder decoder, final ByteOrder order)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L216">        final var array = array(BinaryV3Format.SEMANTIC_JOINT_PALETTE);</span>
+<span class="fc bfc" id="L217" title="All 2 branches covered.">        if (array == null) {</span>
+<span class="fc" id="L218">            return null;</span>
+        }
+<span class="fc" id="L220">        final var buffer = read(decoder, order, array);</span>
+<span class="fc" id="L221">        final var result = new int[array.length()];</span>
+<span class="fc bfc" id="L222" title="All 2 branches covered.">        for (var i = 0; i &lt; result.length; i++) {</span>
+<span class="fc" id="L223">            result[i] = buffer.getShort() &amp; UNSIGNED_SHORT_MASK;</span>
+        }
+<span class="fc" id="L225">        return result;</span>
+    }
+
+    /**
+     * Reads the description of the morph targets and assigns to each one its arrays of deltas.
+     *
+     * @param decoder decoder that reads the file.
+     * @param order   byte order of the file.
+     * @return morph targets, which is empty if there are none.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the description is not valid, or does not match the arrays of deltas.
+     */
+    private List&lt;ChunkSplitter.StoredMorphTarget&gt; readMorphTargets(
+            final BinaryV3Decoder decoder, final ByteOrder order) throws IOException, GeometryDataException {
+<span class="fc" id="L239">        final var result = new ArrayList&lt;ChunkSplitter.StoredMorphTarget&gt;();</span>
+<span class="fc" id="L240">        final var array = array(BinaryV3Format.SEMANTIC_MORPH_TARGETS);</span>
+<span class="fc" id="L241">        var positions = 0;</span>
+<span class="fc" id="L242">        var normals = 0;</span>
+<span class="fc bfc" id="L243" title="All 2 branches covered.">        if (array != null) {</span>
+<span class="fc bfc" id="L244" title="All 2 branches covered.">            if (array.length() &lt; BinaryV3Format.MORPH_DESCRIPTION_HEADER_SIZE) {</span>
+<span class="fc" id="L245">                throw new GeometryDataException(&quot;Description of morph targets is too small&quot;);</span>
+            }
+<span class="fc" id="L247">            final var buffer = read(decoder, order, array);</span>
+<span class="fc" id="L248">            final var count = buffer.getInt();</span>
+<span class="fc" id="L249">            buffer.position(BinaryV3Format.MORPH_DESCRIPTION_HEADER_SIZE);</span>
+<span class="fc bfc" id="L250" title="All 4 branches covered.">            if (count &lt; 0 || count &gt; buffer.remaining() / BinaryV3Format.MORPH_TARGET_HEADER_SIZE) {</span>
+<span class="fc" id="L251">                throw new GeometryDataException(&quot;Invalid number of morph targets&quot;);</span>
+            }
+<span class="fc bfc" id="L253" title="All 2 branches covered.">            for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc bfc" id="L254" title="All 2 branches covered.">                if (buffer.remaining() &lt; BinaryV3Format.MORPH_TARGET_HEADER_SIZE) {</span>
+<span class="fc" id="L255">                    throw new GeometryDataException(&quot;Description of morph targets is truncated&quot;);</span>
+                }
+<span class="fc" id="L257">                final var weight = buffer.getDouble();</span>
+<span class="fc" id="L258">                final var flags = buffer.getInt();</span>
+<span class="fc bfc" id="L259" title="All 4 branches covered.">                if (!Double.isFinite(weight) || (flags &amp; ~(BinaryV3Format.MORPH_FLAG_POSITIONS</span>
+                        | BinaryV3Format.MORPH_FLAG_NORMALS)) != 0) {
+<span class="fc" id="L261">                    throw new GeometryDataException(&quot;Invalid weight or flags of a morph target&quot;);</span>
+                }
+<span class="fc" id="L263">                final var name = readName(buffer);</span>
+<span class="fc" id="L264">                ChunkSplitter.StoredArray positionDeltas = null;</span>
+<span class="fc bfc" id="L265" title="All 2 branches covered.">                if ((flags &amp; BinaryV3Format.MORPH_FLAG_POSITIONS) != 0) {</span>
+<span class="fc" id="L266">                    positionDeltas = deltas(morphPositions, positions++);</span>
+                }
+<span class="fc" id="L268">                ChunkSplitter.StoredArray normalDeltas = null;</span>
+<span class="fc bfc" id="L269" title="All 2 branches covered.">                if ((flags &amp; BinaryV3Format.MORPH_FLAG_NORMALS) != 0) {</span>
+<span class="fc" id="L270">                    normalDeltas = deltas(morphNormals, normals++);</span>
+                }
+<span class="fc" id="L272">                result.add(new ChunkSplitter.StoredMorphTarget(name, weight, positionDeltas, normalDeltas));</span>
+            }
+        }
+<span class="fc bfc" id="L275" title="All 4 branches covered.">        if (positions != morphPositions.size() || normals != morphNormals.size()) {</span>
+<span class="fc" id="L276">            throw new GeometryDataException(&quot;There are deltas that do not belong to any morph target&quot;);</span>
+        }
+<span class="fc" id="L278">        return result;</span>
+    }
+
+    /**
+     * Gets an array that cannot be repeated.
+     *
+     * @param semantic semantic of the array.
+     * @return the array, or null if it has not been added.
+     */
+    private ChunkSplitter.StoredArray array(final int semantic) {
+<span class="fc" id="L288">        return arrays[semantic - BinaryV3Format.SEMANTIC_SCENE_REFERENCES];</span>
+    }
+
+    /**
+     * Checks that the number of components is valid for a semantic.
+     *
+     * @param semantic   semantic of the array.
+     * @param components components per element.
+     * @return true if valid.
+     */
+    private boolean isValidComponents(final int semantic, final long components) {
+<span class="fc bfc" id="L299" title="All 4 branches covered.">        return switch (semantic) {</span>
+<span class="fc bfc" id="L300" title="All 2 branches covered.">            case BinaryV3Format.SEMANTIC_SCENE_REFERENCES -&gt; components == REFERENCES;</span>
+            case BinaryV3Format.SEMANTIC_JOINT_INDICES, BinaryV3Format.SEMANTIC_JOINT_WEIGHTS -&gt;
+<span class="fc bfc" id="L302" title="All 4 branches covered.">                    components &gt;= 1 &amp;&amp; components &lt;= Math.min(sectionSize, ChunkArrays.MAX_ARRAY_LENGTH);</span>
+<span class="fc bfc" id="L303" title="All 2 branches covered.">            case BinaryV3Format.SEMANTIC_MORPH_POSITIONS, BinaryV3Format.SEMANTIC_MORPH_NORMALS -&gt; components == XYZ;</span>
+<span class="fc bfc" id="L304" title="All 2 branches covered.">            default -&gt; components == 1;</span>
+        };
+    }
+
+    /**
+     * Checks that the number of elements is valid for a semantic.
+     *
+     * @param semantic semantic of the array.
+     * @param count    number of elements.
+     * @return true if valid.
+     */
+    private boolean isValidCount(final int semantic, final long count) {
+<span class="fc bfc" id="L316" title="All 3 branches covered.">        return switch (semantic) {</span>
+<span class="fc bfc" id="L317" title="All 2 branches covered.">            case BinaryV3Format.SEMANTIC_SCENE_REFERENCES -&gt; count == 1;</span>
+<span class="fc" id="L318">            case BinaryV3Format.SEMANTIC_JOINT_PALETTE, BinaryV3Format.SEMANTIC_MORPH_TARGETS -&gt; true;</span>
+<span class="fc bfc" id="L319" title="All 2 branches covered.">            default -&gt; count == vertexCount;</span>
+        };
+    }
+
+    /**
+     * Gets the component type of a semantic.
+     *
+     * @param semantic semantic of the array.
+     * @return component type.
+     */
+    private static int expectedType(final int semantic) {
+<span class="fc bfc" id="L330" title="All 4 branches covered.">        return switch (semantic) {</span>
+<span class="fc" id="L331">            case BinaryV3Format.SEMANTIC_SCENE_REFERENCES -&gt; BinaryV3Format.TYPE_INT;</span>
+            case BinaryV3Format.SEMANTIC_JOINT_PALETTE, BinaryV3Format.SEMANTIC_JOINT_INDICES -&gt;
+<span class="fc" id="L333">                    BinaryV3Format.TYPE_UNSIGNED_SHORT;</span>
+<span class="fc" id="L334">            case BinaryV3Format.SEMANTIC_MORPH_TARGETS -&gt; BinaryV3Format.TYPE_UNSIGNED_BYTE;</span>
+<span class="fc" id="L335">            default -&gt; BinaryV3Format.TYPE_FLOAT;</span>
+        };
+    }
+
+    /**
+     * Reads the bytes of an array.
+     *
+     * @param decoder decoder that reads the file.
+     * @param order   byte order of the file.
+     * @param array   array to be read.
+     * @return buffer with the bytes, in the byte order of the file.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends before.
+     */
+    private static ByteBuffer read(
+            final BinaryV3Decoder decoder, final ByteOrder order, final ChunkSplitter.StoredArray array)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L352">        final var bytes = decoder.readBytes(array.offset(), array.length() * array.componentSize());</span>
+<span class="fc" id="L353">        return ByteBuffer.wrap(bytes).order(order);</span>
+    }
+
+    /**
+     * Reads the name of a morph target and its padding.
+     *
+     * @param buffer description of the morph targets, positioned at the length of the name.
+     * @return the name, which can be null.
+     * @throws GeometryDataException if the name does not fit in the description.
+     */
+    private static String readName(final ByteBuffer buffer) throws GeometryDataException {
+<span class="fc" id="L364">        final var length = buffer.getInt();</span>
+<span class="fc bfc" id="L365" title="All 2 branches covered.">        if (length == BinaryV3Format.NULL_STRING_LENGTH) {</span>
+<span class="fc" id="L366">            return null;</span>
+        }
+<span class="fc bfc" id="L368" title="All 4 branches covered.">        if (length &lt; 0 || length &gt; buffer.remaining()) {</span>
+<span class="fc" id="L369">            throw new GeometryDataException(&quot;Invalid name of a morph target&quot;);</span>
+        }
+<span class="fc" id="L371">        final var name = new String(buffer.array(), buffer.position(), length, StandardCharsets.UTF_8);</span>
+<span class="fc" id="L372">        buffer.position((int) Math.min(buffer.limit(), BinaryV3Format.align((long) buffer.position() + length)));</span>
+<span class="fc" id="L373">        return name;</span>
+    }
+
+    /**
+     * Gets the array of deltas of a morph target.
+     *
+     * @param list  arrays of deltas, in order.
+     * @param index position of the array of the target.
+     * @return the array.
+     * @throws GeometryDataException if there are not enough arrays.
+     */
+    private static ChunkSplitter.StoredArray deltas(final List&lt;ChunkSplitter.StoredArray&gt; list, final int index)
+            throws GeometryDataException {
+<span class="fc bfc" id="L386" title="All 2 branches covered.">        if (index &gt;= list.size()) {</span>
+<span class="fc" id="L387">            throw new GeometryDataException(&quot;Missing deltas of a morph target&quot;);</span>
+        }
+<span class="fc" id="L389">        return list.get(index);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

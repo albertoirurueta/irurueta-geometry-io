@@ -1,0 +1,775 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="" lang="">
+<head><meta http-equiv="content-type" content="text/html; charset=UTF-8" />
+<title>COLLADACurveBuilder xref</title>
+<link type="text/css" rel="stylesheet" href="../../../../../../stylesheet.css" />
+</head>
+<body>
+<div id="overview"><a href="../../../../../../../apidocs/com/irurueta/geometry/io/internal/collada/COLLADACurveBuilder.html">View Javadoc</a></div><pre>
+<a class="jxr_linenumber" name="L1" href="#L1">1</a>   <em class="jxr_comment">/*</em>
+<a class="jxr_linenumber" name="L2" href="#L2">2</a>   <em class="jxr_comment"> * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)</em>
+<a class="jxr_linenumber" name="L3" href="#L3">3</a>   <em class="jxr_comment"> *</em>
+<a class="jxr_linenumber" name="L4" href="#L4">4</a>   <em class="jxr_comment"> * Licensed under the Apache License, Version 2.0 (the "License");</em>
+<a class="jxr_linenumber" name="L5" href="#L5">5</a>   <em class="jxr_comment"> * you may not use this file except in compliance with the License.</em>
+<a class="jxr_linenumber" name="L6" href="#L6">6</a>   <em class="jxr_comment"> * You may obtain a copy of the License at</em>
+<a class="jxr_linenumber" name="L7" href="#L7">7</a>   <em class="jxr_comment"> *</em>
+<a class="jxr_linenumber" name="L8" href="#L8">8</a>   <em class="jxr_comment"> *         <a href="http://www.apache.org/licenses/LICENSE-2.0" target="alexandria_uri">http://www.apache.org/licenses/LICENSE-2.0</a></em>
+<a class="jxr_linenumber" name="L9" href="#L9">9</a>   <em class="jxr_comment"> *</em>
+<a class="jxr_linenumber" name="L10" href="#L10">10</a>  <em class="jxr_comment"> * Unless required by applicable law or agreed to in writing, software</em>
+<a class="jxr_linenumber" name="L11" href="#L11">11</a>  <em class="jxr_comment"> * distributed under the License is distributed on an "AS IS" BASIS,</em>
+<a class="jxr_linenumber" name="L12" href="#L12">12</a>  <em class="jxr_comment"> * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.</em>
+<a class="jxr_linenumber" name="L13" href="#L13">13</a>  <em class="jxr_comment"> * See the License for the specific language governing permissions and</em>
+<a class="jxr_linenumber" name="L14" href="#L14">14</a>  <em class="jxr_comment"> * limitations under the License.</em>
+<a class="jxr_linenumber" name="L15" href="#L15">15</a>  <em class="jxr_comment"> */</em>
+<a class="jxr_linenumber" name="L16" href="#L16">16</a>  <strong class="jxr_keyword">package</strong> com.irurueta.geometry.io.internal.collada;
+<a class="jxr_linenumber" name="L17" href="#L17">17</a>  
+<a class="jxr_linenumber" name="L18" href="#L18">18</a>  <strong class="jxr_keyword">import</strong> com.irurueta.geometry.io.AnimationChannel;
+<a class="jxr_linenumber" name="L19" href="#L19">19</a>  <strong class="jxr_keyword">import</strong> com.irurueta.geometry.io.AnimationTarget;
+<a class="jxr_linenumber" name="L20" href="#L20">20</a>  <strong class="jxr_keyword">import</strong> com.irurueta.geometry.io.GeometryDataException;
+<a class="jxr_linenumber" name="L21" href="#L21">21</a>  <strong class="jxr_keyword">import</strong> java.util.Arrays;
+<a class="jxr_linenumber" name="L22" href="#L22">22</a>  <strong class="jxr_keyword">import</strong> java.util.Objects;
+<a class="jxr_linenumber" name="L23" href="#L23">23</a>  
+<a class="jxr_linenumber" name="L24" href="#L24">24</a>  <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L25" href="#L25">25</a>  <em class="jxr_javadoccomment"> * Converts the sampler of a COLLADA animation into a curve that can give channels of any target.</em>
+<a class="jxr_linenumber" name="L26" href="#L26">26</a>  <em class="jxr_javadoccomment"> * &lt;p&gt;</em>
+<a class="jxr_linenumber" name="L27" href="#L27">27</a>  <em class="jxr_javadoccomment"> * Each keyframe has its own interpolation, which applies to the segment starting at it, hence that of the last</em>
+<a class="jxr_linenumber" name="L28" href="#L28">28</a>  <em class="jxr_javadoccomment"> * keyframe is ignored. The segment from keyframe {@code i} to {@code i + 1} uses the output and {@code OUT_TANGENT}</em>
+<a class="jxr_linenumber" name="L29" href="#L29">29</a>  <em class="jxr_javadoccomment"> * of {@code i} and the {@code IN_TANGENT} of {@code i + 1}. For {@code BEZIER} those tangents are the first and second</em>
+<a class="jxr_linenumber" name="L30" href="#L30">30</a>  <em class="jxr_javadoccomment"> * control points, in absolute terms. For {@code HERMITE} they are derivatives over the segment.</em>
+<a class="jxr_linenumber" name="L31" href="#L31">31</a>  <em class="jxr_javadoccomment"> * &lt;p&gt;</em>
+<a class="jxr_linenumber" name="L32" href="#L32">32</a>  <em class="jxr_javadoccomment"> * Tangents can be given in three layouts for {@code n} output values: a time followed by {@code n} values, a time and</em>
+<a class="jxr_linenumber" name="L33" href="#L33">33</a>  <em class="jxr_javadoccomment"> * a value for each output value, or only {@code n} values, in which case control times are at one and two thirds of</em>
+<a class="jxr_linenumber" name="L34" href="#L34">34</a>  <em class="jxr_javadoccomment"> * the segment.</em>
+<a class="jxr_linenumber" name="L35" href="#L35">35</a>  <em class="jxr_javadoccomment"> */</em>
+<a class="jxr_linenumber" name="L36" href="#L36">36</a>  <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">class</strong> <a name="COLLADACurveBuilder" href="../../../../../../com/irurueta/geometry/io/internal/collada/COLLADACurveBuilder.html#COLLADACurveBuilder">COLLADACurveBuilder</a> {
+<a class="jxr_linenumber" name="L37" href="#L37">37</a>  
+<a class="jxr_linenumber" name="L38" href="#L38">38</a>      <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L39" href="#L39">39</a>  <em class="jxr_javadoccomment">     * Number of control points per segment that divide it into equal parts of time, plus one.</em>
+<a class="jxr_linenumber" name="L40" href="#L40">40</a>  <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L41" href="#L41">41</a>      <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> THIRDS = 3;
+<a class="jxr_linenumber" name="L42" href="#L42">42</a>  
+<a class="jxr_linenumber" name="L43" href="#L43">43</a>      <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L44" href="#L44">44</a>  <em class="jxr_javadoccomment">     * Start of the messages about wrong numbers of values.</em>
+<a class="jxr_linenumber" name="L45" href="#L45">45</a>  <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L46" href="#L46">46</a>      <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> String EXPECTED = <span class="jxr_string">"there must be "</span>;
+<a class="jxr_linenumber" name="L47" href="#L47">47</a>  
+<a class="jxr_linenumber" name="L48" href="#L48">48</a>      <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L49" href="#L49">49</a>  <em class="jxr_javadoccomment">     * Text of the messages between the number of keyframes and that of values.</em>
+<a class="jxr_linenumber" name="L50" href="#L50">50</a>  <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L51" href="#L51">51</a>      <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> String KEYFRAMES_NOT = <span class="jxr_string">" keyframes, not "</span>;
+<a class="jxr_linenumber" name="L52" href="#L52">52</a>  
+<a class="jxr_linenumber" name="L53" href="#L53">53</a>      <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L54" href="#L54">54</a>  <em class="jxr_javadoccomment">     * End of the messages about wrong numbers of values.</em>
+<a class="jxr_linenumber" name="L55" href="#L55">55</a>  <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L56" href="#L56">56</a>      <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> String VALUES_SUFFIX = <span class="jxr_string">" values"</span>;
+<a class="jxr_linenumber" name="L57" href="#L57">57</a>  
+<a class="jxr_linenumber" name="L58" href="#L58">58</a>      <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L59" href="#L59">59</a>  <em class="jxr_javadoccomment">     * Start of the messages that identify the animation.</em>
+<a class="jxr_linenumber" name="L60" href="#L60">60</a>  <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L61" href="#L61">61</a>      <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> String ANIMATION_PREFIX = <span class="jxr_string">"animation "</span>;
+<a class="jxr_linenumber" name="L62" href="#L62">62</a>  
+<a class="jxr_linenumber" name="L63" href="#L63">63</a>      <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L64" href="#L64">64</a>  <em class="jxr_javadoccomment">     * Separator between the animation and the message.</em>
+<a class="jxr_linenumber" name="L65" href="#L65">65</a>  <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L66" href="#L66">66</a>      <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> String MESSAGE_SEPARATOR = <span class="jxr_string">": "</span>;
+<a class="jxr_linenumber" name="L67" href="#L67">67</a>  
+<a class="jxr_linenumber" name="L68" href="#L68">68</a>      <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L69" href="#L69">69</a>  <em class="jxr_javadoccomment">     * Constructor.</em>
+<a class="jxr_linenumber" name="L70" href="#L70">70</a>  <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L71" href="#L71">71</a>      <strong class="jxr_keyword">private</strong> <a name="COLLADACurveBuilder" href="../../../../../../com/irurueta/geometry/io/internal/collada/COLLADACurveBuilder.html#COLLADACurveBuilder">COLLADACurveBuilder</a>() {
+<a class="jxr_linenumber" name="L72" href="#L72">72</a>      }
+<a class="jxr_linenumber" name="L73" href="#L73">73</a>  
+<a class="jxr_linenumber" name="L74" href="#L74">74</a>      <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L75" href="#L75">75</a>  <em class="jxr_javadoccomment">     * Creates a curve from the keyframes of a sampler. Arrays are not modified nor kept.</em>
+<a class="jxr_linenumber" name="L76" href="#L76">76</a>  <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L77" href="#L77">77</a>  <em class="jxr_javadoccomment">     * @param animationId    id of the animation, for error messages.</em>
+<a class="jxr_linenumber" name="L78" href="#L78">78</a>  <em class="jxr_javadoccomment">     * @param times          times of the keyframes in seconds ({@code INPUT}).</em>
+<a class="jxr_linenumber" name="L79" href="#L79">79</a>  <em class="jxr_javadoccomment">     * @param outputs        values of the keyframes ({@code OUTPUT}), {@code stride} for each one.</em>
+<a class="jxr_linenumber" name="L80" href="#L80">80</a>  <em class="jxr_javadoccomment">     * @param stride         number of values of each keyframe.</em>
+<a class="jxr_linenumber" name="L81" href="#L81">81</a>  <em class="jxr_javadoccomment">     * @param interpolations name of the interpolation of each keyframe, or null (all of them or a single one) for</em>
+<a class="jxr_linenumber" name="L82" href="#L82">82</a>  <em class="jxr_javadoccomment">     *                       {@code LINEAR}.</em>
+<a class="jxr_linenumber" name="L83" href="#L83">83</a>  <em class="jxr_javadoccomment">     * @param inTangents     incoming tangents, or null if there are none.</em>
+<a class="jxr_linenumber" name="L84" href="#L84">84</a>  <em class="jxr_javadoccomment">     * @param outTangents    outgoing tangents, or null if there are none.</em>
+<a class="jxr_linenumber" name="L85" href="#L85">85</a>  <em class="jxr_javadoccomment">     * @return the curve.</em>
+<a class="jxr_linenumber" name="L86" href="#L86">86</a>  <em class="jxr_javadoccomment">     * @throws GeometryDataException if there are no keyframes, the times are not finite or do not increase, a number</em>
+<a class="jxr_linenumber" name="L87" href="#L87">87</a>  <em class="jxr_javadoccomment">     *                               of values is wrong, a value or a used tangent is not finite, an interpolation is</em>
+<a class="jxr_linenumber" name="L88" href="#L88">88</a>  <em class="jxr_javadoccomment">     *                               not supported, or a {@code BEZIER} or {@code HERMITE} segment has no tangents.</em>
+<a class="jxr_linenumber" name="L89" href="#L89">89</a>  <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L90" href="#L90">90</a>      <strong class="jxr_keyword">static</strong> Curve build(<strong class="jxr_keyword">final</strong> String animationId, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">double</strong>[] times, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">double</strong>[] outputs, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> stride,
+<a class="jxr_linenumber" name="L91" href="#L91">91</a>                         <strong class="jxr_keyword">final</strong> String[] interpolations, <strong class="jxr_keyword">final</strong> Tangents inTangents, <strong class="jxr_keyword">final</strong> Tangents outTangents)
+<a class="jxr_linenumber" name="L92" href="#L92">92</a>              <strong class="jxr_keyword">throws</strong> <a name="GeometryDataException" href="../../../../../../com/irurueta/geometry/io/GeometryDataException.html#GeometryDataException">GeometryDataException</a> {
+<a class="jxr_linenumber" name="L93" href="#L93">93</a>          checkKeyframes(animationId, times, outputs, stride);
+<a class="jxr_linenumber" name="L94" href="#L94">94</a>          <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> count = times.length;
+<a class="jxr_linenumber" name="L95" href="#L95">95</a>          <strong class="jxr_keyword">if</strong> (interpolations != <strong class="jxr_keyword">null</strong> &amp;&amp; interpolations.length != count) {
+<a class="jxr_linenumber" name="L96" href="#L96">96</a>              <strong class="jxr_keyword">throw</strong> error(animationId, EXPECTED + count + <span class="jxr_string">" interpolations, not "</span> + interpolations.length);
+<a class="jxr_linenumber" name="L97" href="#L97">97</a>          }
+<a class="jxr_linenumber" name="L98" href="#L98">98</a>  
+<a class="jxr_linenumber" name="L99" href="#L99">99</a>          <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> segments = count - 1;
+<a class="jxr_linenumber" name="L100" href="#L100">100</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> types = <strong class="jxr_keyword">new</strong> Segment[segments];
+<a class="jxr_linenumber" name="L101" href="#L101">101</a>         <strong class="jxr_keyword">var</strong> curved = false;
+<a class="jxr_linenumber" name="L102" href="#L102">102</a>         <strong class="jxr_keyword">for</strong> (<strong class="jxr_keyword">var</strong> k = 0; k &lt; segments; k++) {
+<a class="jxr_linenumber" name="L103" href="#L103">103</a>             types[k] = parse(animationId, interpolations == <strong class="jxr_keyword">null</strong> ? <strong class="jxr_keyword">null</strong> : interpolations[k]);
+<a class="jxr_linenumber" name="L104" href="#L104">104</a>             curved |= types[k] == Segment.BEZIER || types[k] == Segment.HERMITE;
+<a class="jxr_linenumber" name="L105" href="#L105">105</a>         }
+<a class="jxr_linenumber" name="L106" href="#L106">106</a>         <strong class="jxr_keyword">if</strong> (!curved) {
+<a class="jxr_linenumber" name="L107" href="#L107">107</a>             <strong class="jxr_keyword">return</strong> <strong class="jxr_keyword">new</strong> Curve(animationId, stride, times.clone(), outputs.clone(), types, <strong class="jxr_keyword">null</strong>);
+<a class="jxr_linenumber" name="L108" href="#L108">108</a>         }
+<a class="jxr_linenumber" name="L109" href="#L109">109</a> 
+<a class="jxr_linenumber" name="L110" href="#L110">110</a>         <strong class="jxr_keyword">if</strong> (inTangents == <strong class="jxr_keyword">null</strong> || outTangents == <strong class="jxr_keyword">null</strong>) {
+<a class="jxr_linenumber" name="L111" href="#L111">111</a>             <strong class="jxr_keyword">throw</strong> error(animationId, <span class="jxr_string">"BEZIER and HERMITE interpolations require IN_TANGENT and OUT_TANGENT"</span>);
+<a class="jxr_linenumber" name="L112" href="#L112">112</a>         }
+<a class="jxr_linenumber" name="L113" href="#L113">113</a>         checkTangents(animationId, inTangents, count, stride);
+<a class="jxr_linenumber" name="L114" href="#L114">114</a>         checkTangents(animationId, outTangents, count, stride);
+<a class="jxr_linenumber" name="L115" href="#L115">115</a> 
+<a class="jxr_linenumber" name="L116" href="#L116">116</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> controls = <strong class="jxr_keyword">new</strong> Controls(segments * stride);
+<a class="jxr_linenumber" name="L117" href="#L117">117</a>         <strong class="jxr_keyword">for</strong> (<strong class="jxr_keyword">var</strong> k = 0; k &lt; segments; k++) {
+<a class="jxr_linenumber" name="L118" href="#L118">118</a>             <strong class="jxr_keyword">if</strong> (types[k] != Segment.BEZIER &amp;&amp; types[k] != Segment.HERMITE) {
+<a class="jxr_linenumber" name="L119" href="#L119">119</a>                 <strong class="jxr_keyword">continue</strong>;
+<a class="jxr_linenumber" name="L120" href="#L120">120</a>             }
+<a class="jxr_linenumber" name="L121" href="#L121">121</a>             <strong class="jxr_keyword">for</strong> (<strong class="jxr_keyword">var</strong> j = 0; j &lt; stride; j++) {
+<a class="jxr_linenumber" name="L122" href="#L122">122</a>                 <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> index = k * stride + j;
+<a class="jxr_linenumber" name="L123" href="#L123">123</a>                 controls.startTimes[index] = outTangents.time(k, j, stride);
+<a class="jxr_linenumber" name="L124" href="#L124">124</a>                 controls.startValues[index] = outTangents.value(k, j, stride);
+<a class="jxr_linenumber" name="L125" href="#L125">125</a>                 controls.endTimes[index] = inTangents.time(k + 1, j, stride);
+<a class="jxr_linenumber" name="L126" href="#L126">126</a>                 controls.endValues[index] = inTangents.value(k + 1, j, stride);
+<a class="jxr_linenumber" name="L127" href="#L127">127</a>                 checkFiniteTangent(animationId, outTangents, controls.startTimes[index], controls.startValues[index],
+<a class="jxr_linenumber" name="L128" href="#L128">128</a>                         stride);
+<a class="jxr_linenumber" name="L129" href="#L129">129</a>                 checkFiniteTangent(animationId, inTangents, controls.endTimes[index], controls.endValues[index],
+<a class="jxr_linenumber" name="L130" href="#L130">130</a>                         stride);
+<a class="jxr_linenumber" name="L131" href="#L131">131</a>             }
+<a class="jxr_linenumber" name="L132" href="#L132">132</a>             <strong class="jxr_keyword">if</strong> (types[k] == Segment.HERMITE &amp;&amp; (outTangents.stride != stride || inTangents.stride != stride)) {
+<a class="jxr_linenumber" name="L133" href="#L133">133</a>                 <em class="jxr_comment">// tangents with times make a curve that only Bezier can represent</em>
+<a class="jxr_linenumber" name="L134" href="#L134">134</a>                 toBezier(times, outputs, stride, k, controls);
+<a class="jxr_linenumber" name="L135" href="#L135">135</a>                 types[k] = Segment.BEZIER;
+<a class="jxr_linenumber" name="L136" href="#L136">136</a>             }
+<a class="jxr_linenumber" name="L137" href="#L137">137</a>         }
+<a class="jxr_linenumber" name="L138" href="#L138">138</a>         <strong class="jxr_keyword">return</strong> <strong class="jxr_keyword">new</strong> Curve(animationId, stride, times.clone(), outputs.clone(), types, controls);
+<a class="jxr_linenumber" name="L139" href="#L139">139</a>     }
+<a class="jxr_linenumber" name="L140" href="#L140">140</a> 
+<a class="jxr_linenumber" name="L141" href="#L141">141</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L142" href="#L142">142</a> <em class="jxr_javadoccomment">     * Checks the times and values of the keyframes.</em>
+<a class="jxr_linenumber" name="L143" href="#L143">143</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L144" href="#L144">144</a> <em class="jxr_javadoccomment">     * @param animationId id of the animation.</em>
+<a class="jxr_linenumber" name="L145" href="#L145">145</a> <em class="jxr_javadoccomment">     * @param times       times.</em>
+<a class="jxr_linenumber" name="L146" href="#L146">146</a> <em class="jxr_javadoccomment">     * @param outputs     values.</em>
+<a class="jxr_linenumber" name="L147" href="#L147">147</a> <em class="jxr_javadoccomment">     * @param stride      number of values of each keyframe.</em>
+<a class="jxr_linenumber" name="L148" href="#L148">148</a> <em class="jxr_javadoccomment">     * @throws GeometryDataException if they are wrong.</em>
+<a class="jxr_linenumber" name="L149" href="#L149">149</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L150" href="#L150">150</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">void</strong> checkKeyframes(<strong class="jxr_keyword">final</strong> String animationId, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">double</strong>[] times, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">double</strong>[] outputs,
+<a class="jxr_linenumber" name="L151" href="#L151">151</a>                                        <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> stride) <strong class="jxr_keyword">throws</strong> <a name="GeometryDataException" href="../../../../../../com/irurueta/geometry/io/GeometryDataException.html#GeometryDataException">GeometryDataException</a> {
+<a class="jxr_linenumber" name="L152" href="#L152">152</a>         <strong class="jxr_keyword">if</strong> (times.length == 0) {
+<a class="jxr_linenumber" name="L153" href="#L153">153</a>             <strong class="jxr_keyword">throw</strong> error(animationId, <span class="jxr_string">"there are no keyframes"</span>);
+<a class="jxr_linenumber" name="L154" href="#L154">154</a>         }
+<a class="jxr_linenumber" name="L155" href="#L155">155</a>         <strong class="jxr_keyword">if</strong> (stride &lt; 1 || outputs.length != (<strong class="jxr_keyword">long</strong>) times.length * stride) {
+<a class="jxr_linenumber" name="L156" href="#L156">156</a>             <strong class="jxr_keyword">throw</strong> error(animationId, EXPECTED + stride + <span class="jxr_string">" output values for each of the "</span> + times.length
+<a class="jxr_linenumber" name="L157" href="#L157">157</a>                     + KEYFRAMES_NOT + outputs.length + VALUES_SUFFIX);
+<a class="jxr_linenumber" name="L158" href="#L158">158</a>         }
+<a class="jxr_linenumber" name="L159" href="#L159">159</a>         <strong class="jxr_keyword">for</strong> (<strong class="jxr_keyword">var</strong> k = 0; k &lt; times.length; k++) {
+<a class="jxr_linenumber" name="L160" href="#L160">160</a>             <strong class="jxr_keyword">if</strong> (!Double.isFinite(times[k]) || (k &gt; 0 &amp;&amp; times[k] &lt;= times[k - 1])) {
+<a class="jxr_linenumber" name="L161" href="#L161">161</a>                 <strong class="jxr_keyword">throw</strong> error(animationId, <span class="jxr_string">"times must be finite and increasing"</span>);
+<a class="jxr_linenumber" name="L162" href="#L162">162</a>             }
+<a class="jxr_linenumber" name="L163" href="#L163">163</a>         }
+<a class="jxr_linenumber" name="L164" href="#L164">164</a>         <strong class="jxr_keyword">for</strong> (<strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> output : outputs) {
+<a class="jxr_linenumber" name="L165" href="#L165">165</a>             <strong class="jxr_keyword">if</strong> (!Double.isFinite(output)) {
+<a class="jxr_linenumber" name="L166" href="#L166">166</a>                 <strong class="jxr_keyword">throw</strong> error(animationId, <span class="jxr_string">"output values must be finite"</span>);
+<a class="jxr_linenumber" name="L167" href="#L167">167</a>             }
+<a class="jxr_linenumber" name="L168" href="#L168">168</a>         }
+<a class="jxr_linenumber" name="L169" href="#L169">169</a>     }
+<a class="jxr_linenumber" name="L170" href="#L170">170</a> 
+<a class="jxr_linenumber" name="L171" href="#L171">171</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L172" href="#L172">172</a> <em class="jxr_javadoccomment">     * Checks the layout and the number of values of tangents.</em>
+<a class="jxr_linenumber" name="L173" href="#L173">173</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L174" href="#L174">174</a> <em class="jxr_javadoccomment">     * @param animationId id of the animation.</em>
+<a class="jxr_linenumber" name="L175" href="#L175">175</a> <em class="jxr_javadoccomment">     * @param tangents    tangents.</em>
+<a class="jxr_linenumber" name="L176" href="#L176">176</a> <em class="jxr_javadoccomment">     * @param count       number of keyframes.</em>
+<a class="jxr_linenumber" name="L177" href="#L177">177</a> <em class="jxr_javadoccomment">     * @param stride      number of output values of each keyframe.</em>
+<a class="jxr_linenumber" name="L178" href="#L178">178</a> <em class="jxr_javadoccomment">     * @throws GeometryDataException if they are wrong.</em>
+<a class="jxr_linenumber" name="L179" href="#L179">179</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L180" href="#L180">180</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">void</strong> checkTangents(<strong class="jxr_keyword">final</strong> String animationId, <strong class="jxr_keyword">final</strong> Tangents tangents, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> count,
+<a class="jxr_linenumber" name="L181" href="#L181">181</a>                                       <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> stride) <strong class="jxr_keyword">throws</strong> <a name="GeometryDataException" href="../../../../../../com/irurueta/geometry/io/GeometryDataException.html#GeometryDataException">GeometryDataException</a> {
+<a class="jxr_linenumber" name="L182" href="#L182">182</a>         <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> tangentStride = tangents.stride;
+<a class="jxr_linenumber" name="L183" href="#L183">183</a>         <strong class="jxr_keyword">if</strong> (tangentStride != stride &amp;&amp; tangentStride != stride + 1 &amp;&amp; tangentStride != 2L * stride) {
+<a class="jxr_linenumber" name="L184" href="#L184">184</a>             <strong class="jxr_keyword">throw</strong> error(animationId, <span class="jxr_string">"tangents of "</span> + tangentStride + <span class="jxr_string">" values do not fit outputs of "</span> + stride
+<a class="jxr_linenumber" name="L185" href="#L185">185</a>                     + VALUES_SUFFIX);
+<a class="jxr_linenumber" name="L186" href="#L186">186</a>         }
+<a class="jxr_linenumber" name="L187" href="#L187">187</a>         <strong class="jxr_keyword">if</strong> (tangents.values.length != (<strong class="jxr_keyword">long</strong>) count * tangentStride) {
+<a class="jxr_linenumber" name="L188" href="#L188">188</a>             <strong class="jxr_keyword">throw</strong> error(animationId, EXPECTED + tangentStride + <span class="jxr_string">" tangent values for each of the "</span> + count
+<a class="jxr_linenumber" name="L189" href="#L189">189</a>                     + KEYFRAMES_NOT + tangents.values.length + VALUES_SUFFIX);
+<a class="jxr_linenumber" name="L190" href="#L190">190</a>         }
+<a class="jxr_linenumber" name="L191" href="#L191">191</a>     }
+<a class="jxr_linenumber" name="L192" href="#L192">192</a> 
+<a class="jxr_linenumber" name="L193" href="#L193">193</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L194" href="#L194">194</a> <em class="jxr_javadoccomment">     * Checks a tangent that is used.</em>
+<a class="jxr_linenumber" name="L195" href="#L195">195</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L196" href="#L196">196</a> <em class="jxr_javadoccomment">     * @param animationId id of the animation.</em>
+<a class="jxr_linenumber" name="L197" href="#L197">197</a> <em class="jxr_javadoccomment">     * @param tangents    tangents it belongs to.</em>
+<a class="jxr_linenumber" name="L198" href="#L198">198</a> <em class="jxr_javadoccomment">     * @param time        time of the tangent, which is NaN if the layout has no times.</em>
+<a class="jxr_linenumber" name="L199" href="#L199">199</a> <em class="jxr_javadoccomment">     * @param value       value of the tangent.</em>
+<a class="jxr_linenumber" name="L200" href="#L200">200</a> <em class="jxr_javadoccomment">     * @param stride      number of output values of each keyframe.</em>
+<a class="jxr_linenumber" name="L201" href="#L201">201</a> <em class="jxr_javadoccomment">     * @throws GeometryDataException if it is not finite.</em>
+<a class="jxr_linenumber" name="L202" href="#L202">202</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L203" href="#L203">203</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">void</strong> checkFiniteTangent(<strong class="jxr_keyword">final</strong> String animationId, <strong class="jxr_keyword">final</strong> Tangents tangents, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">double</strong> time,
+<a class="jxr_linenumber" name="L204" href="#L204">204</a>                                            <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">double</strong> value, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> stride) <strong class="jxr_keyword">throws</strong> <a name="GeometryDataException" href="../../../../../../com/irurueta/geometry/io/GeometryDataException.html#GeometryDataException">GeometryDataException</a> {
+<a class="jxr_linenumber" name="L205" href="#L205">205</a>         <strong class="jxr_keyword">if</strong> (!Double.isFinite(value) || (tangents.stride != stride &amp;&amp; !Double.isFinite(time))) {
+<a class="jxr_linenumber" name="L206" href="#L206">206</a>             <strong class="jxr_keyword">throw</strong> error(animationId, <span class="jxr_string">"tangents must be finite"</span>);
+<a class="jxr_linenumber" name="L207" href="#L207">207</a>         }
+<a class="jxr_linenumber" name="L208" href="#L208">208</a>     }
+<a class="jxr_linenumber" name="L209" href="#L209">209</a> 
+<a class="jxr_linenumber" name="L210" href="#L210">210</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L211" href="#L211">211</a> <em class="jxr_javadoccomment">     * Gets the interpolation of a segment.</em>
+<a class="jxr_linenumber" name="L212" href="#L212">212</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L213" href="#L213">213</a> <em class="jxr_javadoccomment">     * @param animationId id of the animation.</em>
+<a class="jxr_linenumber" name="L214" href="#L214">214</a> <em class="jxr_javadoccomment">     * @param name        name of the interpolation, or null.</em>
+<a class="jxr_linenumber" name="L215" href="#L215">215</a> <em class="jxr_javadoccomment">     * @return the interpolation.</em>
+<a class="jxr_linenumber" name="L216" href="#L216">216</a> <em class="jxr_javadoccomment">     * @throws GeometryDataException if it is not supported.</em>
+<a class="jxr_linenumber" name="L217" href="#L217">217</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L218" href="#L218">218</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> Segment parse(<strong class="jxr_keyword">final</strong> String animationId, <strong class="jxr_keyword">final</strong> String name) <strong class="jxr_keyword">throws</strong> <a name="GeometryDataException" href="../../../../../../com/irurueta/geometry/io/GeometryDataException.html#GeometryDataException">GeometryDataException</a> {
+<a class="jxr_linenumber" name="L219" href="#L219">219</a>         <strong class="jxr_keyword">if</strong> (name == <strong class="jxr_keyword">null</strong>) {
+<a class="jxr_linenumber" name="L220" href="#L220">220</a>             <strong class="jxr_keyword">return</strong> Segment.LINEAR;
+<a class="jxr_linenumber" name="L221" href="#L221">221</a>         }
+<a class="jxr_linenumber" name="L222" href="#L222">222</a>         <strong class="jxr_keyword">return</strong> <strong class="jxr_keyword">switch</strong> (name) {
+<a class="jxr_linenumber" name="L223" href="#L223">223</a>             <strong class="jxr_keyword">case</strong> <span class="jxr_string">"STEP"</span> -&gt; Segment.STEP;
+<a class="jxr_linenumber" name="L224" href="#L224">224</a>             <strong class="jxr_keyword">case</strong> <span class="jxr_string">"LINEAR"</span> -&gt; Segment.LINEAR;
+<a class="jxr_linenumber" name="L225" href="#L225">225</a>             <strong class="jxr_keyword">case</strong> <span class="jxr_string">"BEZIER"</span> -&gt; Segment.BEZIER;
+<a class="jxr_linenumber" name="L226" href="#L226">226</a>             <strong class="jxr_keyword">case</strong> <span class="jxr_string">"HERMITE"</span> -&gt; Segment.HERMITE;
+<a class="jxr_linenumber" name="L227" href="#L227">227</a>             <strong class="jxr_keyword">default</strong> -&gt; <strong class="jxr_keyword">throw</strong> error(animationId, <span class="jxr_string">"unsupported interpolation "</span> + name
+<a class="jxr_linenumber" name="L228" href="#L228">228</a>                     + <span class="jxr_string">". Supported ones are LINEAR, BEZIER, HERMITE and STEP"</span>);
+<a class="jxr_linenumber" name="L229" href="#L229">229</a>         };
+<a class="jxr_linenumber" name="L230" href="#L230">230</a>     }
+<a class="jxr_linenumber" name="L231" href="#L231">231</a> 
+<a class="jxr_linenumber" name="L232" href="#L232">232</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L233" href="#L233">233</a> <em class="jxr_javadoccomment">     * Converts the tangents of a Hermite segment, which have times or not, into Bezier control points.</em>
+<a class="jxr_linenumber" name="L234" href="#L234">234</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L235" href="#L235">235</a> <em class="jxr_javadoccomment">     * @param times    times of the keyframes.</em>
+<a class="jxr_linenumber" name="L236" href="#L236">236</a> <em class="jxr_javadoccomment">     * @param values   values of the keyframes.</em>
+<a class="jxr_linenumber" name="L237" href="#L237">237</a> <em class="jxr_javadoccomment">     * @param stride   number of values of each keyframe.</em>
+<a class="jxr_linenumber" name="L238" href="#L238">238</a> <em class="jxr_javadoccomment">     * @param segment  segment to convert.</em>
+<a class="jxr_linenumber" name="L239" href="#L239">239</a> <em class="jxr_javadoccomment">     * @param controls tangents of all segments, which become control points for this one.</em>
+<a class="jxr_linenumber" name="L240" href="#L240">240</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L241" href="#L241">241</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">void</strong> toBezier(<strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">double</strong>[] times, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">double</strong>[] values, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> stride, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> segment,
+<a class="jxr_linenumber" name="L242" href="#L242">242</a>                                  <strong class="jxr_keyword">final</strong> Controls controls) {
+<a class="jxr_linenumber" name="L243" href="#L243">243</a>         <strong class="jxr_keyword">for</strong> (<strong class="jxr_keyword">var</strong> j = 0; j &lt; stride; j++) {
+<a class="jxr_linenumber" name="L244" href="#L244">244</a>             <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> index = segment * stride + j;
+<a class="jxr_linenumber" name="L245" href="#L245">245</a>             controls.startValues[index] = values[index] + controls.startValues[index] / THIRDS;
+<a class="jxr_linenumber" name="L246" href="#L246">246</a>             controls.endValues[index] = values[index + stride] - controls.endValues[index] / THIRDS;
+<a class="jxr_linenumber" name="L247" href="#L247">247</a>             <em class="jxr_comment">// a missing time stays NaN, which stands for a third of the segment</em>
+<a class="jxr_linenumber" name="L248" href="#L248">248</a>             controls.startTimes[index] = times[segment] + controls.startTimes[index] / THIRDS;
+<a class="jxr_linenumber" name="L249" href="#L249">249</a>             controls.endTimes[index] = times[segment + 1] - controls.endTimes[index] / THIRDS;
+<a class="jxr_linenumber" name="L250" href="#L250">250</a>         }
+<a class="jxr_linenumber" name="L251" href="#L251">251</a>     }
+<a class="jxr_linenumber" name="L252" href="#L252">252</a> 
+<a class="jxr_linenumber" name="L253" href="#L253">253</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L254" href="#L254">254</a> <em class="jxr_javadoccomment">     * Creates the exception of a wrong animation.</em>
+<a class="jxr_linenumber" name="L255" href="#L255">255</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L256" href="#L256">256</a> <em class="jxr_javadoccomment">     * @param animationId id of the animation.</em>
+<a class="jxr_linenumber" name="L257" href="#L257">257</a> <em class="jxr_javadoccomment">     * @param message     what is wrong.</em>
+<a class="jxr_linenumber" name="L258" href="#L258">258</a> <em class="jxr_javadoccomment">     * @return the exception.</em>
+<a class="jxr_linenumber" name="L259" href="#L259">259</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L260" href="#L260">260</a>     <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <a name="GeometryDataException" href="../../../../../../com/irurueta/geometry/io/GeometryDataException.html#GeometryDataException">GeometryDataException</a> error(<strong class="jxr_keyword">final</strong> String animationId, <strong class="jxr_keyword">final</strong> String message) {
+<a class="jxr_linenumber" name="L261" href="#L261">261</a>         <strong class="jxr_keyword">return</strong> <strong class="jxr_keyword">new</strong> <a name="GeometryDataException" href="../../../../../../com/irurueta/geometry/io/GeometryDataException.html#GeometryDataException">GeometryDataException</a>(ANIMATION_PREFIX + animationId + MESSAGE_SEPARATOR + message);
+<a class="jxr_linenumber" name="L262" href="#L262">262</a>     }
+<a class="jxr_linenumber" name="L263" href="#L263">263</a> 
+<a class="jxr_linenumber" name="L264" href="#L264">264</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L265" href="#L265">265</a> <em class="jxr_javadoccomment">     * Tangents of the keyframes of a sampler, as they are in the file. The array is not copied.</em>
+<a class="jxr_linenumber" name="L266" href="#L266">266</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L267" href="#L267">267</a> <em class="jxr_javadoccomment">     * @param values values of all keyframes.</em>
+<a class="jxr_linenumber" name="L268" href="#L268">268</a> <em class="jxr_javadoccomment">     * @param stride number of values of each keyframe.</em>
+<a class="jxr_linenumber" name="L269" href="#L269">269</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L270" href="#L270">270</a>     record Tangents(<strong class="jxr_keyword">double</strong>[] values, <strong class="jxr_keyword">int</strong> stride) {
+<a class="jxr_linenumber" name="L271" href="#L271">271</a> 
+<a class="jxr_linenumber" name="L272" href="#L272">272</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L273" href="#L273">273</a> <em class="jxr_javadoccomment">         * Gets the time of a tangent.</em>
+<a class="jxr_linenumber" name="L274" href="#L274">274</a> <em class="jxr_javadoccomment">         *</em>
+<a class="jxr_linenumber" name="L275" href="#L275">275</a> <em class="jxr_javadoccomment">         * @param keyframe   keyframe.</em>
+<a class="jxr_linenumber" name="L276" href="#L276">276</a> <em class="jxr_javadoccomment">         * @param component  output value the tangent is of.</em>
+<a class="jxr_linenumber" name="L277" href="#L277">277</a> <em class="jxr_javadoccomment">         * @param components number of output values of each keyframe.</em>
+<a class="jxr_linenumber" name="L278" href="#L278">278</a> <em class="jxr_javadoccomment">         * @return the time, or NaN if the layout has no times.</em>
+<a class="jxr_linenumber" name="L279" href="#L279">279</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L280" href="#L280">280</a>         <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">double</strong> time(<strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> keyframe, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> component, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> components) {
+<a class="jxr_linenumber" name="L281" href="#L281">281</a>             <strong class="jxr_keyword">if</strong> (stride == components) {
+<a class="jxr_linenumber" name="L282" href="#L282">282</a>                 <strong class="jxr_keyword">return</strong> Double.NaN;
+<a class="jxr_linenumber" name="L283" href="#L283">283</a>             }
+<a class="jxr_linenumber" name="L284" href="#L284">284</a>             <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> start = keyframe * stride;
+<a class="jxr_linenumber" name="L285" href="#L285">285</a>             <strong class="jxr_keyword">return</strong> values[stride == components + 1 ? start : start + 2 * component];
+<a class="jxr_linenumber" name="L286" href="#L286">286</a>         }
+<a class="jxr_linenumber" name="L287" href="#L287">287</a> 
+<a class="jxr_linenumber" name="L288" href="#L288">288</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L289" href="#L289">289</a> <em class="jxr_javadoccomment">         * Gets the value of a tangent.</em>
+<a class="jxr_linenumber" name="L290" href="#L290">290</a> <em class="jxr_javadoccomment">         *</em>
+<a class="jxr_linenumber" name="L291" href="#L291">291</a> <em class="jxr_javadoccomment">         * @param keyframe   keyframe.</em>
+<a class="jxr_linenumber" name="L292" href="#L292">292</a> <em class="jxr_javadoccomment">         * @param component  output value the tangent is of.</em>
+<a class="jxr_linenumber" name="L293" href="#L293">293</a> <em class="jxr_javadoccomment">         * @param components number of output values of each keyframe.</em>
+<a class="jxr_linenumber" name="L294" href="#L294">294</a> <em class="jxr_javadoccomment">         * @return the value.</em>
+<a class="jxr_linenumber" name="L295" href="#L295">295</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L296" href="#L296">296</a>         <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">double</strong> value(<strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> keyframe, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> component, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> components) {
+<a class="jxr_linenumber" name="L297" href="#L297">297</a>             <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> start = keyframe * stride;
+<a class="jxr_linenumber" name="L298" href="#L298">298</a>             <strong class="jxr_keyword">if</strong> (stride == components) {
+<a class="jxr_linenumber" name="L299" href="#L299">299</a>                 <strong class="jxr_keyword">return</strong> values[start + component];
+<a class="jxr_linenumber" name="L300" href="#L300">300</a>             }
+<a class="jxr_linenumber" name="L301" href="#L301">301</a>             <strong class="jxr_keyword">return</strong> values[stride == components + 1 ? start + 1 + component : start + 2 * component + 1];
+<a class="jxr_linenumber" name="L302" href="#L302">302</a>         }
+<a class="jxr_linenumber" name="L303" href="#L303">303</a>     }
+<a class="jxr_linenumber" name="L304" href="#L304">304</a> 
+<a class="jxr_linenumber" name="L305" href="#L305">305</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L306" href="#L306">306</a> <em class="jxr_javadoccomment">     * An immutable curve, independent of what it animates. Its transformations give new curves.</em>
+<a class="jxr_linenumber" name="L307" href="#L307">307</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L308" href="#L308">308</a>     <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">class</strong> Curve {
+<a class="jxr_linenumber" name="L309" href="#L309">309</a> 
+<a class="jxr_linenumber" name="L310" href="#L310">310</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L311" href="#L311">311</a> <em class="jxr_javadoccomment">         * Id of the animation, for error messages.</em>
+<a class="jxr_linenumber" name="L312" href="#L312">312</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L313" href="#L313">313</a>         <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">final</strong> String animationId;
+<a class="jxr_linenumber" name="L314" href="#L314">314</a> 
+<a class="jxr_linenumber" name="L315" href="#L315">315</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L316" href="#L316">316</a> <em class="jxr_javadoccomment">         * Number of values of each keyframe.</em>
+<a class="jxr_linenumber" name="L317" href="#L317">317</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L318" href="#L318">318</a>         <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> componentCount;
+<a class="jxr_linenumber" name="L319" href="#L319">319</a> 
+<a class="jxr_linenumber" name="L320" href="#L320">320</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L321" href="#L321">321</a> <em class="jxr_javadoccomment">         * Times of the keyframes.</em>
+<a class="jxr_linenumber" name="L322" href="#L322">322</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L323" href="#L323">323</a>         <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">double</strong>[] times;
+<a class="jxr_linenumber" name="L324" href="#L324">324</a> 
+<a class="jxr_linenumber" name="L325" href="#L325">325</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L326" href="#L326">326</a> <em class="jxr_javadoccomment">         * Values of the keyframes.</em>
+<a class="jxr_linenumber" name="L327" href="#L327">327</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L328" href="#L328">328</a>         <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">double</strong>[] values;
+<a class="jxr_linenumber" name="L329" href="#L329">329</a> 
+<a class="jxr_linenumber" name="L330" href="#L330">330</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L331" href="#L331">331</a> <em class="jxr_javadoccomment">         * Interpolation of each segment.</em>
+<a class="jxr_linenumber" name="L332" href="#L332">332</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L333" href="#L333">333</a>         <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">final</strong> Segment[] types;
+<a class="jxr_linenumber" name="L334" href="#L334">334</a> 
+<a class="jxr_linenumber" name="L335" href="#L335">335</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L336" href="#L336">336</a> <em class="jxr_javadoccomment">         * Control points or tangents of the segments, or null if no segment needs them.</em>
+<a class="jxr_linenumber" name="L337" href="#L337">337</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L338" href="#L338">338</a>         <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">final</strong> Controls controls;
+<a class="jxr_linenumber" name="L339" href="#L339">339</a> 
+<a class="jxr_linenumber" name="L340" href="#L340">340</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L341" href="#L341">341</a> <em class="jxr_javadoccomment">         * Constructor. Arrays are kept and must not be modified.</em>
+<a class="jxr_linenumber" name="L342" href="#L342">342</a> <em class="jxr_javadoccomment">         *</em>
+<a class="jxr_linenumber" name="L343" href="#L343">343</a> <em class="jxr_javadoccomment">         * @param animationId    id of the animation.</em>
+<a class="jxr_linenumber" name="L344" href="#L344">344</a> <em class="jxr_javadoccomment">         * @param componentCount number of values of each keyframe.</em>
+<a class="jxr_linenumber" name="L345" href="#L345">345</a> <em class="jxr_javadoccomment">         * @param times          times of the keyframes.</em>
+<a class="jxr_linenumber" name="L346" href="#L346">346</a> <em class="jxr_javadoccomment">         * @param values         values of the keyframes.</em>
+<a class="jxr_linenumber" name="L347" href="#L347">347</a> <em class="jxr_javadoccomment">         * @param types          interpolation of each segment.</em>
+<a class="jxr_linenumber" name="L348" href="#L348">348</a> <em class="jxr_javadoccomment">         * @param controls       control points or tangents, or null.</em>
+<a class="jxr_linenumber" name="L349" href="#L349">349</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L350" href="#L350">350</a>         <strong class="jxr_keyword">private</strong> Curve(<strong class="jxr_keyword">final</strong> String animationId, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> componentCount, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">double</strong>[] times,
+<a class="jxr_linenumber" name="L351" href="#L351">351</a>                       <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">double</strong>[] values, <strong class="jxr_keyword">final</strong> Segment[] types, <strong class="jxr_keyword">final</strong> Controls controls) {
+<a class="jxr_linenumber" name="L352" href="#L352">352</a>             <strong class="jxr_keyword">this</strong>.animationId = animationId;
+<a class="jxr_linenumber" name="L353" href="#L353">353</a>             <strong class="jxr_keyword">this</strong>.componentCount = componentCount;
+<a class="jxr_linenumber" name="L354" href="#L354">354</a>             <strong class="jxr_keyword">this</strong>.times = times;
+<a class="jxr_linenumber" name="L355" href="#L355">355</a>             <strong class="jxr_keyword">this</strong>.values = values;
+<a class="jxr_linenumber" name="L356" href="#L356">356</a>             <strong class="jxr_keyword">this</strong>.types = types;
+<a class="jxr_linenumber" name="L357" href="#L357">357</a>             <strong class="jxr_keyword">this</strong>.controls = controls;
+<a class="jxr_linenumber" name="L358" href="#L358">358</a>         }
+<a class="jxr_linenumber" name="L359" href="#L359">359</a> 
+<a class="jxr_linenumber" name="L360" href="#L360">360</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L361" href="#L361">361</a> <em class="jxr_javadoccomment">         * Gets the number of values of each keyframe.</em>
+<a class="jxr_linenumber" name="L362" href="#L362">362</a> <em class="jxr_javadoccomment">         *</em>
+<a class="jxr_linenumber" name="L363" href="#L363">363</a> <em class="jxr_javadoccomment">         * @return number of values.</em>
+<a class="jxr_linenumber" name="L364" href="#L364">364</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L365" href="#L365">365</a>         <strong class="jxr_keyword">int</strong> getComponentCount() {
+<a class="jxr_linenumber" name="L366" href="#L366">366</a>             <strong class="jxr_keyword">return</strong> componentCount;
+<a class="jxr_linenumber" name="L367" href="#L367">367</a>         }
+<a class="jxr_linenumber" name="L368" href="#L368">368</a> 
+<a class="jxr_linenumber" name="L369" href="#L369">369</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L370" href="#L370">370</a> <em class="jxr_javadoccomment">         * Gets the time of the last keyframe.</em>
+<a class="jxr_linenumber" name="L371" href="#L371">371</a> <em class="jxr_javadoccomment">         *</em>
+<a class="jxr_linenumber" name="L372" href="#L372">372</a> <em class="jxr_javadoccomment">         * @return time in seconds.</em>
+<a class="jxr_linenumber" name="L373" href="#L373">373</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L374" href="#L374">374</a>         <strong class="jxr_keyword">double</strong> getLastTime() {
+<a class="jxr_linenumber" name="L375" href="#L375">375</a>             <strong class="jxr_keyword">return</strong> times[times.length - 1];
+<a class="jxr_linenumber" name="L376" href="#L376">376</a>         }
+<a class="jxr_linenumber" name="L377" href="#L377">377</a> 
+<a class="jxr_linenumber" name="L378" href="#L378">378</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L379" href="#L379">379</a> <em class="jxr_javadoccomment">         * Multiplies each value by a factor, as to convert degrees to radians.</em>
+<a class="jxr_linenumber" name="L380" href="#L380">380</a> <em class="jxr_javadoccomment">         *</em>
+<a class="jxr_linenumber" name="L381" href="#L381">381</a> <em class="jxr_javadoccomment">         * @param factors one factor for each value.</em>
+<a class="jxr_linenumber" name="L382" href="#L382">382</a> <em class="jxr_javadoccomment">         * @return the curve.</em>
+<a class="jxr_linenumber" name="L383" href="#L383">383</a> <em class="jxr_javadoccomment">         * @throws IllegalArgumentException if the number of factors is wrong.</em>
+<a class="jxr_linenumber" name="L384" href="#L384">384</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L385" href="#L385">385</a>         Curve scale(<strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">double</strong>[] factors) {
+<a class="jxr_linenumber" name="L386" href="#L386">386</a>             <strong class="jxr_keyword">return</strong> map(factors, <strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">double</strong>[componentCount]);
+<a class="jxr_linenumber" name="L387" href="#L387">387</a>         }
+<a class="jxr_linenumber" name="L388" href="#L388">388</a> 
+<a class="jxr_linenumber" name="L389" href="#L389">389</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L390" href="#L390">390</a> <em class="jxr_javadoccomment">         * Replaces each value {@code v} by {@code factor * v + offset}.</em>
+<a class="jxr_linenumber" name="L391" href="#L391">391</a> <em class="jxr_javadoccomment">         *</em>
+<a class="jxr_linenumber" name="L392" href="#L392">392</a> <em class="jxr_javadoccomment">         * @param factors one factor for each value.</em>
+<a class="jxr_linenumber" name="L393" href="#L393">393</a> <em class="jxr_javadoccomment">         * @param offsets one offset for each value.</em>
+<a class="jxr_linenumber" name="L394" href="#L394">394</a> <em class="jxr_javadoccomment">         * @return the curve.</em>
+<a class="jxr_linenumber" name="L395" href="#L395">395</a> <em class="jxr_javadoccomment">         * @throws IllegalArgumentException if the number of factors or offsets is wrong.</em>
+<a class="jxr_linenumber" name="L396" href="#L396">396</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L397" href="#L397">397</a>         Curve map(<strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">double</strong>[] factors, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">double</strong>[] offsets) {
+<a class="jxr_linenumber" name="L398" href="#L398">398</a>             <strong class="jxr_keyword">if</strong> (factors.length != componentCount || offsets.length != componentCount) {
+<a class="jxr_linenumber" name="L399" href="#L399">399</a>                 <strong class="jxr_keyword">throw</strong> <strong class="jxr_keyword">new</strong> IllegalArgumentException(EXPECTED + componentCount + <span class="jxr_string">" factors and offsets"</span>);
+<a class="jxr_linenumber" name="L400" href="#L400">400</a>             }
+<a class="jxr_linenumber" name="L401" href="#L401">401</a>             <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> newValues = <strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">double</strong>[values.length];
+<a class="jxr_linenumber" name="L402" href="#L402">402</a>             <strong class="jxr_keyword">for</strong> (<strong class="jxr_keyword">var</strong> i = 0; i &lt; values.length; i++) {
+<a class="jxr_linenumber" name="L403" href="#L403">403</a>                 <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> j = i % componentCount;
+<a class="jxr_linenumber" name="L404" href="#L404">404</a>                 newValues[i] = factors[j] * values[i] + offsets[j];
+<a class="jxr_linenumber" name="L405" href="#L405">405</a>             }
+<a class="jxr_linenumber" name="L406" href="#L406">406</a>             <strong class="jxr_keyword">if</strong> (controls == <strong class="jxr_keyword">null</strong>) {
+<a class="jxr_linenumber" name="L407" href="#L407">407</a>                 <strong class="jxr_keyword">return</strong> <strong class="jxr_keyword">new</strong> Curve(animationId, componentCount, times, newValues, types, <strong class="jxr_keyword">null</strong>);
+<a class="jxr_linenumber" name="L408" href="#L408">408</a>             }
+<a class="jxr_linenumber" name="L409" href="#L409">409</a> 
+<a class="jxr_linenumber" name="L410" href="#L410">410</a>             <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> length = controls.startValues.length;
+<a class="jxr_linenumber" name="L411" href="#L411">411</a>             <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> startValues = <strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">double</strong>[length];
+<a class="jxr_linenumber" name="L412" href="#L412">412</a>             <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> endValues = <strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">double</strong>[length];
+<a class="jxr_linenumber" name="L413" href="#L413">413</a>             <strong class="jxr_keyword">for</strong> (<strong class="jxr_keyword">var</strong> i = 0; i &lt; length; i++) {
+<a class="jxr_linenumber" name="L414" href="#L414">414</a>                 <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> j = i % componentCount;
+<a class="jxr_linenumber" name="L415" href="#L415">415</a>                 <em class="jxr_comment">// Hermite tangents are differences, which have no offset</em>
+<a class="jxr_linenumber" name="L416" href="#L416">416</a>                 <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> offset = types[i / componentCount] == Segment.HERMITE ? 0.0 : offsets[j];
+<a class="jxr_linenumber" name="L417" href="#L417">417</a>                 startValues[i] = factors[j] * controls.startValues[i] + offset;
+<a class="jxr_linenumber" name="L418" href="#L418">418</a>                 endValues[i] = factors[j] * controls.endValues[i] + offset;
+<a class="jxr_linenumber" name="L419" href="#L419">419</a>             }
+<a class="jxr_linenumber" name="L420" href="#L420">420</a>             <strong class="jxr_keyword">return</strong> <strong class="jxr_keyword">new</strong> Curve(animationId, componentCount, times, newValues, types,
+<a class="jxr_linenumber" name="L421" href="#L421">421</a>                     <strong class="jxr_keyword">new</strong> Controls(controls.startTimes, startValues, controls.endTimes, endValues));
+<a class="jxr_linenumber" name="L422" href="#L422">422</a>         }
+<a class="jxr_linenumber" name="L423" href="#L423">423</a> 
+<a class="jxr_linenumber" name="L424" href="#L424">424</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L425" href="#L425">425</a> <em class="jxr_javadoccomment">         * Chooses the values of each keyframe: value {@code i} of the result is value {@code order[i]} of this curve.</em>
+<a class="jxr_linenumber" name="L426" href="#L426">426</a> <em class="jxr_javadoccomment">         * It can reorder them, as matrices given by rows, or keep only some of them.</em>
+<a class="jxr_linenumber" name="L427" href="#L427">427</a> <em class="jxr_javadoccomment">         *</em>
+<a class="jxr_linenumber" name="L428" href="#L428">428</a> <em class="jxr_javadoccomment">         * @param order positions of the values of this curve, at least one.</em>
+<a class="jxr_linenumber" name="L429" href="#L429">429</a> <em class="jxr_javadoccomment">         * @return the curve.</em>
+<a class="jxr_linenumber" name="L430" href="#L430">430</a> <em class="jxr_javadoccomment">         * @throws IllegalArgumentException if no value is chosen.</em>
+<a class="jxr_linenumber" name="L431" href="#L431">431</a> <em class="jxr_javadoccomment">         * @throws IndexOutOfBoundsException if a position is out of range.</em>
+<a class="jxr_linenumber" name="L432" href="#L432">432</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L433" href="#L433">433</a>         Curve reorder(<strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong>[] order) {
+<a class="jxr_linenumber" name="L434" href="#L434">434</a>             <strong class="jxr_keyword">if</strong> (order.length == 0) {
+<a class="jxr_linenumber" name="L435" href="#L435">435</a>                 <strong class="jxr_keyword">throw</strong> <strong class="jxr_keyword">new</strong> IllegalArgumentException(<span class="jxr_string">"at least one value must be chosen"</span>);
+<a class="jxr_linenumber" name="L436" href="#L436">436</a>             }
+<a class="jxr_linenumber" name="L437" href="#L437">437</a>             <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> newControls = controls == <strong class="jxr_keyword">null</strong> ? <strong class="jxr_keyword">null</strong> : <strong class="jxr_keyword">new</strong> Controls(
+<a class="jxr_linenumber" name="L438" href="#L438">438</a>                     select(controls.startTimes, order), select(controls.startValues, order),
+<a class="jxr_linenumber" name="L439" href="#L439">439</a>                     select(controls.endTimes, order), select(controls.endValues, order));
+<a class="jxr_linenumber" name="L440" href="#L440">440</a>             <strong class="jxr_keyword">return</strong> <strong class="jxr_keyword">new</strong> Curve(animationId, order.length, times, select(values, order), types, newControls);
+<a class="jxr_linenumber" name="L441" href="#L441">441</a>         }
+<a class="jxr_linenumber" name="L442" href="#L442">442</a> 
+<a class="jxr_linenumber" name="L443" href="#L443">443</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L444" href="#L444">444</a> <em class="jxr_javadoccomment">         * Keeps the keyframes that affect a range of time, and shifts times so that the range starts at 0. Segments</em>
+<a class="jxr_linenumber" name="L445" href="#L445">445</a> <em class="jxr_javadoccomment">         * are not cut, so the curve can start before 0 and end after the end of the range.</em>
+<a class="jxr_linenumber" name="L446" href="#L446">446</a> <em class="jxr_javadoccomment">         *</em>
+<a class="jxr_linenumber" name="L447" href="#L447">447</a> <em class="jxr_javadoccomment">         * @param start start of the range.</em>
+<a class="jxr_linenumber" name="L448" href="#L448">448</a> <em class="jxr_javadoccomment">         * @param end   end of the range, not lower than the start.</em>
+<a class="jxr_linenumber" name="L449" href="#L449">449</a> <em class="jxr_javadoccomment">         * @return the curve.</em>
+<a class="jxr_linenumber" name="L450" href="#L450">450</a> <em class="jxr_javadoccomment">         * @throws IllegalArgumentException if the end is lower than the start or a bound is NaN.</em>
+<a class="jxr_linenumber" name="L451" href="#L451">451</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L452" href="#L452">452</a>         Curve clip(<strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">double</strong> start, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">double</strong> end) {
+<a class="jxr_linenumber" name="L453" href="#L453">453</a>             <strong class="jxr_keyword">if</strong> (!(end &gt;= start)) {
+<a class="jxr_linenumber" name="L454" href="#L454">454</a>                 <strong class="jxr_keyword">throw</strong> <strong class="jxr_keyword">new</strong> IllegalArgumentException(<span class="jxr_string">"the range "</span> + start + <span class="jxr_string">" to "</span> + end + <span class="jxr_string">" is not valid"</span>);
+<a class="jxr_linenumber" name="L455" href="#L455">455</a>             }
+<a class="jxr_linenumber" name="L456" href="#L456">456</a>             <em class="jxr_comment">// binary searches, because many clips can use a long curve</em>
+<a class="jxr_linenumber" name="L457" href="#L457">457</a>             <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> startPosition = Arrays.binarySearch(times, start);
+<a class="jxr_linenumber" name="L458" href="#L458">458</a>             <em class="jxr_comment">// the last keyframe that is not after the start, or the first one</em>
+<a class="jxr_linenumber" name="L459" href="#L459">459</a>             <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> first = startPosition &gt;= 0 ? startPosition : Math.max(0, -startPosition - 2);
+<a class="jxr_linenumber" name="L460" href="#L460">460</a>             <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> endPosition = Arrays.binarySearch(times, end);
+<a class="jxr_linenumber" name="L461" href="#L461">461</a>             <em class="jxr_comment">// the first keyframe from there that is not before the end, or the last one</em>
+<a class="jxr_linenumber" name="L462" href="#L462">462</a>             <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> lastKept = Math.max(first,
+<a class="jxr_linenumber" name="L463" href="#L463">463</a>                     Math.min(times.length - 1, endPosition &gt;= 0 ? endPosition : -endPosition - 1));
+<a class="jxr_linenumber" name="L464" href="#L464">464</a> 
+<a class="jxr_linenumber" name="L465" href="#L465">465</a>             <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> newTimes = shift(Arrays.copyOfRange(times, first, lastKept + 1), start);
+<a class="jxr_linenumber" name="L466" href="#L466">466</a>             <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> from = first * componentCount;
+<a class="jxr_linenumber" name="L467" href="#L467">467</a>             <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> to = lastKept * componentCount;
+<a class="jxr_linenumber" name="L468" href="#L468">468</a>             <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> newControls = controls == <strong class="jxr_keyword">null</strong> ? <strong class="jxr_keyword">null</strong> : <strong class="jxr_keyword">new</strong> Controls(
+<a class="jxr_linenumber" name="L469" href="#L469">469</a>                     shift(Arrays.copyOfRange(controls.startTimes, from, to), start),
+<a class="jxr_linenumber" name="L470" href="#L470">470</a>                     Arrays.copyOfRange(controls.startValues, from, to),
+<a class="jxr_linenumber" name="L471" href="#L471">471</a>                     shift(Arrays.copyOfRange(controls.endTimes, from, to), start),
+<a class="jxr_linenumber" name="L472" href="#L472">472</a>                     Arrays.copyOfRange(controls.endValues, from, to));
+<a class="jxr_linenumber" name="L473" href="#L473">473</a>             <strong class="jxr_keyword">return</strong> <strong class="jxr_keyword">new</strong> Curve(animationId, componentCount, newTimes,
+<a class="jxr_linenumber" name="L474" href="#L474">474</a>                     Arrays.copyOfRange(values, from, to + componentCount), Arrays.copyOfRange(types, first, lastKept),
+<a class="jxr_linenumber" name="L475" href="#L475">475</a>                     newControls);
+<a class="jxr_linenumber" name="L476" href="#L476">476</a>         }
+<a class="jxr_linenumber" name="L477" href="#L477">477</a> 
+<a class="jxr_linenumber" name="L478" href="#L478">478</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L479" href="#L479">479</a> <em class="jxr_javadoccomment">         * Creates the channel of this curve for a target. A curve whose segments have the same interpolation gives a</em>
+<a class="jxr_linenumber" name="L480" href="#L480">480</a> <em class="jxr_javadoccomment">         * channel of that interpolation, and otherwise a Bezier one. Copies for other targets can share the keyframes</em>
+<a class="jxr_linenumber" name="L481" href="#L481">481</a> <em class="jxr_javadoccomment">         * with {@link AnimationChannel#withTarget(AnimationTarget)}.</em>
+<a class="jxr_linenumber" name="L482" href="#L482">482</a> <em class="jxr_javadoccomment">         *</em>
+<a class="jxr_linenumber" name="L483" href="#L483">483</a> <em class="jxr_javadoccomment">         * @param target what the channel animates, with as many values as this curve.</em>
+<a class="jxr_linenumber" name="L484" href="#L484">484</a> <em class="jxr_javadoccomment">         * @return the channel.</em>
+<a class="jxr_linenumber" name="L485" href="#L485">485</a> <em class="jxr_javadoccomment">         * @throws IllegalArgumentException if the target has another number of values.</em>
+<a class="jxr_linenumber" name="L486" href="#L486">486</a> <em class="jxr_javadoccomment">         * @throws GeometryDataException    if the keyframes cannot make a channel, because values or times are not</em>
+<a class="jxr_linenumber" name="L487" href="#L487">487</a> <em class="jxr_javadoccomment">         *                                  valid after the transformations.</em>
+<a class="jxr_linenumber" name="L488" href="#L488">488</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L489" href="#L489">489</a>         <a name="AnimationChannel" href="../../../../../../com/irurueta/geometry/io/AnimationChannel.html#AnimationChannel">AnimationChannel</a> toChannel(<strong class="jxr_keyword">final</strong> <a name="AnimationTarget" href="../../../../../../com/irurueta/geometry/io/AnimationTarget.html#AnimationTarget">AnimationTarget</a> target) <strong class="jxr_keyword">throws</strong> <a name="GeometryDataException" href="../../../../../../com/irurueta/geometry/io/GeometryDataException.html#GeometryDataException">GeometryDataException</a> {
+<a class="jxr_linenumber" name="L490" href="#L490">490</a>             <strong class="jxr_keyword">if</strong> (target.getComponentCount() != componentCount) {
+<a class="jxr_linenumber" name="L491" href="#L491">491</a>                 <strong class="jxr_keyword">throw</strong> <strong class="jxr_keyword">new</strong> IllegalArgumentException(<span class="jxr_string">"the target must have "</span> + componentCount + <span class="jxr_string">" values: "</span>
+<a class="jxr_linenumber" name="L492" href="#L492">492</a>                         + target.getComponentCount());
+<a class="jxr_linenumber" name="L493" href="#L493">493</a>             }
+<a class="jxr_linenumber" name="L494" href="#L494">494</a>             <strong class="jxr_keyword">try</strong> {
+<a class="jxr_linenumber" name="L495" href="#L495">495</a>                 <strong class="jxr_keyword">if</strong> (all(Segment.LINEAR)) {
+<a class="jxr_linenumber" name="L496" href="#L496">496</a>                     <strong class="jxr_keyword">return</strong> AnimationChannel.linear(target, times, values);
+<a class="jxr_linenumber" name="L497" href="#L497">497</a>                 }
+<a class="jxr_linenumber" name="L498" href="#L498">498</a>                 <strong class="jxr_keyword">if</strong> (all(Segment.STEP)) {
+<a class="jxr_linenumber" name="L499" href="#L499">499</a>                     <strong class="jxr_keyword">return</strong> AnimationChannel.step(target, times, values);
+<a class="jxr_linenumber" name="L500" href="#L500">500</a>                 }
+<a class="jxr_linenumber" name="L501" href="#L501">501</a>                 <strong class="jxr_keyword">return</strong> all(Segment.HERMITE) ? toHermite(target) : toBezierChannel(target);
+<a class="jxr_linenumber" name="L502" href="#L502">502</a>             } <strong class="jxr_keyword">catch</strong> (<strong class="jxr_keyword">final</strong> IllegalArgumentException e) {
+<a class="jxr_linenumber" name="L503" href="#L503">503</a>                 <strong class="jxr_keyword">throw</strong> <strong class="jxr_keyword">new</strong> <a name="GeometryDataException" href="../../../../../../com/irurueta/geometry/io/GeometryDataException.html#GeometryDataException">GeometryDataException</a>(ANIMATION_PREFIX + animationId + MESSAGE_SEPARATOR + e.getMessage(), e);
+<a class="jxr_linenumber" name="L504" href="#L504">504</a>             }
+<a class="jxr_linenumber" name="L505" href="#L505">505</a>         }
+<a class="jxr_linenumber" name="L506" href="#L506">506</a> 
+<a class="jxr_linenumber" name="L507" href="#L507">507</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L508" href="#L508">508</a> <em class="jxr_javadoccomment">         * Indicates whether all segments have an interpolation. It is true if there are no segments.</em>
+<a class="jxr_linenumber" name="L509" href="#L509">509</a> <em class="jxr_javadoccomment">         *</em>
+<a class="jxr_linenumber" name="L510" href="#L510">510</a> <em class="jxr_javadoccomment">         * @param type interpolation.</em>
+<a class="jxr_linenumber" name="L511" href="#L511">511</a> <em class="jxr_javadoccomment">         * @return true if they do.</em>
+<a class="jxr_linenumber" name="L512" href="#L512">512</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L513" href="#L513">513</a>         <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">boolean</strong> all(<strong class="jxr_keyword">final</strong> Segment type) {
+<a class="jxr_linenumber" name="L514" href="#L514">514</a>             <strong class="jxr_keyword">return</strong> Arrays.stream(types).allMatch(type::equals);
+<a class="jxr_linenumber" name="L515" href="#L515">515</a>         }
+<a class="jxr_linenumber" name="L516" href="#L516">516</a> 
+<a class="jxr_linenumber" name="L517" href="#L517">517</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L518" href="#L518">518</a> <em class="jxr_javadoccomment">         * Creates a Hermite channel, when all segments are Hermite.</em>
+<a class="jxr_linenumber" name="L519" href="#L519">519</a> <em class="jxr_javadoccomment">         *</em>
+<a class="jxr_linenumber" name="L520" href="#L520">520</a> <em class="jxr_javadoccomment">         * @param target what the channel animates.</em>
+<a class="jxr_linenumber" name="L521" href="#L521">521</a> <em class="jxr_javadoccomment">         * @return the channel.</em>
+<a class="jxr_linenumber" name="L522" href="#L522">522</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L523" href="#L523">523</a>         <strong class="jxr_keyword">private</strong> <a name="AnimationChannel" href="../../../../../../com/irurueta/geometry/io/AnimationChannel.html#AnimationChannel">AnimationChannel</a> toHermite(<strong class="jxr_keyword">final</strong> <a name="AnimationTarget" href="../../../../../../com/irurueta/geometry/io/AnimationTarget.html#AnimationTarget">AnimationTarget</a> target) {
+<a class="jxr_linenumber" name="L524" href="#L524">524</a>             <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> inTangents = <strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">double</strong>[values.length];
+<a class="jxr_linenumber" name="L525" href="#L525">525</a>             <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> outTangents = <strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">double</strong>[values.length];
+<a class="jxr_linenumber" name="L526" href="#L526">526</a>             System.arraycopy(controls.startValues, 0, outTangents, 0, controls.startValues.length);
+<a class="jxr_linenumber" name="L527" href="#L527">527</a>             System.arraycopy(controls.endValues, 0, inTangents, componentCount, controls.endValues.length);
+<a class="jxr_linenumber" name="L528" href="#L528">528</a>             <strong class="jxr_keyword">return</strong> AnimationChannel.hermite(target, times, values, inTangents, outTangents);
+<a class="jxr_linenumber" name="L529" href="#L529">529</a>         }
+<a class="jxr_linenumber" name="L530" href="#L530">530</a> 
+<a class="jxr_linenumber" name="L531" href="#L531">531</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L532" href="#L532">532</a> <em class="jxr_javadoccomment">         * Creates a Bezier channel that represents segments of any interpolation.</em>
+<a class="jxr_linenumber" name="L533" href="#L533">533</a> <em class="jxr_javadoccomment">         *</em>
+<a class="jxr_linenumber" name="L534" href="#L534">534</a> <em class="jxr_javadoccomment">         * @param target what the channel animates.</em>
+<a class="jxr_linenumber" name="L535" href="#L535">535</a> <em class="jxr_javadoccomment">         * @return the channel.</em>
+<a class="jxr_linenumber" name="L536" href="#L536">536</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L537" href="#L537">537</a>         <strong class="jxr_keyword">private</strong> <a name="AnimationChannel" href="../../../../../../com/irurueta/geometry/io/AnimationChannel.html#AnimationChannel">AnimationChannel</a> toBezierChannel(<strong class="jxr_keyword">final</strong> <a name="AnimationTarget" href="../../../../../../com/irurueta/geometry/io/AnimationTarget.html#AnimationTarget">AnimationTarget</a> target) {
+<a class="jxr_linenumber" name="L538" href="#L538">538</a>             <em class="jxr_comment">// a step is held until the double before its end, where an extra keyframe is added</em>
+<a class="jxr_linenumber" name="L539" href="#L539">539</a>             <strong class="jxr_keyword">var</strong> extra = 0;
+<a class="jxr_linenumber" name="L540" href="#L540">540</a>             <strong class="jxr_keyword">for</strong> (<strong class="jxr_keyword">var</strong> k = 0; k &lt; types.length; k++) {
+<a class="jxr_linenumber" name="L541" href="#L541">541</a>                 <strong class="jxr_keyword">if</strong> (isHeld(k)) {
+<a class="jxr_linenumber" name="L542" href="#L542">542</a>                     extra++;
+<a class="jxr_linenumber" name="L543" href="#L543">543</a>                 }
+<a class="jxr_linenumber" name="L544" href="#L544">544</a>             }
+<a class="jxr_linenumber" name="L545" href="#L545">545</a>             <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> segments = types.length + extra;
+<a class="jxr_linenumber" name="L546" href="#L546">546</a>             <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> newTimes = <strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">double</strong>[segments + 1];
+<a class="jxr_linenumber" name="L547" href="#L547">547</a>             <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> newValues = <strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">double</strong>[Math.multiplyExact(segments + 1, componentCount)];
+<a class="jxr_linenumber" name="L548" href="#L548">548</a>             <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> result = <strong class="jxr_keyword">new</strong> Controls(segments * componentCount);
+<a class="jxr_linenumber" name="L549" href="#L549">549</a>             <strong class="jxr_keyword">var</strong> segment = 0;
+<a class="jxr_linenumber" name="L550" href="#L550">550</a>             <strong class="jxr_keyword">for</strong> (<strong class="jxr_keyword">var</strong> k = 0; k &lt; types.length; k++) {
+<a class="jxr_linenumber" name="L551" href="#L551">551</a>                 newTimes[segment] = times[k];
+<a class="jxr_linenumber" name="L552" href="#L552">552</a>                 copyKeyframe(k, newValues, segment);
+<a class="jxr_linenumber" name="L553" href="#L553">553</a>                 <strong class="jxr_keyword">if</strong> (isHeld(k)) {
+<a class="jxr_linenumber" name="L554" href="#L554">554</a>                     <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> holdEnd = Math.nextDown(times[k + 1]);
+<a class="jxr_linenumber" name="L555" href="#L555">555</a>                     fill(result, segment, k, times[k], holdEnd, Segment.STEP);
+<a class="jxr_linenumber" name="L556" href="#L556">556</a>                     segment++;
+<a class="jxr_linenumber" name="L557" href="#L557">557</a>                     newTimes[segment] = holdEnd;
+<a class="jxr_linenumber" name="L558" href="#L558">558</a>                     copyKeyframe(k, newValues, segment);
+<a class="jxr_linenumber" name="L559" href="#L559">559</a>                     <em class="jxr_comment">// nothing can be evaluated between these two keyframes</em>
+<a class="jxr_linenumber" name="L560" href="#L560">560</a>                     fill(result, segment, k, holdEnd, times[k + 1], Segment.LINEAR);
+<a class="jxr_linenumber" name="L561" href="#L561">561</a>                 } <strong class="jxr_keyword">else</strong> {
+<a class="jxr_linenumber" name="L562" href="#L562">562</a>                     fill(result, segment, k, times[k], times[k + 1], types[k]);
+<a class="jxr_linenumber" name="L563" href="#L563">563</a>                 }
+<a class="jxr_linenumber" name="L564" href="#L564">564</a>                 segment++;
+<a class="jxr_linenumber" name="L565" href="#L565">565</a>             }
+<a class="jxr_linenumber" name="L566" href="#L566">566</a>             newTimes[segment] = times[types.length];
+<a class="jxr_linenumber" name="L567" href="#L567">567</a>             copyKeyframe(types.length, newValues, segment);
+<a class="jxr_linenumber" name="L568" href="#L568">568</a> 
+<a class="jxr_linenumber" name="L569" href="#L569">569</a>             <strong class="jxr_keyword">var</strong> startTimes = result.startTimes;
+<a class="jxr_linenumber" name="L570" href="#L570">570</a>             <strong class="jxr_keyword">var</strong> endTimes = result.endTimes;
+<a class="jxr_linenumber" name="L571" href="#L571">571</a>             <strong class="jxr_keyword">if</strong> (isShared(startTimes) &amp;&amp; isShared(endTimes)) {
+<a class="jxr_linenumber" name="L572" href="#L572">572</a>                 startTimes = firstComponents(startTimes);
+<a class="jxr_linenumber" name="L573" href="#L573">573</a>                 endTimes = firstComponents(endTimes);
+<a class="jxr_linenumber" name="L574" href="#L574">574</a>             }
+<a class="jxr_linenumber" name="L575" href="#L575">575</a>             <strong class="jxr_keyword">return</strong> AnimationChannel.bezier(target, newTimes, newValues, startTimes, result.startValues, endTimes,
+<a class="jxr_linenumber" name="L576" href="#L576">576</a>                     result.endValues);
+<a class="jxr_linenumber" name="L577" href="#L577">577</a>         }
+<a class="jxr_linenumber" name="L578" href="#L578">578</a> 
+<a class="jxr_linenumber" name="L579" href="#L579">579</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L580" href="#L580">580</a> <em class="jxr_javadoccomment">         * Indicates whether a segment is a step that needs an extra keyframe.</em>
+<a class="jxr_linenumber" name="L581" href="#L581">581</a> <em class="jxr_javadoccomment">         *</em>
+<a class="jxr_linenumber" name="L582" href="#L582">582</a> <em class="jxr_javadoccomment">         * @param k segment.</em>
+<a class="jxr_linenumber" name="L583" href="#L583">583</a> <em class="jxr_javadoccomment">         * @return true if it is.</em>
+<a class="jxr_linenumber" name="L584" href="#L584">584</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L585" href="#L585">585</a>         <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">boolean</strong> isHeld(<strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> k) {
+<a class="jxr_linenumber" name="L586" href="#L586">586</a>             <strong class="jxr_keyword">return</strong> types[k] == Segment.STEP &amp;&amp; Math.nextDown(times[k + 1]) &gt; times[k];
+<a class="jxr_linenumber" name="L587" href="#L587">587</a>         }
+<a class="jxr_linenumber" name="L588" href="#L588">588</a> 
+<a class="jxr_linenumber" name="L589" href="#L589">589</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L590" href="#L590">590</a> <em class="jxr_javadoccomment">         * Copies the values of a keyframe.</em>
+<a class="jxr_linenumber" name="L591" href="#L591">591</a> <em class="jxr_javadoccomment">         *</em>
+<a class="jxr_linenumber" name="L592" href="#L592">592</a> <em class="jxr_javadoccomment">         * @param k        keyframe of this curve.</em>
+<a class="jxr_linenumber" name="L593" href="#L593">593</a> <em class="jxr_javadoccomment">         * @param result   destination.</em>
+<a class="jxr_linenumber" name="L594" href="#L594">594</a> <em class="jxr_javadoccomment">         * @param keyframe keyframe of the destination.</em>
+<a class="jxr_linenumber" name="L595" href="#L595">595</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L596" href="#L596">596</a>         <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">void</strong> copyKeyframe(<strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> k, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">double</strong>[] result, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> keyframe) {
+<a class="jxr_linenumber" name="L597" href="#L597">597</a>             System.arraycopy(values, k * componentCount, result, keyframe * componentCount, componentCount);
+<a class="jxr_linenumber" name="L598" href="#L598">598</a>         }
+<a class="jxr_linenumber" name="L599" href="#L599">599</a> 
+<a class="jxr_linenumber" name="L600" href="#L600">600</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L601" href="#L601">601</a> <em class="jxr_javadoccomment">         * Sets the control points of a Bezier segment.</em>
+<a class="jxr_linenumber" name="L602" href="#L602">602</a> <em class="jxr_javadoccomment">         *</em>
+<a class="jxr_linenumber" name="L603" href="#L603">603</a> <em class="jxr_javadoccomment">         * @param result  control points.</em>
+<a class="jxr_linenumber" name="L604" href="#L604">604</a> <em class="jxr_javadoccomment">         * @param segment segment of the result.</em>
+<a class="jxr_linenumber" name="L605" href="#L605">605</a> <em class="jxr_javadoccomment">         * @param k       segment of this curve.</em>
+<a class="jxr_linenumber" name="L606" href="#L606">606</a> <em class="jxr_javadoccomment">         * @param start   time where the segment starts.</em>
+<a class="jxr_linenumber" name="L607" href="#L607">607</a> <em class="jxr_javadoccomment">         * @param end     time where the segment ends.</em>
+<a class="jxr_linenumber" name="L608" href="#L608">608</a> <em class="jxr_javadoccomment">         * @param type    interpolation of the segment. A step holds the value of keyframe {@code k}, and the linear</em>
+<a class="jxr_linenumber" name="L609" href="#L609">609</a> <em class="jxr_javadoccomment">         *                segment after a held one goes from it to that of the next keyframe.</em>
+<a class="jxr_linenumber" name="L610" href="#L610">610</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L611" href="#L611">611</a>         <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">void</strong> fill(<strong class="jxr_keyword">final</strong> Controls result, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> segment, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> k, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">double</strong> start,
+<a class="jxr_linenumber" name="L612" href="#L612">612</a>                           <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">double</strong> end, <strong class="jxr_keyword">final</strong> Segment type) {
+<a class="jxr_linenumber" name="L613" href="#L613">613</a>             <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> third = (end - start) / THIRDS;
+<a class="jxr_linenumber" name="L614" href="#L614">614</a>             <strong class="jxr_keyword">for</strong> (<strong class="jxr_keyword">var</strong> j = 0; j &lt; componentCount; j++) {
+<a class="jxr_linenumber" name="L615" href="#L615">615</a>                 <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> from = k * componentCount + j;
+<a class="jxr_linenumber" name="L616" href="#L616">616</a>                 <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> index = segment * componentCount + j;
+<a class="jxr_linenumber" name="L617" href="#L617">617</a>                 <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> p0 = values[from];
+<a class="jxr_linenumber" name="L618" href="#L618">618</a>                 <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> p1 = values[from + componentCount];
+<a class="jxr_linenumber" name="L619" href="#L619">619</a>                 <strong class="jxr_keyword">var</strong> startTime = start + third;
+<a class="jxr_linenumber" name="L620" href="#L620">620</a>                 <strong class="jxr_keyword">var</strong> endTime = end - third;
+<a class="jxr_linenumber" name="L621" href="#L621">621</a>                 <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">double</strong> startValue;
+<a class="jxr_linenumber" name="L622" href="#L622">622</a>                 <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">double</strong> endValue;
+<a class="jxr_linenumber" name="L623" href="#L623">623</a>                 <strong class="jxr_keyword">switch</strong> (type) {
+<a class="jxr_linenumber" name="L624" href="#L624">624</a>                     <strong class="jxr_keyword">case</strong> STEP -&gt; {
+<a class="jxr_linenumber" name="L625" href="#L625">625</a>                         startValue = p0;
+<a class="jxr_linenumber" name="L626" href="#L626">626</a>                         endValue = p0;
+<a class="jxr_linenumber" name="L627" href="#L627">627</a>                     }
+<a class="jxr_linenumber" name="L628" href="#L628">628</a>                     <strong class="jxr_keyword">case</strong> LINEAR -&gt; {
+<a class="jxr_linenumber" name="L629" href="#L629">629</a>                         startValue = p0 + (p1 - p0) / THIRDS;
+<a class="jxr_linenumber" name="L630" href="#L630">630</a>                         endValue = p1 - (p1 - p0) / THIRDS;
+<a class="jxr_linenumber" name="L631" href="#L631">631</a>                     }
+<a class="jxr_linenumber" name="L632" href="#L632">632</a>                     <strong class="jxr_keyword">case</strong> HERMITE -&gt; {
+<a class="jxr_linenumber" name="L633" href="#L633">633</a>                         startValue = p0 + controls.startValues[from] / THIRDS;
+<a class="jxr_linenumber" name="L634" href="#L634">634</a>                         endValue = p1 - controls.endValues[from] / THIRDS;
+<a class="jxr_linenumber" name="L635" href="#L635">635</a>                     }
+<a class="jxr_linenumber" name="L636" href="#L636">636</a>                     <strong class="jxr_keyword">default</strong> -&gt; {
+<a class="jxr_linenumber" name="L637" href="#L637">637</a>                         startValue = controls.startValues[from];
+<a class="jxr_linenumber" name="L638" href="#L638">638</a>                         endValue = controls.endValues[from];
+<a class="jxr_linenumber" name="L639" href="#L639">639</a>                         <strong class="jxr_keyword">if</strong> (!Double.isNaN(controls.startTimes[from])) {
+<a class="jxr_linenumber" name="L640" href="#L640">640</a>                             startTime = controls.startTimes[from];
+<a class="jxr_linenumber" name="L641" href="#L641">641</a>                         }
+<a class="jxr_linenumber" name="L642" href="#L642">642</a>                         <strong class="jxr_keyword">if</strong> (!Double.isNaN(controls.endTimes[from])) {
+<a class="jxr_linenumber" name="L643" href="#L643">643</a>                             endTime = controls.endTimes[from];
+<a class="jxr_linenumber" name="L644" href="#L644">644</a>                         }
+<a class="jxr_linenumber" name="L645" href="#L645">645</a>                     }
+<a class="jxr_linenumber" name="L646" href="#L646">646</a>                 }
+<a class="jxr_linenumber" name="L647" href="#L647">647</a>                 result.startTimes[index] = startTime;
+<a class="jxr_linenumber" name="L648" href="#L648">648</a>                 result.startValues[index] = startValue;
+<a class="jxr_linenumber" name="L649" href="#L649">649</a>                 result.endTimes[index] = endTime;
+<a class="jxr_linenumber" name="L650" href="#L650">650</a>                 result.endValues[index] = endValue;
+<a class="jxr_linenumber" name="L651" href="#L651">651</a>             }
+<a class="jxr_linenumber" name="L652" href="#L652">652</a>         }
+<a class="jxr_linenumber" name="L653" href="#L653">653</a> 
+<a class="jxr_linenumber" name="L654" href="#L654">654</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L655" href="#L655">655</a> <em class="jxr_javadoccomment">         * Indicates whether every segment has the same control time for all its values.</em>
+<a class="jxr_linenumber" name="L656" href="#L656">656</a> <em class="jxr_javadoccomment">         *</em>
+<a class="jxr_linenumber" name="L657" href="#L657">657</a> <em class="jxr_javadoccomment">         * @param controlTimes control times, one for each segment and value.</em>
+<a class="jxr_linenumber" name="L658" href="#L658">658</a> <em class="jxr_javadoccomment">         * @return true if it does.</em>
+<a class="jxr_linenumber" name="L659" href="#L659">659</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L660" href="#L660">660</a>         <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">boolean</strong> isShared(<strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">double</strong>[] controlTimes) {
+<a class="jxr_linenumber" name="L661" href="#L661">661</a>             <strong class="jxr_keyword">for</strong> (<strong class="jxr_keyword">var</strong> i = 0; i &lt; controlTimes.length; i++) {
+<a class="jxr_linenumber" name="L662" href="#L662">662</a>                 <strong class="jxr_keyword">if</strong> (controlTimes[i] != controlTimes[i - i % componentCount]) {
+<a class="jxr_linenumber" name="L663" href="#L663">663</a>                     <strong class="jxr_keyword">return</strong> false;
+<a class="jxr_linenumber" name="L664" href="#L664">664</a>                 }
+<a class="jxr_linenumber" name="L665" href="#L665">665</a>             }
+<a class="jxr_linenumber" name="L666" href="#L666">666</a>             <strong class="jxr_keyword">return</strong> <strong class="jxr_keyword">true</strong>;
+<a class="jxr_linenumber" name="L667" href="#L667">667</a>         }
+<a class="jxr_linenumber" name="L668" href="#L668">668</a> 
+<a class="jxr_linenumber" name="L669" href="#L669">669</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L670" href="#L670">670</a> <em class="jxr_javadoccomment">         * Gets the control time of the first value of each segment.</em>
+<a class="jxr_linenumber" name="L671" href="#L671">671</a> <em class="jxr_javadoccomment">         *</em>
+<a class="jxr_linenumber" name="L672" href="#L672">672</a> <em class="jxr_javadoccomment">         * @param controlTimes control times, one for each segment and value.</em>
+<a class="jxr_linenumber" name="L673" href="#L673">673</a> <em class="jxr_javadoccomment">         * @return one control time for each segment.</em>
+<a class="jxr_linenumber" name="L674" href="#L674">674</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L675" href="#L675">675</a>         <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">double</strong>[] firstComponents(<strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">double</strong>[] controlTimes) {
+<a class="jxr_linenumber" name="L676" href="#L676">676</a>             <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> result = <strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">double</strong>[controlTimes.length / componentCount];
+<a class="jxr_linenumber" name="L677" href="#L677">677</a>             <strong class="jxr_keyword">for</strong> (<strong class="jxr_keyword">var</strong> i = 0; i &lt; result.length; i++) {
+<a class="jxr_linenumber" name="L678" href="#L678">678</a>                 result[i] = controlTimes[i * componentCount];
+<a class="jxr_linenumber" name="L679" href="#L679">679</a>             }
+<a class="jxr_linenumber" name="L680" href="#L680">680</a>             <strong class="jxr_keyword">return</strong> result;
+<a class="jxr_linenumber" name="L681" href="#L681">681</a>         }
+<a class="jxr_linenumber" name="L682" href="#L682">682</a> 
+<a class="jxr_linenumber" name="L683" href="#L683">683</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L684" href="#L684">684</a> <em class="jxr_javadoccomment">         * Chooses values of each group of as many values as a keyframe has.</em>
+<a class="jxr_linenumber" name="L685" href="#L685">685</a> <em class="jxr_javadoccomment">         *</em>
+<a class="jxr_linenumber" name="L686" href="#L686">686</a> <em class="jxr_javadoccomment">         * @param array values of keyframes or segments.</em>
+<a class="jxr_linenumber" name="L687" href="#L687">687</a> <em class="jxr_javadoccomment">         * @param order positions of the chosen values.</em>
+<a class="jxr_linenumber" name="L688" href="#L688">688</a> <em class="jxr_javadoccomment">         * @return the chosen values.</em>
+<a class="jxr_linenumber" name="L689" href="#L689">689</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L690" href="#L690">690</a>         <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">double</strong>[] select(<strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">double</strong>[] array, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong>[] order) {
+<a class="jxr_linenumber" name="L691" href="#L691">691</a>             <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> groups = array.length / componentCount;
+<a class="jxr_linenumber" name="L692" href="#L692">692</a>             <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">var</strong> result = <strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">double</strong>[Math.multiplyExact(groups, order.length)];
+<a class="jxr_linenumber" name="L693" href="#L693">693</a>             <strong class="jxr_keyword">for</strong> (<strong class="jxr_keyword">var</strong> k = 0; k &lt; groups; k++) {
+<a class="jxr_linenumber" name="L694" href="#L694">694</a>                 <strong class="jxr_keyword">for</strong> (<strong class="jxr_keyword">var</strong> i = 0; i &lt; order.length; i++) {
+<a class="jxr_linenumber" name="L695" href="#L695">695</a>                     result[k * order.length + i] = array[k * componentCount
+<a class="jxr_linenumber" name="L696" href="#L696">696</a>                             + Objects.checkIndex(order[i], componentCount)];
+<a class="jxr_linenumber" name="L697" href="#L697">697</a>                 }
+<a class="jxr_linenumber" name="L698" href="#L698">698</a>             }
+<a class="jxr_linenumber" name="L699" href="#L699">699</a>             <strong class="jxr_keyword">return</strong> result;
+<a class="jxr_linenumber" name="L700" href="#L700">700</a>         }
+<a class="jxr_linenumber" name="L701" href="#L701">701</a> 
+<a class="jxr_linenumber" name="L702" href="#L702">702</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L703" href="#L703">703</a> <em class="jxr_javadoccomment">         * Subtracts a time from others, in place. NaN values are kept.</em>
+<a class="jxr_linenumber" name="L704" href="#L704">704</a> <em class="jxr_javadoccomment">         *</em>
+<a class="jxr_linenumber" name="L705" href="#L705">705</a> <em class="jxr_javadoccomment">         * @param array times.</em>
+<a class="jxr_linenumber" name="L706" href="#L706">706</a> <em class="jxr_javadoccomment">         * @param start time to subtract.</em>
+<a class="jxr_linenumber" name="L707" href="#L707">707</a> <em class="jxr_javadoccomment">         * @return the same array.</em>
+<a class="jxr_linenumber" name="L708" href="#L708">708</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L709" href="#L709">709</a>         <strong class="jxr_keyword">private</strong> <strong class="jxr_keyword">static</strong> <strong class="jxr_keyword">double</strong>[] shift(<strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">double</strong>[] array, <strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">double</strong> start) {
+<a class="jxr_linenumber" name="L710" href="#L710">710</a>             <strong class="jxr_keyword">for</strong> (<strong class="jxr_keyword">var</strong> i = 0; i &lt; array.length; i++) {
+<a class="jxr_linenumber" name="L711" href="#L711">711</a>                 array[i] -= start;
+<a class="jxr_linenumber" name="L712" href="#L712">712</a>             }
+<a class="jxr_linenumber" name="L713" href="#L713">713</a>             <strong class="jxr_keyword">return</strong> array;
+<a class="jxr_linenumber" name="L714" href="#L714">714</a>         }
+<a class="jxr_linenumber" name="L715" href="#L715">715</a>     }
+<a class="jxr_linenumber" name="L716" href="#L716">716</a> 
+<a class="jxr_linenumber" name="L717" href="#L717">717</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L718" href="#L718">718</a> <em class="jxr_javadoccomment">     * Interpolation of a segment.</em>
+<a class="jxr_linenumber" name="L719" href="#L719">719</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L720" href="#L720">720</a>     <strong class="jxr_keyword">private</strong> enum Segment {
+<a class="jxr_linenumber" name="L721" href="#L721">721</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L722" href="#L722">722</a> <em class="jxr_javadoccomment">         * The value is held.</em>
+<a class="jxr_linenumber" name="L723" href="#L723">723</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L724" href="#L724">724</a>         STEP,
+<a class="jxr_linenumber" name="L725" href="#L725">725</a> 
+<a class="jxr_linenumber" name="L726" href="#L726">726</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L727" href="#L727">727</a> <em class="jxr_javadoccomment">         * Linear interpolation.</em>
+<a class="jxr_linenumber" name="L728" href="#L728">728</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L729" href="#L729">729</a>         LINEAR,
+<a class="jxr_linenumber" name="L730" href="#L730">730</a> 
+<a class="jxr_linenumber" name="L731" href="#L731">731</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L732" href="#L732">732</a> <em class="jxr_javadoccomment">         * Bezier curve.</em>
+<a class="jxr_linenumber" name="L733" href="#L733">733</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L734" href="#L734">734</a>         BEZIER,
+<a class="jxr_linenumber" name="L735" href="#L735">735</a> 
+<a class="jxr_linenumber" name="L736" href="#L736">736</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L737" href="#L737">737</a> <em class="jxr_javadoccomment">         * Hermite spline.</em>
+<a class="jxr_linenumber" name="L738" href="#L738">738</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L739" href="#L739">739</a>         HERMITE
+<a class="jxr_linenumber" name="L740" href="#L740">740</a>     }
+<a class="jxr_linenumber" name="L741" href="#L741">741</a> 
+<a class="jxr_linenumber" name="L742" href="#L742">742</a>     <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L743" href="#L743">743</a> <em class="jxr_javadoccomment">     * Control points of Bezier segments, or tangents of Hermite ones, for each segment and value. Arrays are kept by</em>
+<a class="jxr_linenumber" name="L744" href="#L744">744</a> <em class="jxr_javadoccomment">     * reference.</em>
+<a class="jxr_linenumber" name="L745" href="#L745">745</a> <em class="jxr_javadoccomment">     *</em>
+<a class="jxr_linenumber" name="L746" href="#L746">746</a> <em class="jxr_javadoccomment">     * @param startTimes  times of the first control points, NaN for a third of the segment.</em>
+<a class="jxr_linenumber" name="L747" href="#L747">747</a> <em class="jxr_javadoccomment">     * @param startValues values of the first control points, or outgoing tangents.</em>
+<a class="jxr_linenumber" name="L748" href="#L748">748</a> <em class="jxr_javadoccomment">     * @param endTimes    times of the second control points, NaN for two thirds of the segment.</em>
+<a class="jxr_linenumber" name="L749" href="#L749">749</a> <em class="jxr_javadoccomment">     * @param endValues   values of the second control points, or incoming tangents.</em>
+<a class="jxr_linenumber" name="L750" href="#L750">750</a> <em class="jxr_javadoccomment">     */</em>
+<a class="jxr_linenumber" name="L751" href="#L751">751</a>     <strong class="jxr_keyword">private</strong> record Controls(<strong class="jxr_keyword">double</strong>[] startTimes, <strong class="jxr_keyword">double</strong>[] startValues, <strong class="jxr_keyword">double</strong>[] endTimes, <strong class="jxr_keyword">double</strong>[] endValues) {
+<a class="jxr_linenumber" name="L752" href="#L752">752</a> 
+<a class="jxr_linenumber" name="L753" href="#L753">753</a>         <em class="jxr_javadoccomment">/**</em>
+<a class="jxr_linenumber" name="L754" href="#L754">754</a> <em class="jxr_javadoccomment">         * Constructor of control points to be filled.</em>
+<a class="jxr_linenumber" name="L755" href="#L755">755</a> <em class="jxr_javadoccomment">         *</em>
+<a class="jxr_linenumber" name="L756" href="#L756">756</a> <em class="jxr_javadoccomment">         * @param length number of segments by number of values.</em>
+<a class="jxr_linenumber" name="L757" href="#L757">757</a> <em class="jxr_javadoccomment">         */</em>
+<a class="jxr_linenumber" name="L758" href="#L758">758</a>         <strong class="jxr_keyword">private</strong> Controls(<strong class="jxr_keyword">final</strong> <strong class="jxr_keyword">int</strong> length) {
+<a class="jxr_linenumber" name="L759" href="#L759">759</a>             <strong class="jxr_keyword">this</strong>(<strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">double</strong>[length], <strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">double</strong>[length], <strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">double</strong>[length], <strong class="jxr_keyword">new</strong> <strong class="jxr_keyword">double</strong>[length]);
+<a class="jxr_linenumber" name="L760" href="#L760">760</a>         }
+<a class="jxr_linenumber" name="L761" href="#L761">761</a>     }
+<a class="jxr_linenumber" name="L762" href="#L762">762</a> }
+</pre>
+<hr/>
+<div id="footer">© 2017–2027</div>
+</body>
+</html>

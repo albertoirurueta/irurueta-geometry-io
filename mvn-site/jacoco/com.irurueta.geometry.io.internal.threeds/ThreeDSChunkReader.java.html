@@ -1,0 +1,157 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ThreeDSChunkReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.threeds</a> &gt; <span class="el_source">ThreeDSChunkReader.java</span></div><h1>ThreeDSChunkReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.threeds;
+
+import com.irurueta.geometry.io.AbstractFileAccess;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.ThreeDSChunk;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * Utility methods to walk the chunks of a 3D Studio (3DS) file and to validate their sizes. Every chunk is checked
+ * against the end of its parent, so that a malformed file produces a {@link GeometryDataException} instead of reading
+ * out of bounds. Positions and sizes are {@code long}, so files over 2 GB are supported.
+ */
+public final class ThreeDSChunkReader {
+
+    /**
+     * Size in bytes of the header of a chunk (16-bit identifier and 32-bit size).
+     */
+    static final int HEADER_SIZE = 6;
+
+    /**
+     * Maximum number of bytes of a name. Valid names are much shorter (10 bytes for objects, 16 for materials and 12
+     * for file names), so a longer one means that the file is corrupt, and reading stops instead of keeping in memory
+     * a name as long as its chunk.
+     */
+    static final int MAX_NAME_LENGTH = 1024;
+
+    /**
+     * Start of the messages that refer to a chunk by its position.
+     */
+    private static final String CHUNK_AT_POSITION = &quot;Chunk at position &quot;;
+
+    /**
+     * Size of the buffer used to read names.
+     */
+    private static final int NAME_BUFFER_SIZE = 64;
+
+    /**
+     * Constructor to prevent instantiation.
+     */
+    private ThreeDSChunkReader() {
+    }
+
+    /**
+     * Reads the header of a child chunk at the current position of the file access, and leaves the file access right
+     * after it.
+     *
+     * @param fileAccess file access to read from.
+     * @param parentEnd  position where the parent chunk ends.
+     * @return the header of the child chunk.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if fewer than {@link #HEADER_SIZE} bytes are left before the end of the parent, if
+     *                               the size of the child is smaller than its header or if the child ends after its
+     *                               parent.
+     */
+    public static ThreeDSChunk readChild(final AbstractFileAccess fileAccess, final long parentEnd)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L73">        final var position = fileAccess.getPosition();</span>
+<span class="fc bfc" id="L74" title="All 2 branches covered.">        if (parentEnd - position &lt; HEADER_SIZE) {</span>
+<span class="fc" id="L75">            throw new GeometryDataException(&quot;Truncated chunk header at position &quot; + position);</span>
+        }
+
+<span class="fc" id="L78">        final var chunk = ThreeDSChunk.read(fileAccess);</span>
+<span class="fc bfc" id="L79" title="All 2 branches covered.">        if (chunk.getSize() &lt; HEADER_SIZE) {</span>
+<span class="fc" id="L80">            throw new GeometryDataException(&quot;Invalid chunk size &quot; + chunk.getSize() + &quot; at position &quot; + position);</span>
+        }
+<span class="fc bfc" id="L82" title="All 2 branches covered.">        if (chunk.getEndStreamPosition() &gt; parentEnd) {</span>
+<span class="fc" id="L83">            throw new GeometryDataException(CHUNK_AT_POSITION + position + &quot; ends after its parent&quot;);</span>
+        }
+<span class="fc" id="L85">        return chunk;</span>
+    }
+
+    /**
+     * Reads a zero-terminated name decoded as ISO-8859-1, so that every byte maps to a character. The file access is
+     * left right after the zero byte.
+     *
+     * @param fileAccess file access to read from.
+     * @param end        position where the enclosing chunk ends; the name cannot go beyond it.
+     * @return the name, without the zero byte.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if {@code end} is reached without finding a zero byte, or if the name is longer
+     *                               than {@link #MAX_NAME_LENGTH} bytes.
+     */
+    public static String readName(final AbstractFileAccess fileAccess, final long end)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L101">        final var buffer = new byte[NAME_BUFFER_SIZE];</span>
+<span class="fc" id="L102">        final var builder = new StringBuilder();</span>
+<span class="fc" id="L103">        var position = fileAccess.getPosition();</span>
+<span class="fc bfc" id="L104" title="All 2 branches covered.">        while (position &lt; end) {</span>
+<span class="fc" id="L105">            final var length = (int) Math.min(NAME_BUFFER_SIZE, end - position);</span>
+<span class="fc" id="L106">            final var read = fileAccess.read(buffer, 0, length);</span>
+<span class="fc bfc" id="L107" title="All 2 branches covered.">            if (read &lt;= 0) {</span>
+<span class="fc" id="L108">                break;</span>
+            }
+
+<span class="fc bfc" id="L111" title="All 2 branches covered.">            for (var i = 0; i &lt; read; i++) {</span>
+<span class="fc bfc" id="L112" title="All 2 branches covered.">                if (buffer[i] == 0) {</span>
+<span class="fc" id="L113">                    builder.append(new String(buffer, 0, i, StandardCharsets.ISO_8859_1));</span>
+<span class="fc" id="L114">                    fileAccess.seek(position + i + 1);</span>
+<span class="fc" id="L115">                    return builder.toString();</span>
+                }
+            }
+<span class="fc" id="L118">            builder.append(new String(buffer, 0, read, StandardCharsets.ISO_8859_1));</span>
+<span class="fc" id="L119">            position += read;</span>
+<span class="fc bfc" id="L120" title="All 2 branches covered.">            if (builder.length() &gt; MAX_NAME_LENGTH) {</span>
+<span class="fc" id="L121">                throw new GeometryDataException(&quot;Name longer than &quot; + MAX_NAME_LENGTH + &quot; bytes before position &quot;</span>
+                        + position);
+            }
+<span class="fc" id="L124">        }</span>
+<span class="fc" id="L125">        throw new GeometryDataException(&quot;Unterminated name before position &quot; + end);</span>
+    }
+
+    /**
+     * Moves the file access to the end of the chunk.
+     *
+     * @param fileAccess file access to move.
+     * @param chunk      chunk to skip.
+     * @throws IOException if an I/O error occurs.
+     */
+    public static void skip(final AbstractFileAccess fileAccess, final ThreeDSChunk chunk) throws IOException {
+<span class="fc" id="L136">        fileAccess.seek(chunk.getEndStreamPosition());</span>
+<span class="fc" id="L137">    }</span>
+
+    /**
+     * Checks that the chunk has at least the required number of bytes left from the current position.
+     *
+     * @param fileAccess file access to get the current position from.
+     * @param chunk      chunk being read.
+     * @param required   number of bytes required.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if fewer than {@code required} bytes are left in the chunk.
+     */
+    static void require(final AbstractFileAccess fileAccess, final ThreeDSChunk chunk, final long required)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L150">        final var position = fileAccess.getPosition();</span>
+<span class="fc bfc" id="L151" title="All 2 branches covered.">        if (chunk.getEndStreamPosition() - position &lt; required) {</span>
+<span class="fc" id="L152">            throw new GeometryDataException(CHUNK_AT_POSITION + chunk.getStartStreamPosition()</span>
+                    + &quot; is too short: &quot; + required + &quot; bytes required at position &quot; + position);
+        }
+<span class="fc" id="L155">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

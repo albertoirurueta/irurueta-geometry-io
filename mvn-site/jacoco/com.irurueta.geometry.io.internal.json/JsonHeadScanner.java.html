@@ -1,0 +1,378 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>JsonHeadScanner.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.json</a> &gt; <span class="el_source">JsonHeadScanner.java</span></div><h1>JsonHeadScanner.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.json;
+
+import com.irurueta.geometry.io.GLTFReader;
+import com.irurueta.geometry.io.JsonReader;
+import java.nio.charset.StandardCharsets;
+
+/**
+ * Scans the leading bytes of a file as JSON text, without parsing it: it skips white space, strings and whole values so
+ * that a few members of the first object of a document can be recognised. It is shared by the detection of the JSON
+ * meshes written by this library ({@link JsonReader}) and of glTF files ({@link GLTFReader}).
+ * &lt;p&gt;
+ * Positions are indices in an array of bytes, and {@code length} is the number of valid bytes of the array. Methods
+ * that find the end of a value return {@code -1} when the value is not complete within the bytes.
+ */
+public final class JsonHeadScanner {
+
+    /**
+     * Number of leading bytes of a file that are inspected to detect a JSON mesh.
+     */
+    public static final int HEAD_SIZE = 64 * 1024;
+
+    /**
+     * Length of the UTF-8 byte order mark.
+     */
+    public static final int BOM_LENGTH = 3;
+
+    /**
+     * First byte of the UTF-8 byte order mark.
+     */
+    private static final int BOM_0 = 0xEF;
+
+    /**
+     * Second byte of the UTF-8 byte order mark.
+     */
+    private static final int BOM_1 = 0xBB;
+
+    /**
+     * Third byte of the UTF-8 byte order mark.
+     */
+    private static final int BOM_2 = 0xBF;
+
+    /**
+     * Mask to get an unsigned byte.
+     */
+    private static final int BYTE_MASK = 0xFF;
+
+    /**
+     * Key of the format, whose value identifies the files of version 2.
+     */
+    private static final String FORMAT_KEY = JsonV2Format.KEY_FORMAT;
+
+    /**
+     * Key of the textures, which is the first key of the files of version 1.
+     */
+    private static final String TEXTURES_KEY = JsonV2Format.KEY_TEXTURES;
+
+    /**
+     * Key of the chunks.
+     */
+    private static final String CHUNKS_KEY = JsonV2Format.KEY_CHUNKS;
+
+    /**
+     * Key of the identifier of a texture.
+     */
+    private static final String ID_KEY = JsonV2Format.KEY_ID;
+
+    /**
+     * Not instantiable.
+     */
+    private JsonHeadScanner() {
+    }
+
+    /**
+     * Indicates whether the bytes start with the UTF-8 byte order mark.
+     *
+     * @param head   bytes to be checked.
+     * @param length number of valid bytes.
+     * @return true if there is a byte order mark.
+     */
+    public static boolean hasBom(final byte[] head, final int length) {
+<span class="pc bpc" id="L96" title="1 of 8 branches missed.">        return length &gt;= BOM_LENGTH &amp;&amp; (head[0] &amp; BYTE_MASK) == BOM_0 &amp;&amp; (head[1] &amp; BYTE_MASK) == BOM_1</span>
+                &amp;&amp; (head[2] &amp; BYTE_MASK) == BOM_2;
+    }
+
+    /**
+     * Skips the white space of JSON.
+     *
+     * @param head   bytes to be checked.
+     * @param from   first position to be checked.
+     * @param length number of valid bytes.
+     * @return position of the first byte that is not white space, or {@code length}.
+     */
+    public static int skipWhiteSpace(final byte[] head, final int from, final int length) {
+<span class="fc" id="L109">        var pos = from;</span>
+<span class="fc bfc" id="L110" title="All 4 branches covered.">        while (pos &lt; length &amp;&amp; isWhiteSpace(head[pos])) {</span>
+<span class="fc" id="L111">            pos++;</span>
+        }
+<span class="fc" id="L113">        return pos;</span>
+    }
+
+    /**
+     * Finds the value of a member of an object.
+     *
+     * @param head   bytes to be checked.
+     * @param from   position of the opening brace of the object.
+     * @param length number of valid bytes.
+     * @param key    key of the member, without escapes.
+     * @return position of the first byte of the value, or -1 if the byte at {@code from} is not an opening brace, the
+     * object has no such member or it is not complete in the bytes.
+     */
+    public static int findMember(final byte[] head, final int from, final int length, final String key) {
+<span class="fc bfc" id="L127" title="All 4 branches covered.">        if (from &gt;= length || head[from] != '{') {</span>
+<span class="fc" id="L128">            return -1;</span>
+        }
+<span class="fc" id="L130">        var pos = from + 1;</span>
+        while (true) {
+<span class="fc" id="L132">            pos = skipWhiteSpace(head, pos, length);</span>
+<span class="fc bfc" id="L133" title="All 4 branches covered.">            if (pos &gt;= length || head[pos] != '&quot;') {</span>
+<span class="fc" id="L134">                return -1;</span>
+            }
+<span class="fc" id="L136">            final var keyEnd = skipString(head, pos, length);</span>
+<span class="fc bfc" id="L137" title="All 2 branches covered.">            if (keyEnd &lt; 0) {</span>
+<span class="fc" id="L138">                return -1;</span>
+            }
+<span class="fc" id="L140">            final var name = new String(head, pos + 1, keyEnd - pos - 2, StandardCharsets.UTF_8);</span>
+<span class="fc" id="L141">            pos = skipWhiteSpace(head, keyEnd, length);</span>
+<span class="fc bfc" id="L142" title="All 4 branches covered.">            if (pos &gt;= length || head[pos] != ':') {</span>
+<span class="fc" id="L143">                return -1;</span>
+            }
+<span class="fc" id="L145">            pos = skipWhiteSpace(head, pos + 1, length);</span>
+<span class="fc bfc" id="L146" title="All 2 branches covered.">            if (pos &gt;= length) {</span>
+<span class="fc" id="L147">                return -1;</span>
+            }
+<span class="fc bfc" id="L149" title="All 2 branches covered.">            if (key.equals(name)) {</span>
+<span class="fc" id="L150">                return pos;</span>
+            }
+<span class="fc" id="L152">            final var valueEnd = skipValue(head, pos, length);</span>
+<span class="fc bfc" id="L153" title="All 2 branches covered.">            if (valueEnd &lt; 0) {</span>
+<span class="fc" id="L154">                return -1;</span>
+            }
+<span class="fc" id="L156">            pos = skipWhiteSpace(head, valueEnd, length);</span>
+<span class="pc bpc" id="L157" title="1 of 4 branches missed.">            if (pos &gt;= length || head[pos] != ',') {</span>
+<span class="fc" id="L158">                return -1;</span>
+            }
+<span class="fc" id="L160">            pos++;</span>
+<span class="fc" id="L161">        }</span>
+    }
+
+    /**
+     * Indicates whether the leading bytes of a file are the start of a JSON mesh. See {@link JsonReader#isValidFile()}.
+     *
+     * @param head   leading bytes of a file.
+     * @param length number of valid bytes of {@code head}.
+     * @return true if the bytes look like the start of a JSON mesh, false otherwise.
+     */
+    public static boolean isJsonHead(final byte[] head, final int length) {
+<span class="fc bfc" id="L172" title="All 2 branches covered.">        return jsonVersion(head, length) != 0;</span>
+    }
+
+    /**
+     * Gets the version of the JSON mesh that starts with some bytes. See {@link JsonReader#isValidFile()}.
+     *
+     * @param head   leading bytes of a file.
+     * @param length number of valid bytes of {@code head}.
+     * @return 2 if the bytes start a document of version 2, 1 if they start a document of version 1, or 0 if they
+     * are not the start of a JSON mesh.
+     */
+    public static int jsonVersion(final byte[] head, final int length) {
+<span class="fc bfc" id="L184" title="All 2 branches covered.">        var pos = hasBom(head, length) ? BOM_LENGTH : 0;</span>
+<span class="fc" id="L185">        pos = skipWhiteSpace(head, pos, length);</span>
+<span class="fc bfc" id="L186" title="All 4 branches covered.">        if (pos &gt;= length || head[pos] != '{') {</span>
+<span class="fc" id="L187">            return 0;</span>
+        }
+<span class="fc" id="L189">        pos++;</span>
+
+        // version 1 is only a candidate: a later format member means that the document has version 2
+<span class="fc" id="L192">        var version = 0;</span>
+<span class="fc" id="L193">        var first = true;</span>
+        while (true) {
+<span class="fc" id="L195">            pos = skipWhiteSpace(head, pos, length);</span>
+<span class="fc bfc" id="L196" title="All 4 branches covered.">            if (pos &gt;= length || head[pos] != '&quot;') {</span>
+<span class="fc" id="L197">                return version;</span>
+            }
+<span class="fc" id="L199">            final var keyEnd = skipString(head, pos, length);</span>
+<span class="fc bfc" id="L200" title="All 2 branches covered.">            if (keyEnd &lt; 0) {</span>
+<span class="fc" id="L201">                return version;</span>
+            }
+<span class="fc" id="L203">            final var key = new String(head, pos + 1, keyEnd - pos - 2, StandardCharsets.UTF_8);</span>
+<span class="fc" id="L204">            pos = skipWhiteSpace(head, keyEnd, length);</span>
+<span class="fc bfc" id="L205" title="All 4 branches covered.">            if (pos &gt;= length || head[pos] != ':') {</span>
+<span class="fc" id="L206">                return version;</span>
+            }
+<span class="fc" id="L208">            pos = skipWhiteSpace(head, pos + 1, length);</span>
+<span class="fc bfc" id="L209" title="All 2 branches covered.">            if (pos &gt;= length) {</span>
+<span class="fc" id="L210">                return version;</span>
+            }
+
+<span class="fc bfc" id="L213" title="All 2 branches covered.">            if (FORMAT_KEY.equals(key)) {</span>
+<span class="fc bfc" id="L214" title="All 2 branches covered.">                return isFormatName(head, pos, length) ? 2 : version;</span>
+            }
+<span class="fc bfc" id="L216" title="All 4 branches covered.">            if (first &amp;&amp; TEXTURES_KEY.equals(key)) {</span>
+<span class="fc bfc" id="L217" title="All 2 branches covered.">                version = isVersion1Textures(head, pos, length) ? 1 : 0;</span>
+            }
+<span class="fc" id="L219">            first = false;</span>
+
+<span class="fc" id="L221">            final var valueEnd = skipValue(head, pos, length);</span>
+<span class="fc bfc" id="L222" title="All 2 branches covered.">            if (valueEnd &lt; 0) {</span>
+<span class="fc" id="L223">                return version;</span>
+            }
+<span class="fc" id="L225">            pos = skipWhiteSpace(head, valueEnd, length);</span>
+<span class="fc bfc" id="L226" title="All 4 branches covered.">            if (pos &gt;= length || head[pos] != ',') {</span>
+<span class="fc" id="L227">                return version;</span>
+            }
+<span class="fc" id="L229">            pos++;</span>
+<span class="fc" id="L230">        }</span>
+    }
+
+    /**
+     * Indicates whether a byte is white space of JSON.
+     *
+     * @param value byte to be checked.
+     * @return true if it is a space, tab, line feed or carriage return.
+     */
+    static boolean isWhiteSpace(final byte value) {
+<span class="fc bfc" id="L240" title="All 8 branches covered.">        return value == ' ' || value == '\t' || value == '\n' || value == '\r';</span>
+    }
+
+    /**
+     * Skips a string.
+     *
+     * @param head   bytes to be checked.
+     * @param from   position of the opening quote.
+     * @param length number of valid bytes.
+     * @return position after the closing quote, or -1 if the string is not closed in the bytes.
+     */
+    static int skipString(final byte[] head, final int from, final int length) {
+<span class="fc" id="L252">        var pos = from + 1;</span>
+<span class="fc bfc" id="L253" title="All 2 branches covered.">        while (pos &lt; length) {</span>
+<span class="fc" id="L254">            final var value = head[pos];</span>
+<span class="fc bfc" id="L255" title="All 2 branches covered.">            if (value == '\\') {</span>
+<span class="fc" id="L256">                pos += 2;</span>
+<span class="fc bfc" id="L257" title="All 2 branches covered.">            } else if (value == '&quot;') {</span>
+<span class="fc" id="L258">                return pos + 1;</span>
+            } else {
+<span class="fc" id="L260">                pos++;</span>
+            }
+<span class="fc" id="L262">        }</span>
+<span class="fc" id="L263">        return -1;</span>
+    }
+
+    /**
+     * Skips a value of any type.
+     *
+     * @param head   bytes to be checked.
+     * @param from   position of the first byte of the value.
+     * @param length number of valid bytes.
+     * @return position after the value, or -1 if the value is not complete in the bytes.
+     */
+    static int skipValue(final byte[] head, final int from, final int length) {
+<span class="fc" id="L275">        final var first = head[from];</span>
+<span class="fc bfc" id="L276" title="All 2 branches covered.">        if (first == '&quot;') {</span>
+<span class="fc" id="L277">            return skipString(head, from, length);</span>
+        }
+
+<span class="fc" id="L280">        var pos = from;</span>
+<span class="fc bfc" id="L281" title="All 4 branches covered.">        if (first == '{' || first == '[') {</span>
+<span class="fc" id="L282">            var depth = 0;</span>
+<span class="fc bfc" id="L283" title="All 2 branches covered.">            while (pos &lt; length) {</span>
+<span class="fc" id="L284">                final var value = head[pos];</span>
+<span class="fc bfc" id="L285" title="All 2 branches covered.">                if (value == '&quot;') {</span>
+<span class="fc" id="L286">                    pos = skipString(head, pos, length);</span>
+<span class="fc bfc" id="L287" title="All 2 branches covered.">                    if (pos &lt; 0) {</span>
+<span class="fc" id="L288">                        return -1;</span>
+                    }
+                    continue;
+                }
+<span class="fc bfc" id="L292" title="All 4 branches covered.">                if (value == '{' || value == '[') {</span>
+<span class="fc" id="L293">                    depth++;</span>
+<span class="fc bfc" id="L294" title="All 4 branches covered.">                } else if (value == '}' || value == ']') {</span>
+<span class="fc" id="L295">                    depth--;</span>
+<span class="fc bfc" id="L296" title="All 2 branches covered.">                    if (depth == 0) {</span>
+<span class="fc" id="L297">                        return pos + 1;</span>
+                    }
+                }
+<span class="fc" id="L300">                pos++;</span>
+<span class="fc" id="L301">            }</span>
+<span class="fc" id="L302">            return -1;</span>
+        }
+
+        // number, true, false or null: it cannot be empty, and it must be followed by something
+<span class="pc bpc" id="L306" title="1 of 8 branches missed.">        while (pos &lt; length &amp;&amp; head[pos] != ',' &amp;&amp; head[pos] != '}' &amp;&amp; head[pos] != ']'</span>
+<span class="fc bfc" id="L307" title="All 2 branches covered.">                &amp;&amp; !isWhiteSpace(head[pos])) {</span>
+<span class="fc" id="L308">            pos++;</span>
+        }
+<span class="fc bfc" id="L310" title="All 4 branches covered.">        return pos &gt; from &amp;&amp; pos &lt; length ? pos : -1;</span>
+    }
+
+    /**
+     * Indicates whether the bytes at a position are some text.
+     *
+     * @param head   bytes to be checked.
+     * @param from   position of the first byte to be compared.
+     * @param length number of valid bytes.
+     * @param text   ASCII text to be found.
+     * @return true if the text is found.
+     */
+    static boolean startsWith(final byte[] head, final int from, final int length, final String text) {
+<span class="fc bfc" id="L323" title="All 2 branches covered.">        if (from + text.length() &gt; length) {</span>
+<span class="fc" id="L324">            return false;</span>
+        }
+<span class="fc bfc" id="L326" title="All 2 branches covered.">        for (var i = 0; i &lt; text.length(); i++) {</span>
+<span class="fc bfc" id="L327" title="All 2 branches covered.">            if (head[from + i] != text.charAt(i)) {</span>
+<span class="fc" id="L328">                return false;</span>
+            }
+        }
+<span class="fc" id="L331">        return true;</span>
+    }
+
+    /**
+     * Indicates whether the value that starts at a position is the name of the format of version 2.
+     *
+     * @param head   bytes to be checked.
+     * @param from   position of the first byte of the value.
+     * @param length number of valid bytes.
+     * @return true if the value is the name of the format.
+     */
+    private static boolean isFormatName(final byte[] head, final int from, final int length) {
+<span class="fc" id="L343">        return startsWith(head, from, length, '&quot;' + JsonV2Format.FORMAT_NAME + '&quot;');</span>
+    }
+
+    /**
+     * Indicates whether the value that starts at a position is the array of textures of a version 1 file: it is
+     * empty and followed by the chunks, or its first element starts with the id.
+     *
+     * @param head   bytes to be checked.
+     * @param from   position of the first byte of the value.
+     * @param length number of valid bytes.
+     * @return true if the value is the array of textures of a version 1 file.
+     */
+    private static boolean isVersion1Textures(final byte[] head, final int from, final int length) {
+<span class="fc bfc" id="L356" title="All 2 branches covered.">        if (head[from] != '[') {</span>
+<span class="fc" id="L357">            return false;</span>
+        }
+<span class="fc" id="L359">        var pos = skipWhiteSpace(head, from + 1, length);</span>
+<span class="fc bfc" id="L360" title="All 2 branches covered.">        if (pos &gt;= length) {</span>
+<span class="fc" id="L361">            return false;</span>
+        }
+<span class="fc bfc" id="L363" title="All 2 branches covered.">        if (head[pos] == ']') {</span>
+<span class="fc" id="L364">            pos = skipWhiteSpace(head, pos + 1, length);</span>
+<span class="fc bfc" id="L365" title="All 4 branches covered.">            if (pos &gt;= length || head[pos] != ',') {</span>
+<span class="fc" id="L366">                return false;</span>
+            }
+<span class="fc" id="L368">            pos = skipWhiteSpace(head, pos + 1, length);</span>
+<span class="fc" id="L369">            return startsWith(head, pos, length, '&quot;' + CHUNKS_KEY + '&quot;');</span>
+        }
+<span class="fc bfc" id="L371" title="All 2 branches covered.">        if (head[pos] != '{') {</span>
+<span class="fc" id="L372">            return false;</span>
+        }
+<span class="fc" id="L374">        pos = skipWhiteSpace(head, pos + 1, length);</span>
+<span class="fc" id="L375">        return startsWith(head, pos, length, '&quot;' + ID_KEY + '&quot;');</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

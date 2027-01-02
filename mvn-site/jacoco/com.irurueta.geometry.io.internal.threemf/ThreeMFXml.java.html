@@ -1,0 +1,428 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ThreeMFXml.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.threemf</a> &gt; <span class="el_source">ThreeMFXml.java</span></div><h1>ThreeMFXml.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.threemf;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.internal.core.XmlReaders;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.HashSet;
+import java.util.Set;
+import javax.xml.stream.XMLStreamConstants;
+import javax.xml.stream.XMLStreamException;
+import javax.xml.stream.XMLStreamReader;
+
+/**
+ * Cursor over one XML part of a 3MF package, used by {@link ThreeMFModelReader}. It walks the children of an element,
+ * skips what is not understood and reads typed attributes. Every error is a {@link GeometryDataException} that names
+ * the line and the part, including malformed XML.
+ */
+final class ThreeMFXml implements AutoCloseable {
+
+    /**
+     * Separator of the values of a list.
+     */
+    private static final String SPACES = &quot;\\s+&quot;;
+
+    /**
+     * Message of a part that ends too soon.
+     */
+    private static final String UNEXPECTED_END = &quot;Unexpected end of the part&quot;;
+
+    /**
+     * Separator of a message and its cause.
+     */
+    private static final String COLON = &quot;: &quot;;
+
+    /**
+     * Part of a message.
+     */
+    private static final String AT_LINE = &quot; at line &quot;;
+
+    /**
+     * Part of a message.
+     */
+    private static final String OF_PART = &quot; of part &quot;;
+
+    /**
+     * Part of a message.
+     */
+    private static final String ATTRIBUTE = &quot;attribute '&quot;;
+
+    /**
+     * Reader of the XML.
+     */
+    private final XMLStreamReader xml;
+
+    /**
+     * Stream of the part.
+     */
+    private final InputStream input;
+
+    /**
+     * Name of the entry of the package.
+     */
+    private final String entryName;
+
+    /**
+     * Key of the part in the object keys.
+     */
+    private final String partKey;
+
+    /**
+     * Identifiers of the objects and resources found, which must be unique in a part.
+     */
+<span class="fc" id="L88">    private final Set&lt;Integer&gt; ids = new HashSet&lt;&gt;();</span>
+
+    /**
+     * Constructor.
+     *
+     * @param xml       reader of the XML.
+     * @param input     stream of the part, closed by {@link #close()}.
+     * @param entryName name of the entry of the package.
+     * @param partKey   key of the part in the object keys.
+     */
+    private ThreeMFXml(final XMLStreamReader xml, final InputStream input, final String entryName,
+<span class="fc" id="L99">                       final String partKey) {</span>
+<span class="fc" id="L100">        this.xml = xml;</span>
+<span class="fc" id="L101">        this.input = input;</span>
+<span class="fc" id="L102">        this.entryName = entryName;</span>
+<span class="fc" id="L103">        this.partKey = partKey;</span>
+<span class="fc" id="L104">    }</span>
+
+    /**
+     * Closes the reader and the stream of the part.
+     */
+    @Override
+    public void close() {
+        try {
+<span class="fc" id="L112">            xml.close();</span>
+<span class="nc" id="L113">        } catch (final XMLStreamException ignored) {</span>
+            // best effort: the stream is closed afterwards anyway
+<span class="fc" id="L115">        }</span>
+<span class="fc" id="L116">        closeQuietly(input);</span>
+<span class="fc" id="L117">    }</span>
+
+    /**
+     * Opens a part.
+     *
+     * @param pkg       package.
+     * @param entryName name of the entry of the part.
+     * @param partKey   key of the part in the object keys.
+     * @return cursor, before the root element.
+     * @throws GeometryDataException if the part is missing or its XML is malformed (also a DTD).
+     */
+    static ThreeMFXml open(final ThreeMFPackage pkg, final String entryName, final String partKey)
+            throws GeometryDataException {
+<span class="fc" id="L130">        final var input = pkg.open(entryName);</span>
+        try {
+<span class="fc" id="L132">            return new ThreeMFXml(XmlReaders.newReader(input), input, entryName, partKey);</span>
+<span class="nc" id="L133">        } catch (final XMLStreamException | RuntimeException e) {</span>
+<span class="nc" id="L134">            closeQuietly(input);</span>
+<span class="nc" id="L135">            throw new GeometryDataException(&quot;Malformed XML in part &quot; + entryName + COLON + e.getMessage(), e);</span>
+        }
+    }
+
+    /**
+     * Gets the name of the entry of the part.
+     *
+     * @return name of the entry of the package.
+     */
+    String getEntryName() {
+<span class="fc" id="L145">        return entryName;</span>
+    }
+
+    /**
+     * Gets the key of the part in the object keys.
+     *
+     * @return key of the part.
+     */
+    String getPartKey() {
+<span class="fc" id="L154">        return partKey;</span>
+    }
+
+    /**
+     * Moves to the root element.
+     *
+     * @throws GeometryDataException if the XML is malformed or has no element.
+     */
+    void nextRoot() throws GeometryDataException {
+        while (true) {
+<span class="fc" id="L164">            final var event = next();</span>
+<span class="pc bpc" id="L165" title="1 of 2 branches missed.">            if (event == XMLStreamConstants.START_ELEMENT) {</span>
+<span class="fc" id="L166">                return;</span>
+            }
+<span class="nc bnc" id="L168" title="All 2 branches missed.">            if (event == XMLStreamConstants.END_DOCUMENT) {</span>
+<span class="nc" id="L169">                throw fail(&quot;The part has no elements&quot;);</span>
+            }
+<span class="nc" id="L171">        }</span>
+    }
+
+    /**
+     * Moves to the next child of the current element, whose end is consumed when there are no more children. A child
+     * must be consumed ({@link #skip()} or reading all its children) before calling again.
+     *
+     * @return true if the cursor is at the start of a child, false if the element ended.
+     * @throws GeometryDataException if the XML is malformed.
+     */
+    boolean nextChild() throws GeometryDataException {
+        while (true) {
+<span class="fc" id="L183">            final var event = next();</span>
+<span class="fc bfc" id="L184" title="All 2 branches covered.">            if (event == XMLStreamConstants.START_ELEMENT) {</span>
+<span class="fc" id="L185">                return true;</span>
+            }
+<span class="fc bfc" id="L187" title="All 2 branches covered.">            if (event == XMLStreamConstants.END_ELEMENT) {</span>
+<span class="fc" id="L188">                return false;</span>
+            }
+<span class="pc bpc" id="L190" title="1 of 2 branches missed.">            if (event == XMLStreamConstants.END_DOCUMENT) {</span>
+<span class="nc" id="L191">                throw fail(UNEXPECTED_END);</span>
+            }
+<span class="fc" id="L193">        }</span>
+    }
+
+    /**
+     * Skips the current element with all its content.
+     *
+     * @throws GeometryDataException if the XML is malformed.
+     */
+    void skip() throws GeometryDataException {
+<span class="fc" id="L202">        var depth = 1;</span>
+<span class="fc bfc" id="L203" title="All 2 branches covered.">        while (depth &gt; 0) {</span>
+<span class="fc" id="L204">            final var event = next();</span>
+<span class="fc bfc" id="L205" title="All 2 branches covered.">            if (event == XMLStreamConstants.START_ELEMENT) {</span>
+<span class="fc" id="L206">                depth++;</span>
+<span class="fc bfc" id="L207" title="All 2 branches covered.">            } else if (event == XMLStreamConstants.END_ELEMENT) {</span>
+<span class="fc" id="L208">                depth--;</span>
+<span class="pc bpc" id="L209" title="1 of 2 branches missed.">            } else if (event == XMLStreamConstants.END_DOCUMENT) {</span>
+<span class="nc" id="L210">                throw fail(UNEXPECTED_END);</span>
+            }
+<span class="fc" id="L212">        }</span>
+<span class="fc" id="L213">    }</span>
+
+    /**
+     * Checks the name of the current element.
+     *
+     * @param namespace namespace URI.
+     * @param name      local name.
+     * @return true if the element has this namespace and name, whatever its prefix.
+     */
+    boolean is(final String namespace, final String name) {
+<span class="fc bfc" id="L223" title="All 4 branches covered.">        return name.equals(xml.getLocalName()) &amp;&amp; namespace.equals(xml.getNamespaceURI());</span>
+    }
+
+    /**
+     * Gets the namespace bound to a prefix in the current element.
+     *
+     * @param prefix prefix.
+     * @return namespace URI, or null if the prefix is not declared.
+     */
+    String namespaceOf(final String prefix) {
+<span class="fc" id="L233">        return xml.getNamespaceURI(prefix);</span>
+    }
+
+    /**
+     * Registers an identifier of an object or resource.
+     *
+     * @param id identifier.
+     * @throws GeometryDataException if the identifier was already used in the part.
+     */
+    void registerId(final int id) throws GeometryDataException {
+<span class="fc bfc" id="L243" title="All 2 branches covered.">        if (!ids.add(id)) {</span>
+<span class="fc" id="L244">            throw fail(&quot;Repeated identifier &quot; + id);</span>
+        }
+<span class="fc" id="L246">    }</span>
+
+    /**
+     * Gets an attribute without namespace.
+     *
+     * @param name name of the attribute.
+     * @return value, or null if it is missing.
+     */
+    String attribute(final String name) {
+<span class="fc" id="L255">        return xml.getAttributeValue(null, name);</span>
+    }
+
+    /**
+     * Gets an attribute of a namespace.
+     *
+     * @param namespace namespace URI.
+     * @param name      name of the attribute.
+     * @return value, or null if it is missing.
+     */
+    String attribute(final String namespace, final String name) {
+<span class="fc" id="L266">        return xml.getAttributeValue(namespace, name);</span>
+    }
+
+    /**
+     * Gets a mandatory attribute.
+     *
+     * @param name name of the attribute.
+     * @return value.
+     * @throws GeometryDataException if it is missing.
+     */
+    String required(final String name) throws GeometryDataException {
+<span class="fc" id="L277">        final var value = attribute(name);</span>
+<span class="fc bfc" id="L278" title="All 2 branches covered.">        if (value == null) {</span>
+<span class="fc" id="L279">            throw fail(&quot;Missing &quot; + ATTRIBUTE + name + &quot;' in element '&quot; + xml.getLocalName() + &quot;'&quot;);</span>
+        }
+<span class="fc" id="L281">        return value;</span>
+    }
+
+    /**
+     * Gets a mandatory identifier, which is not negative.
+     *
+     * @param name name of the attribute.
+     * @return value.
+     * @throws GeometryDataException if it is missing, is not an integer or is negative.
+     */
+    int requiredId(final String name) throws GeometryDataException {
+<span class="fc" id="L292">        final var value = parseInt(name, required(name));</span>
+<span class="fc bfc" id="L293" title="All 2 branches covered.">        if (value &lt; 0) {</span>
+<span class="fc" id="L294">            throw fail(ATTRIBUTE + name + &quot;' must not be negative: &quot; + value);</span>
+        }
+<span class="fc" id="L296">        return value;</span>
+    }
+
+    /**
+     * Gets an optional integer.
+     *
+     * @param name         name of the attribute.
+     * @param defaultValue value if it is missing.
+     * @return value.
+     * @throws GeometryDataException if it is not an integer.
+     */
+    int optionalInt(final String name, final int defaultValue) throws GeometryDataException {
+<span class="fc" id="L308">        final var value = attribute(name);</span>
+<span class="fc bfc" id="L309" title="All 2 branches covered.">        return value == null ? defaultValue : parseInt(name, value);</span>
+    }
+
+    /**
+     * Gets a mandatory list of integers separated by spaces.
+     *
+     * @param name name of the attribute.
+     * @return values.
+     * @throws GeometryDataException if it is missing or any value is not an integer.
+     */
+    int[] intList(final String name) throws GeometryDataException {
+<span class="fc" id="L320">        final var text = required(name).strip();</span>
+<span class="fc bfc" id="L321" title="All 2 branches covered.">        final var tokens = text.isEmpty() ? new String[0] : text.split(SPACES);</span>
+<span class="fc" id="L322">        final var result = new int[tokens.length];</span>
+<span class="fc bfc" id="L323" title="All 2 branches covered.">        for (var i = 0; i &lt; tokens.length; i++) {</span>
+<span class="fc" id="L324">            result[i] = parseInt(name, tokens[i]);</span>
+        }
+<span class="fc" id="L326">        return result;</span>
+    }
+
+    /**
+     * Gets a mandatory finite number as a float.
+     *
+     * @param name name of the attribute.
+     * @return value.
+     * @throws GeometryDataException if it is missing, is not a number or is not finite as a float.
+     */
+    float requiredFloat(final String name) throws GeometryDataException {
+<span class="fc" id="L337">        final var text = required(name).strip();</span>
+        final double value;
+        try {
+<span class="fc" id="L340">            value = Double.parseDouble(text);</span>
+<span class="fc" id="L341">        } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L342">            throw fail(ATTRIBUTE + name + &quot;' is not a number: &quot; + text, e);</span>
+<span class="fc" id="L343">        }</span>
+<span class="fc" id="L344">        final var result = (float) value;</span>
+<span class="fc bfc" id="L345" title="All 4 branches covered.">        if (!Double.isFinite(value) || !Float.isFinite(result)) {</span>
+<span class="fc" id="L346">            throw fail(ATTRIBUTE + name + &quot;' is not finite: &quot; + text);</span>
+        }
+<span class="fc" id="L348">        return result;</span>
+    }
+
+    /**
+     * Gets the line of the cursor.
+     *
+     * @return line number, starting at 1.
+     */
+    int getLine() {
+<span class="fc" id="L357">        return xml.getLocation().getLineNumber();</span>
+    }
+
+    /**
+     * Creates an exception with the line and the part.
+     *
+     * @param message description of the problem.
+     * @return exception to be thrown.
+     */
+    GeometryDataException fail(final String message) {
+<span class="fc" id="L367">        return new GeometryDataException(message + AT_LINE + getLine() + OF_PART + entryName);</span>
+    }
+
+    /**
+     * Creates an exception with the line and the part.
+     *
+     * @param message description of the problem.
+     * @param cause   cause.
+     * @return exception to be thrown.
+     */
+    GeometryDataException fail(final String message, final Throwable cause) {
+<span class="fc" id="L378">        return new GeometryDataException(message + AT_LINE + getLine() + OF_PART + entryName, cause);</span>
+    }
+
+    /**
+     * Reads the next event.
+     *
+     * @return event.
+     * @throws GeometryDataException if the XML is malformed.
+     */
+    private int next() throws GeometryDataException {
+        try {
+<span class="fc" id="L389">            return xml.next();</span>
+<span class="fc" id="L390">        } catch (final XMLStreamException e) {</span>
+<span class="fc" id="L391">            final var location = e.getLocation();</span>
+<span class="fc bfc" id="L392" title="All 2 branches covered.">            final var line = location != null ? location.getLineNumber() : getLine();</span>
+<span class="fc" id="L393">            throw new GeometryDataException(&quot;Malformed XML&quot; + AT_LINE + line + OF_PART + entryName + COLON</span>
+<span class="fc" id="L394">                    + e.getMessage(),</span>
+                    e);
+        }
+    }
+
+    /**
+     * Parses an integer.
+     *
+     * @param name  name of the attribute, for the message.
+     * @param value text.
+     * @return value.
+     * @throws GeometryDataException if it is not an integer.
+     */
+    private int parseInt(final String name, final String value) throws GeometryDataException {
+        try {
+<span class="fc" id="L409">            return Integer.parseInt(value.strip());</span>
+<span class="fc" id="L410">        } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L411">            throw fail(ATTRIBUTE + name + &quot;' is not an integer: &quot; + value, e);</span>
+        }
+    }
+
+    /**
+     * Closes a stream ignoring errors.
+     *
+     * @param stream stream to be closed.
+     */
+    private static void closeQuietly(final InputStream stream) {
+        try {
+<span class="fc" id="L422">            stream.close();</span>
+<span class="nc" id="L423">        } catch (final IOException ignored) {</span>
+            // best effort: nothing else can be done with it
+<span class="fc" id="L425">        }</span>
+<span class="fc" id="L426">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

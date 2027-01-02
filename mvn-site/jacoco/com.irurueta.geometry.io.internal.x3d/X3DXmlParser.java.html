@@ -1,0 +1,904 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>X3DXmlParser.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.x3d</a> &gt; <span class="el_source">X3DXmlParser.java</span></div><h1>X3DXmlParser.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.x3d;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Parser of X3D in its XML encoding ({@code .x3d}). It sends the nodes and fields of the file to an
+ * {@link X3DHandler} as it reads them.
+ * &lt;p&gt;
+ * It has its own tokenizer instead of StAX because a StAX reader gives each attribute whole as one {@link String}, and
+ * X3D keeps all the coordinates and indices of a mesh in single attributes: the heap would need as much memory as the
+ * largest attribute (several GB for a big mesh). Here the value of an attribute is split into numbers, booleans and
+ * strings as its characters arrive, so memory does not depend on the size of the file. Values are separated by white
+ * space and commas; a value that starts with a double quote is a list of quoted strings, and the attributes
+ * {@code url}, {@code description}, {@code title}, {@code info}, {@code name}, {@code string} and {@code content}
+ * give their text whole when it is not quoted.
+ * &lt;p&gt;
+ * The predefined entities ({@code &amp;amp;amp; &amp;amp;lt; &amp;amp;gt; &amp;amp;quot; &amp;amp;apos;}) and the character references are
+ * accepted; any other entity is a {@link GeometryDataException}. The DOCTYPE is skipped, with its internal subset,
+ * without reading anything it names, so no entity can be declared, and comments, processing instructions and CDATA
+ * sections are skipped. The {@code head} element, {@code ProtoDeclare}, {@code ExternProtoDeclare}, {@code ROUTE},
+ * {@code IS}, {@code field} and {@code fieldValue} are skipped whole, and the attributes {@code containerField},
+ * {@code class} and those with a namespace prefix are ignored. The children of a node that is a {@code USE} are
+ * skipped. The elements {@code X3D} and {@code Scene} give no events: the nodes of the scene are the top level nodes.
+ * Only UTF-8 is read.
+ * &lt;p&gt;
+ * Instances are not thread safe.
+ */
+public final class X3DXmlParser {
+
+    /**
+     * Maximum number of characters of a name of an element or an attribute, and of a token of a value.
+     */
+    static final int MAX_NAME_LENGTH = 1024;
+
+    /**
+     * Maximum number of characters kept of a string; the rest is dropped.
+     */
+    static final int MAX_STRING_LENGTH = 65536;
+
+    /**
+     * Maximum depth of nested elements.
+     */
+    static final int MAX_DEPTH = 1024;
+
+    /**
+     * Name of the attribute with the url of a texture.
+     */
+    private static final String URL = &quot;url&quot;;
+
+    /**
+     * Element of the nodes of a document.
+     */
+    private static final String ROOT = &quot;X3D&quot;;
+
+    /**
+     * Element without events that holds the nodes.
+     */
+    private static final String SCENE = &quot;Scene&quot;;
+
+    /**
+     * Elements that are skipped whole.
+     */
+<span class="fc" id="L83">    private static final Set&lt;String&gt; SKIPPED = Set.of(&quot;head&quot;, &quot;ProtoDeclare&quot;, &quot;ExternProtoDeclare&quot;, &quot;ROUTE&quot;, &quot;IS&quot;,</span>
+            &quot;field&quot;, &quot;fieldValue&quot;, &quot;IMPORT&quot;, &quot;EXPORT&quot;, &quot;connect&quot;);
+
+    /**
+     * Attributes whose text is given whole when it is not quoted.
+     */
+<span class="fc" id="L89">    private static final Set&lt;String&gt; STRING_ATTRIBUTES = Set.of(URL, &quot;description&quot;, &quot;title&quot;, &quot;info&quot;, &quot;name&quot;,</span>
+            &quot;string&quot;, &quot;content&quot;);
+
+    /**
+     * End of a comment.
+     */
+    private static final String COMMENT_END = &quot;--&gt;&quot;;
+
+    /**
+     * End of the messages about the length of names and values.
+     */
+    private static final String CHARACTERS = &quot; characters&quot;;
+
+    /**
+     * Start of the messages about references that are malformed.
+     */
+    private static final String MALFORMED_REFERENCE = &quot;Malformed character reference &amp;&quot;;
+
+    /**
+     * Mode of a value before its first character.
+     */
+    private static final int MODE_START = 0;
+
+    /**
+     * Mode of a value that is a list of tokens.
+     */
+    private static final int MODE_TOKENS = 1;
+
+    /**
+     * Mode of a value that is a list of quoted strings.
+     */
+    private static final int MODE_QUOTED = 2;
+
+    /**
+     * Mode of a value that is a whole text.
+     */
+    private static final int MODE_WHOLE = 3;
+
+    /**
+     * Number of characters of a hexadecimal reference.
+     */
+    private static final int HEX_RADIX = 16;
+
+    /**
+     * Number of characters of a decimal reference.
+     */
+    private static final int DEC_RADIX = 10;
+
+    /**
+     * Maximum number of characters of the name of an entity.
+     */
+    private static final int MAX_ENTITY_LENGTH = 16;
+
+    /**
+     * Element that gives events.
+     */
+    private static final int KIND_NODE = 0;
+
+    /**
+     * Element that gives no events but its children can.
+     */
+    private static final int KIND_STRUCTURE = 1;
+
+    /**
+     * Element that is skipped with its children.
+     */
+    private static final int KIND_QUIET = 2;
+
+    /**
+     * Characters.
+     */
+    private final X3DCharReader in;
+
+    /**
+     * Receiver of the events.
+     */
+    private final X3DHandler handler;
+
+    /**
+     * Names of the elements that are open.
+     */
+<span class="fc" id="L170">    private final List&lt;String&gt; names = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Kinds of the elements that are open.
+     */
+<span class="fc" id="L175">    private final List&lt;Integer&gt; kinds = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Depth of the open element that is skipped with its children, or -1 if there is none.
+     */
+<span class="fc" id="L180">    private int quietFrom = -1;</span>
+
+    /**
+     * Indicates whether the root element has been found.
+     */
+    private boolean rootFound;
+
+    /**
+     * Constructor.
+     *
+     * @param stream  stream to be read, which is not closed.
+     * @param handler receiver of the events.
+     */
+    public X3DXmlParser(final InputStream stream, final X3DHandler handler) {
+<span class="fc" id="L194">        this(stream, handler, X3DCharReader.DEFAULT_BUFFER_SIZE);</span>
+<span class="fc" id="L195">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param stream     stream to be read, which is not closed.
+     * @param handler    receiver of the events.
+     * @param bufferSize number of characters of the buffer of the stream, at least 1.
+     * @throws IllegalArgumentException if the size of the buffer is not positive.
+     */
+<span class="fc" id="L205">    X3DXmlParser(final InputStream stream, final X3DHandler handler, final int bufferSize) {</span>
+<span class="fc" id="L206">        this.in = new X3DCharReader(stream, bufferSize);</span>
+<span class="fc" id="L207">        this.handler = handler;</span>
+<span class="fc" id="L208">    }</span>
+
+    /**
+     * Reads the whole stream.
+     *
+     * @throws IOException           if an I/O error occurs, or the handler fails with one.
+     * @throws GeometryDataException if the document is malformed, is not X3D, uses an entity that is not predefined, or
+     *                               the handler rejects an event.
+     */
+    public void parse() throws IOException, GeometryDataException {
+        while (true) {
+<span class="fc" id="L219">            var c = in.read();</span>
+<span class="fc bfc" id="L220" title="All 2 branches covered.">            if (c == X3DCharReader.END) {</span>
+<span class="fc" id="L221">                break;</span>
+            }
+<span class="fc bfc" id="L223" title="All 2 branches covered.">            if (c != '&lt;') {</span>
+<span class="fc" id="L224">                continue;</span>
+            }
+<span class="fc" id="L226">            c = in.read();</span>
+<span class="fc bfc" id="L227" title="All 5 branches covered.">            switch (c) {</span>
+<span class="fc" id="L228">                case '?' -&gt; skipUntil(&quot;?&gt;&quot;);</span>
+<span class="fc" id="L229">                case '!' -&gt; declaration();</span>
+<span class="fc" id="L230">                case '/' -&gt; endTag();</span>
+<span class="fc" id="L231">                case X3DCharReader.END -&gt; throw unexpectedEnd();</span>
+<span class="fc" id="L232">                default -&gt; startTag(c);</span>
+            }
+<span class="fc" id="L234">        }</span>
+<span class="fc bfc" id="L235" title="All 4 branches covered.">        if (!rootFound || !names.isEmpty()) {</span>
+<span class="fc" id="L236">            throw unexpectedEnd();</span>
+        }
+<span class="fc" id="L238">        handler.endDocument();</span>
+<span class="fc" id="L239">    }</span>
+
+    /**
+     * Reads what follows {@code &lt;!}: a comment, a CDATA section or the DOCTYPE.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends.
+     */
+    private void declaration() throws IOException, GeometryDataException {
+<span class="fc" id="L248">        final var c = in.peek();</span>
+<span class="fc bfc" id="L249" title="All 2 branches covered.">        if (c == '-') {</span>
+<span class="fc" id="L250">            skipUntil(COMMENT_END);</span>
+<span class="fc bfc" id="L251" title="All 2 branches covered.">        } else if (c == '[') {</span>
+<span class="fc" id="L252">            skipUntil(&quot;]]&gt;&quot;);</span>
+        } else {
+<span class="fc" id="L254">            skipDoctype();</span>
+        }
+<span class="fc" id="L256">    }</span>
+
+    /**
+     * Skips a DOCTYPE, with its internal subset, without interpreting it.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends.
+     */
+    private void skipDoctype() throws IOException, GeometryDataException {
+<span class="fc" id="L265">        var brackets = 0;</span>
+        while (true) {
+<span class="fc" id="L267">            final var c = required();</span>
+<span class="pc bpc" id="L268" title="1 of 4 branches missed.">            if (c == '&quot;' || c == '\'') {</span>
+<span class="fc" id="L269">                skipQuoted(c);</span>
+<span class="fc bfc" id="L270" title="All 2 branches covered.">            } else if (c == '[') {</span>
+<span class="fc" id="L271">                brackets++;</span>
+<span class="fc bfc" id="L272" title="All 2 branches covered.">            } else if (c == ']') {</span>
+<span class="fc" id="L273">                brackets--;</span>
+<span class="pc bpc" id="L274" title="2 of 6 branches missed.">            } else if (c == '&lt;' &amp;&amp; brackets &gt; 0 &amp;&amp; in.peek() == '!') {</span>
+<span class="fc" id="L275">                in.read();</span>
+<span class="fc bfc" id="L276" title="All 2 branches covered.">                if (in.peek() == '-') {</span>
+<span class="fc" id="L277">                    in.read();</span>
+<span class="pc bpc" id="L278" title="1 of 2 branches missed.">                    if (in.peek() == '-') {</span>
+<span class="fc" id="L279">                        in.read();</span>
+<span class="fc" id="L280">                        skipUntil(COMMENT_END);</span>
+                    }
+                }
+<span class="fc bfc" id="L283" title="All 4 branches covered.">            } else if (c == '&gt;' &amp;&amp; brackets &lt;= 0) {</span>
+<span class="fc" id="L284">                return;</span>
+            }
+<span class="fc" id="L286">        }</span>
+    }
+
+    /**
+     * Skips quoted text, whose opening quote has been read.
+     *
+     * @param quote the quote.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends.
+     */
+    private void skipQuoted(final int quote) throws IOException, GeometryDataException {
+<span class="fc" id="L297">        var c = required();</span>
+<span class="fc bfc" id="L298" title="All 2 branches covered.">        while (c != quote) {</span>
+<span class="fc" id="L299">            c = required();</span>
+        }
+<span class="fc" id="L301">    }</span>
+
+    /**
+     * Skips characters up to and including a terminator.
+     *
+     * @param terminator terminator.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends first.
+     */
+    private void skipUntil(final String terminator) throws IOException, GeometryDataException {
+<span class="fc" id="L311">        final var n = terminator.length();</span>
+<span class="fc" id="L312">        final var window = new char[n];</span>
+<span class="fc" id="L313">        var total = 0;</span>
+        while (true) {
+<span class="fc" id="L315">            final var c = required();</span>
+<span class="fc" id="L316">            System.arraycopy(window, 1, window, 0, n - 1);</span>
+<span class="fc" id="L317">            window[n - 1] = (char) c;</span>
+<span class="fc" id="L318">            total++;</span>
+<span class="fc bfc" id="L319" title="All 4 branches covered.">            if (total &gt;= n &amp;&amp; new String(window).equals(terminator)) {</span>
+<span class="fc" id="L320">                return;</span>
+            }
+<span class="fc" id="L322">        }</span>
+    }
+
+    /**
+     * Reads a start tag, whose first character has been read.
+     *
+     * @param first first character of the name.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the tag is malformed.
+     */
+    private void startTag(final int first) throws IOException, GeometryDataException {
+<span class="fc" id="L333">        final var name = localName(readName(first));</span>
+<span class="fc bfc" id="L334" title="All 2 branches covered.">        if (names.isEmpty()) {</span>
+<span class="fc bfc" id="L335" title="All 4 branches covered.">            if (rootFound || !ROOT.equals(name)) {</span>
+<span class="fc" id="L336">                throw new GeometryDataException(&quot;The root element is not &quot; + ROOT);</span>
+            }
+<span class="fc" id="L338">            rootFound = true;</span>
+        }
+<span class="fc bfc" id="L340" title="All 2 branches covered.">        if (names.size() &gt;= MAX_DEPTH) {</span>
+<span class="fc" id="L341">            throw new GeometryDataException(&quot;Elements are nested deeper than &quot; + MAX_DEPTH + &quot; levels&quot;);</span>
+        }
+<span class="fc" id="L343">        final var depth = names.size();</span>
+<span class="fc" id="L344">        var kind = KIND_STRUCTURE;</span>
+<span class="fc bfc" id="L345" title="All 2 branches covered.">        if (quietFrom &gt;= 0) {</span>
+<span class="fc" id="L346">            kind = KIND_QUIET;</span>
+<span class="fc bfc" id="L347" title="All 2 branches covered.">        } else if (SKIPPED.contains(name)) {</span>
+<span class="fc" id="L348">            kind = KIND_QUIET;</span>
+<span class="fc" id="L349">            quietFrom = depth;</span>
+<span class="fc bfc" id="L350" title="All 4 branches covered.">        } else if (!ROOT.equals(name) &amp;&amp; !SCENE.equals(name)) {</span>
+<span class="fc" id="L351">            kind = KIND_NODE;</span>
+        }
+<span class="fc bfc" id="L353" title="All 2 branches covered.">        final var tag = new Tag(name, kind == KIND_NODE);</span>
+<span class="fc" id="L354">        var empty = false;</span>
+        while (true) {
+<span class="fc" id="L356">            skipSpaces();</span>
+<span class="fc" id="L357">            final var c = required();</span>
+<span class="fc bfc" id="L358" title="All 2 branches covered.">            if (c == '&gt;') {</span>
+<span class="fc" id="L359">                break;</span>
+            }
+<span class="fc bfc" id="L361" title="All 2 branches covered.">            if (c == '/') {</span>
+<span class="fc bfc" id="L362" title="All 2 branches covered.">                if (required() != '&gt;') {</span>
+<span class="fc" id="L363">                    throw new GeometryDataException(&quot;Malformed start tag of &quot; + name);</span>
+                }
+<span class="fc" id="L365">                empty = true;</span>
+<span class="fc" id="L366">                break;</span>
+            }
+<span class="fc" id="L368">            attribute(c, tag);</span>
+<span class="fc" id="L369">        }</span>
+<span class="fc bfc" id="L370" title="All 2 branches covered.">        if (kind == KIND_NODE) {</span>
+<span class="fc bfc" id="L371" title="All 2 branches covered.">            if (tag.use != null) {</span>
+<span class="fc" id="L372">                handler.useNode(tag.use);</span>
+<span class="fc" id="L373">                kind = KIND_QUIET;</span>
+<span class="fc" id="L374">                quietFrom = depth;</span>
+            } else {
+<span class="fc" id="L376">                tag.begin();</span>
+            }
+        }
+<span class="fc" id="L379">        names.add(name);</span>
+<span class="fc" id="L380">        kinds.add(kind);</span>
+<span class="fc bfc" id="L381" title="All 2 branches covered.">        if (empty) {</span>
+<span class="fc" id="L382">            close();</span>
+        }
+<span class="fc" id="L384">    }</span>
+
+    /**
+     * Reads an attribute, whose first character has been read, and gives its value to the handler.
+     *
+     * @param first first character of the name.
+     * @param tag   tag that is being read.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the attribute is malformed.
+     */
+    private void attribute(final int first, final Tag tag) throws IOException, GeometryDataException {
+<span class="fc" id="L395">        final var name = readName(first);</span>
+<span class="fc" id="L396">        skipSpaces();</span>
+<span class="fc bfc" id="L397" title="All 2 branches covered.">        if (required() != '=') {</span>
+<span class="fc" id="L398">            throw new GeometryDataException(&quot;Attribute without value: &quot; + name);</span>
+        }
+<span class="fc" id="L400">        skipSpaces();</span>
+<span class="fc" id="L401">        final var quote = required();</span>
+<span class="fc bfc" id="L402" title="All 4 branches covered.">        if (quote != '&quot;' &amp;&amp; quote != '\'') {</span>
+<span class="fc" id="L403">            throw new GeometryDataException(&quot;Attribute value without quotes: &quot; + name);</span>
+        }
+<span class="fc bfc" id="L405" title="All 6 branches covered.">        final var special = name.indexOf(':') &gt;= 0 || &quot;containerField&quot;.equals(name) || &quot;class&quot;.equals(name);</span>
+<span class="fc bfc" id="L406" title="All 4 branches covered.">        if (!tag.node || special) {</span>
+<span class="fc" id="L407">            readValue(quote, null, name);</span>
+<span class="fc bfc" id="L408" title="All 2 branches covered.">        } else if (&quot;DEF&quot;.equals(name)) {</span>
+<span class="fc" id="L409">            final var def = readWhole(quote);</span>
+<span class="fc bfc" id="L410" title="All 2 branches covered.">            if (tag.begun) {</span>
+<span class="fc" id="L411">                handler.nodeName(def);</span>
+            } else {
+<span class="fc" id="L413">                tag.def = def;</span>
+            }
+<span class="fc bfc" id="L415" title="All 2 branches covered.">        } else if (&quot;USE&quot;.equals(name)) {</span>
+<span class="fc bfc" id="L416" title="All 2 branches covered.">            if (tag.begun) {</span>
+<span class="fc" id="L417">                throw new GeometryDataException(&quot;USE with other attributes in &quot; + tag.type);</span>
+            }
+<span class="fc" id="L419">            tag.use = readWhole(quote);</span>
+<span class="pc bpc" id="L420" title="1 of 2 branches missed.">        } else if (tag.use != null) {</span>
+<span class="nc" id="L421">            readValue(quote, null, name);</span>
+        } else {
+<span class="fc" id="L423">            tag.begin();</span>
+<span class="fc" id="L424">            handler.beginField(name);</span>
+<span class="fc" id="L425">            readValue(quote, handler, name);</span>
+<span class="fc" id="L426">            handler.endField();</span>
+        }
+<span class="fc" id="L428">    }</span>
+
+    /**
+     * Reads the value of an attribute, whose opening quote has been read, as a whole string.
+     *
+     * @param quote the quote.
+     * @return the value.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is malformed.
+     */
+    private String readWhole(final int quote) throws IOException, GeometryDataException {
+<span class="fc" id="L439">        final var writer = new ValueWriter(null, URL);</span>
+<span class="fc" id="L440">        feedValue(quote, writer);</span>
+<span class="fc" id="L441">        return writer.whole();</span>
+    }
+
+    /**
+     * Reads the value of an attribute, whose opening quote has been read, giving its parts to a handler.
+     *
+     * @param quote    the quote.
+     * @param receiver receiver of the values, or {@code null} to skip them.
+     * @param name     name of the attribute.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is malformed.
+     */
+    private void readValue(final int quote, final X3DHandler receiver, final String name)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L455">        final var writer = new ValueWriter(receiver, name);</span>
+<span class="fc" id="L456">        feedValue(quote, writer);</span>
+<span class="fc" id="L457">        writer.finish();</span>
+<span class="fc" id="L458">    }</span>
+
+    /**
+     * Gives the characters of a value, with its entities resolved, to a writer.
+     *
+     * @param quote  closing quote.
+     * @param writer writer.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is malformed.
+     */
+    private void feedValue(final int quote, final ValueWriter writer) throws IOException, GeometryDataException {
+        while (true) {
+<span class="fc" id="L470">            final var c = required();</span>
+<span class="fc bfc" id="L471" title="All 2 branches covered.">            if (c == quote) {</span>
+<span class="fc" id="L472">                return;</span>
+            }
+<span class="fc bfc" id="L474" title="All 2 branches covered.">            if (c == '&amp;') {</span>
+<span class="fc bfc" id="L475" title="All 2 branches covered.">                for (final var ch : Character.toChars(entity())) {</span>
+<span class="fc" id="L476">                    writer.accept(ch);</span>
+                }
+            } else {
+<span class="fc" id="L479">                writer.accept((char) c);</span>
+            }
+<span class="fc" id="L481">        }</span>
+    }
+
+    /**
+     * Reads an entity or character reference, whose ampersand has been read.
+     *
+     * @return code point.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if it is not one of the five predefined entities or a valid reference.
+     */
+    private int entity() throws IOException, GeometryDataException {
+<span class="fc" id="L492">        final var name = new StringBuilder();</span>
+        while (true) {
+<span class="fc" id="L494">            final var c = required();</span>
+<span class="fc bfc" id="L495" title="All 2 branches covered.">            if (c == ';') {</span>
+<span class="fc" id="L496">                break;</span>
+            }
+<span class="fc bfc" id="L498" title="All 2 branches covered.">            if (name.length() &gt;= MAX_ENTITY_LENGTH) {</span>
+<span class="fc" id="L499">                throw new GeometryDataException(&quot;Malformed entity reference&quot;);</span>
+            }
+<span class="fc" id="L501">            name.append((char) c);</span>
+<span class="fc" id="L502">        }</span>
+<span class="fc" id="L503">        final var text = name.toString();</span>
+        try {
+<span class="pc bpc" id="L505" title="1 of 4 branches missed.">            if (text.startsWith(&quot;#x&quot;) || text.startsWith(&quot;#X&quot;)) {</span>
+<span class="fc" id="L506">                return checkCodePoint(Integer.parseInt(text.substring(2), HEX_RADIX), text);</span>
+            }
+<span class="fc bfc" id="L508" title="All 2 branches covered.">            if (text.startsWith(&quot;#&quot;)) {</span>
+<span class="fc" id="L509">                return checkCodePoint(Integer.parseInt(text.substring(1), DEC_RADIX), text);</span>
+            }
+<span class="fc" id="L511">        } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L512">            throw new GeometryDataException(MALFORMED_REFERENCE + text + ';', e);</span>
+<span class="fc" id="L513">        }</span>
+<span class="fc bfc" id="L514" title="All 6 branches covered.">        return switch (text) {</span>
+<span class="fc" id="L515">            case &quot;amp&quot; -&gt; '&amp;';</span>
+<span class="fc" id="L516">            case &quot;lt&quot; -&gt; '&lt;';</span>
+<span class="fc" id="L517">            case &quot;gt&quot; -&gt; '&gt;';</span>
+<span class="fc" id="L518">            case &quot;quot&quot; -&gt; '&quot;';</span>
+<span class="fc" id="L519">            case &quot;apos&quot; -&gt; '\'';</span>
+<span class="fc" id="L520">            default -&gt; throw new GeometryDataException(&quot;Entities other than the predefined ones are not supported: &amp;&quot;</span>
+                    + text + ';');
+        };
+    }
+
+    /**
+     * Checks a code point of a character reference.
+     *
+     * @param codePoint code point.
+     * @param text      text of the reference, for messages.
+     * @return the same code point.
+     * @throws GeometryDataException if it is not a valid character.
+     */
+    private static int checkCodePoint(final int codePoint, final String text) throws GeometryDataException {
+<span class="fc bfc" id="L534" title="All 4 branches covered.">        if (!Character.isValidCodePoint(codePoint) || codePoint == 0) {</span>
+<span class="fc" id="L535">            throw new GeometryDataException(MALFORMED_REFERENCE + text + ';');</span>
+        }
+<span class="fc" id="L537">        return codePoint;</span>
+    }
+
+    /**
+     * Reads an end tag, whose opening characters have been read.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if it does not close the element that is open.
+     */
+    private void endTag() throws IOException, GeometryDataException {
+<span class="fc" id="L547">        final var name = localName(readName(required()));</span>
+<span class="fc" id="L548">        var c = required();</span>
+<span class="fc bfc" id="L549" title="All 2 branches covered.">        while (c != '&gt;') {</span>
+<span class="fc" id="L550">            c = required();</span>
+        }
+<span class="fc bfc" id="L552" title="All 4 branches covered.">        if (names.isEmpty() || !names.get(names.size() - 1).equals(name)) {</span>
+<span class="fc" id="L553">            throw new GeometryDataException(&quot;Unexpected end tag &quot; + name);</span>
+        }
+<span class="fc" id="L555">        close();</span>
+<span class="fc" id="L556">    }</span>
+
+    /**
+     * Closes the last open element.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the handler rejects the event.
+     */
+    private void close() throws IOException, GeometryDataException {
+<span class="fc" id="L565">        final var last = names.size() - 1;</span>
+<span class="fc" id="L566">        names.remove(last);</span>
+<span class="fc" id="L567">        final var kind = kinds.remove(last);</span>
+<span class="fc bfc" id="L568" title="All 2 branches covered.">        if (quietFrom == last) {</span>
+<span class="fc" id="L569">            quietFrom = -1;</span>
+        }
+<span class="fc bfc" id="L571" title="All 2 branches covered.">        if (kind == KIND_NODE) {</span>
+<span class="fc" id="L572">            handler.endNode();</span>
+        }
+<span class="fc" id="L574">    }</span>
+
+    /**
+     * Reads a name.
+     *
+     * @param first first character.
+     * @return the name.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the name is too long.
+     */
+    private String readName(final int first) throws IOException, GeometryDataException {
+<span class="fc" id="L585">        final var name = new StringBuilder();</span>
+<span class="fc" id="L586">        name.append((char) first);</span>
+        while (true) {
+<span class="fc" id="L588">            final var c = in.peek();</span>
+<span class="fc bfc" id="L589" title="All 10 branches covered.">            if (c == X3DCharReader.END || c &lt;= ' ' || c == '/' || c == '&gt;' || c == '=') {</span>
+<span class="fc" id="L590">                return name.toString();</span>
+            }
+<span class="fc bfc" id="L592" title="All 2 branches covered.">            if (name.length() &gt;= MAX_NAME_LENGTH) {</span>
+<span class="fc" id="L593">                throw new GeometryDataException(&quot;A name is longer than &quot; + MAX_NAME_LENGTH + CHARACTERS);</span>
+            }
+<span class="fc" id="L595">            in.read();</span>
+<span class="fc" id="L596">            name.append((char) c);</span>
+<span class="fc" id="L597">        }</span>
+    }
+
+    /**
+     * Skips white space.
+     *
+     * @throws IOException if an I/O error occurs.
+     */
+    private void skipSpaces() throws IOException {
+<span class="fc bfc" id="L606" title="All 4 branches covered.">        while (in.peek() != X3DCharReader.END &amp;&amp; in.peek() &lt;= ' ') {</span>
+<span class="fc" id="L607">            in.read();</span>
+        }
+<span class="fc" id="L609">    }</span>
+
+    /**
+     * Reads a character that must exist.
+     *
+     * @return the character.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file ends.
+     */
+    private int required() throws IOException, GeometryDataException {
+<span class="fc" id="L619">        final var c = in.read();</span>
+<span class="fc bfc" id="L620" title="All 2 branches covered.">        if (c == X3DCharReader.END) {</span>
+<span class="fc" id="L621">            throw unexpectedEnd();</span>
+        }
+<span class="fc" id="L623">        return c;</span>
+    }
+
+    /**
+     * Creates the exception for a file that ends too soon.
+     *
+     * @return the exception.
+     */
+    private static GeometryDataException unexpectedEnd() {
+<span class="fc" id="L632">        return new GeometryDataException(&quot;Unexpected end of the file&quot;);</span>
+    }
+
+    /**
+     * Removes the namespace prefix of a name.
+     *
+     * @param name name.
+     * @return local name.
+     */
+    private static String localName(final String name) {
+<span class="fc" id="L642">        return name.substring(name.lastIndexOf(':') + 1);</span>
+    }
+
+    /**
+     * Start tag that is being read: its events are given as soon as the attributes allow it.
+     */
+    private final class Tag {
+
+        /**
+         * Local name of the element, which is the type of the node.
+         */
+        private final String type;
+
+        /**
+         * Indicates whether the element is a node.
+         */
+        private final boolean node;
+
+        /**
+         * Name of the node, if its attribute was read before the node began.
+         */
+        private String def;
+
+        /**
+         * Name of the node that is used, or {@code null}.
+         */
+        private String use;
+
+        /**
+         * Indicates whether the node has begun.
+         */
+        private boolean begun;
+
+        /**
+         * Constructor.
+         *
+         * @param type type of the node.
+         * @param node true if the element is a node.
+         */
+<span class="fc" id="L681">        private Tag(final String type, final boolean node) {</span>
+<span class="fc" id="L682">            this.type = type;</span>
+<span class="fc" id="L683">            this.node = node;</span>
+<span class="fc" id="L684">        }</span>
+
+        /**
+         * Begins the node if it has not begun.
+         *
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the handler rejects the event.
+         */
+        private void begin() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L693" title="All 2 branches covered.">            if (begun) {</span>
+<span class="fc" id="L694">                return;</span>
+            }
+<span class="fc" id="L696">            begun = true;</span>
+<span class="fc" id="L697">            handler.beginNode(type);</span>
+<span class="fc bfc" id="L698" title="All 2 branches covered.">            if (def != null) {</span>
+<span class="fc" id="L699">                handler.nodeName(def);</span>
+            }
+<span class="fc" id="L701">        }</span>
+    }
+
+    /**
+     * Splits the characters of the value of an attribute into numbers, booleans and strings.
+     */
+    private static final class ValueWriter {
+
+        /**
+         * Receiver, or {@code null} to discard the values.
+         */
+        private final X3DHandler receiver;
+
+        /**
+         * Indicates whether the value is a single string when it is not quoted.
+         */
+        private final boolean wholeText;
+
+        /**
+         * Text of the token or the string that is being read.
+         */
+<span class="fc" id="L722">        private final StringBuilder token = new StringBuilder();</span>
+
+        /**
+         * Mode: {@link #MODE_START}, {@link #MODE_TOKENS}, {@link #MODE_QUOTED} or the whole text.
+         */
+        private int mode;
+
+        /**
+         * Indicates whether a quoted string is open.
+         */
+        private boolean inString;
+
+        /**
+         * Indicates whether the last character was a backslash in a quoted string.
+         */
+        private boolean escaped;
+
+        /**
+         * Constructor.
+         *
+         * @param receiver receiver, or {@code null}.
+         * @param name     name of the attribute.
+         */
+<span class="fc" id="L745">        private ValueWriter(final X3DHandler receiver, final String name) {</span>
+<span class="fc" id="L746">            this.receiver = receiver;</span>
+<span class="fc" id="L747">            this.wholeText = STRING_ATTRIBUTES.contains(name);</span>
+<span class="fc" id="L748">        }</span>
+
+        /**
+         * Accepts a character.
+         *
+         * @param c character.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if a token is too long or the handler rejects it.
+         */
+        private void accept(final char c) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L758" title="All 2 branches covered.">            if (mode == MODE_START) {</span>
+<span class="fc bfc" id="L759" title="All 2 branches covered.">                if (c &lt;= ' ') {</span>
+<span class="fc" id="L760">                    return;</span>
+                }
+<span class="fc bfc" id="L762" title="All 4 branches covered.">                mode = c == '&quot;' ? MODE_QUOTED : wholeText ? MODE_WHOLE : MODE_TOKENS;</span>
+            }
+<span class="fc bfc" id="L764" title="All 3 branches covered.">            switch (mode) {</span>
+<span class="fc" id="L765">                case MODE_TOKENS -&gt; tokens(c);</span>
+<span class="fc" id="L766">                case MODE_QUOTED -&gt; quoted(c);</span>
+<span class="fc" id="L767">                default -&gt; append(c, MAX_STRING_LENGTH);</span>
+            }
+<span class="fc" id="L769">        }</span>
+
+        /**
+         * Ends the value, giving the last token.
+         *
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the handler rejects it.
+         */
+        private void finish() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L778" title="All 2 branches covered.">            if (mode == MODE_TOKENS) {</span>
+<span class="fc" id="L779">                flush();</span>
+<span class="fc bfc" id="L780" title="All 2 branches covered.">            } else if (mode == MODE_WHOLE) {</span>
+<span class="fc" id="L781">                final var text = whole();</span>
+<span class="pc bpc" id="L782" title="1 of 4 branches missed.">                if (receiver != null &amp;&amp; !text.isEmpty()) {</span>
+<span class="fc" id="L783">                    receiver.string(text);</span>
+                }
+            }
+<span class="fc" id="L786">        }</span>
+
+        /**
+         * Gets the text of the value, trimmed.
+         *
+         * @return the text.
+         */
+        private String whole() {
+<span class="fc" id="L794">            return token.toString().trim();</span>
+        }
+
+        /**
+         * Accepts a character of a list of tokens.
+         *
+         * @param c character.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the token is too long or the handler rejects it.
+         */
+        private void tokens(final char c) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L805" title="All 4 branches covered.">            if (c &lt;= ' ' || c == ',') {</span>
+<span class="fc" id="L806">                flush();</span>
+            } else {
+<span class="fc" id="L808">                append(c, MAX_NAME_LENGTH);</span>
+            }
+<span class="fc" id="L810">        }</span>
+
+        /**
+         * Accepts a character of a list of quoted strings.
+         *
+         * @param c character.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the handler rejects the string.
+         */
+        private void quoted(final char c) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L820" title="All 2 branches covered.">            if (!inString) {</span>
+<span class="fc bfc" id="L821" title="All 2 branches covered.">                if (c == '&quot;') {</span>
+<span class="fc" id="L822">                    inString = true;</span>
+<span class="fc" id="L823">                    token.setLength(0);</span>
+                }
+<span class="fc" id="L825">                return;</span>
+            }
+<span class="fc bfc" id="L827" title="All 2 branches covered.">            if (escaped) {</span>
+<span class="fc" id="L828">                escaped = false;</span>
+<span class="fc bfc" id="L829" title="All 4 branches covered.">                if (c != '&quot;' &amp;&amp; c != '\\') {</span>
+<span class="fc" id="L830">                    appendLimited('\\');</span>
+                }
+<span class="fc" id="L832">                appendLimited(c);</span>
+<span class="fc bfc" id="L833" title="All 2 branches covered.">            } else if (c == '\\') {</span>
+<span class="fc" id="L834">                escaped = true;</span>
+<span class="fc bfc" id="L835" title="All 2 branches covered.">            } else if (c == '&quot;') {</span>
+<span class="fc" id="L836">                inString = false;</span>
+<span class="pc bpc" id="L837" title="1 of 2 branches missed.">                if (receiver != null) {</span>
+<span class="fc" id="L838">                    receiver.string(token.toString());</span>
+                }
+<span class="fc" id="L840">                token.setLength(0);</span>
+            } else {
+<span class="fc" id="L842">                appendLimited(c);</span>
+            }
+<span class="fc" id="L844">        }</span>
+
+        /**
+         * Appends a character, dropping it when the string is at its maximum length.
+         *
+         * @param c character.
+         */
+        private void appendLimited(final char c) {
+<span class="fc bfc" id="L852" title="All 2 branches covered.">            if (token.length() &lt; MAX_STRING_LENGTH) {</span>
+<span class="fc" id="L853">                token.append(c);</span>
+            }
+<span class="fc" id="L855">        }</span>
+
+        /**
+         * Appends a character to a token.
+         *
+         * @param c   character.
+         * @param max maximum length: longer tokens are an error for numbers and truncated for text.
+         * @throws GeometryDataException if a token of a list is too long.
+         */
+        private void append(final char c, final int max) throws GeometryDataException {
+<span class="fc bfc" id="L865" title="All 2 branches covered.">            if (token.length() &lt; max) {</span>
+<span class="fc" id="L866">                token.append(c);</span>
+<span class="fc bfc" id="L867" title="All 2 branches covered.">            } else if (mode == MODE_TOKENS) {</span>
+<span class="fc" id="L868">                throw new GeometryDataException(&quot;A value is longer than &quot; + max + CHARACTERS);</span>
+            }
+<span class="fc" id="L870">        }</span>
+
+        /**
+         * Gives the token that is pending to the receiver.
+         *
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the receiver rejects it.
+         */
+        private void flush() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L879" title="All 2 branches covered.">            if (token.length() == 0) {</span>
+<span class="fc" id="L880">                return;</span>
+            }
+<span class="fc" id="L882">            final var text = token.toString();</span>
+<span class="fc" id="L883">            token.setLength(0);</span>
+<span class="fc bfc" id="L884" title="All 2 branches covered.">            if (receiver == null) {</span>
+<span class="fc" id="L885">                return;</span>
+            }
+<span class="fc" id="L887">            final var first = text.charAt(0);</span>
+<span class="fc bfc" id="L888" title="All 2 branches covered.">            if (&quot;true&quot;.equalsIgnoreCase(text)) {</span>
+<span class="fc" id="L889">                receiver.bool(true);</span>
+<span class="fc bfc" id="L890" title="All 2 branches covered.">            } else if (&quot;false&quot;.equalsIgnoreCase(text)) {</span>
+<span class="fc" id="L891">                receiver.bool(false);</span>
+<span class="pc bpc" id="L892" title="2 of 10 branches missed.">            } else if ((first &gt;= '0' &amp;&amp; first &lt;= '9') || first == '-' || first == '+' || first == '.') {</span>
+                try {
+<span class="fc" id="L894">                    receiver.number(Double.parseDouble(text));</span>
+<span class="fc" id="L895">                } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L896">                    receiver.string(text);</span>
+<span class="fc" id="L897">                }</span>
+            } else {
+<span class="fc" id="L899">                receiver.string(text);</span>
+            }
+<span class="fc" id="L901">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

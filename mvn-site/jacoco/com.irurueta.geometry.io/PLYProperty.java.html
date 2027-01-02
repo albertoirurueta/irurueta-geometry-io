@@ -1,0 +1,386 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PLYProperty.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">PLYProperty.java</span></div><h1>PLYProperty.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+/**
+ * Property contained within a header element.
+ */
+public class PLYProperty {
+    /**
+     * Separator between the tokens of a property declaration.
+     */
+    private static final String SPACE = &quot; &quot;;
+
+    /**
+     * Name of the property.
+     */
+    private final String name;
+
+    /**
+     * Property type (either scalar or list).
+     */
+    private final PLYPropertyType type;
+
+    /**
+     * Data type of the value indicating length of the array for list properties.
+     */
+    private final PLYDataType lengthType;
+
+    /**
+     * Data type for the values contained within this property.
+     */
+    private final PLYDataType valueType;
+
+    /**
+     * Listener to read the value of this property contained within the byte
+     * read buffer and transform it into the appropriate data type for this
+     * property.
+     */
+    private PLYReadValueFromBufferListener readValueFromBufferListener;
+
+    /**
+     * Listener to read the appropriate amount of bytes from a PLY file
+     * corresponding to this property data type. The amount of bytes read are
+     * stored within the read buffer.
+     */
+    private PLYReadValueFromStreamListener readValueFromStreamListener;
+
+    /**
+     * Listener to read the length value of this property contained within the
+     * byte read buffer and transform it into the appropriate data type for this
+     * property.
+     */
+    private PLYReadValueFromBufferListener readLengthValueFromBufferListener;
+
+    /**
+     * Listener to read the appropriate amount of bytes from a PLY file
+     * corresponding to this property length data type. The amount of bytes
+     * read are stored within the read buffer.
+     */
+    private PLYReadValueFromStreamListener readLengthValueFromStreamListener;
+
+    /**
+     * Constructor.
+     *
+     * @param name      name of this property.
+     * @param valueType data type of the value of this property.
+     */
+<span class="fc" id="L81">    public PLYProperty(final String name, final PLYDataType valueType) {</span>
+<span class="fc" id="L82">        this.name = name;</span>
+<span class="fc" id="L83">        type = PLYPropertyType.PROPERTY_PLY_SCALAR;</span>
+<span class="fc" id="L84">        lengthType = null;</span>
+<span class="fc" id="L85">        this.valueType = valueType;</span>
+<span class="fc" id="L86">        readValueFromBufferListener = null;</span>
+<span class="fc" id="L87">        readValueFromStreamListener = null;</span>
+<span class="fc" id="L88">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param name       name of this property.
+     * @param lengthType data type of the length value of this property.
+     * @param valueType  data type of the value of this property.
+     */
+<span class="fc" id="L97">    public PLYProperty(final String name, final PLYDataType lengthType, final PLYDataType valueType) {</span>
+<span class="fc" id="L98">        this.name = name;</span>
+<span class="fc" id="L99">        type = PLYPropertyType.PROPERTY_PLY_LIST;</span>
+<span class="fc" id="L100">        this.lengthType = lengthType;</span>
+<span class="fc" id="L101">        this.valueType = valueType;</span>
+<span class="fc" id="L102">        readValueFromBufferListener = null;</span>
+<span class="fc" id="L103">        readValueFromStreamListener = null;</span>
+<span class="fc" id="L104">    }</span>
+
+    /**
+     * Returns name of this property.
+     *
+     * @return Name of this property.
+     * @throws NotAvailableException Raised if name has not been already
+     *                               provided.
+     */
+    public String getName() throws NotAvailableException {
+<span class="fc bfc" id="L114" title="All 2 branches covered.">        if (!isNameAvailable()) {</span>
+<span class="fc" id="L115">            throw new NotAvailableException();</span>
+        }
+
+<span class="fc" id="L118">        return name;</span>
+    }
+
+    /**
+     * Determines if name has already been provided and is ready for retrieval.
+     *
+     * @return True if name is available, false otherwise.
+     */
+    public boolean isNameAvailable() {
+<span class="fc bfc" id="L127" title="All 2 branches covered.">        return name != null;</span>
+    }
+
+    /**
+     * Property type (either scalar or list).
+     *
+     * @return property type.
+     */
+    public PLYPropertyType getPropertyType() {
+<span class="fc" id="L136">        return type;</span>
+    }
+
+    /**
+     * Returns data type of the value indicating length of the array if this is
+     * a list property.
+     *
+     * @return data type of the value indicating length of the array if this is
+     * a list property.
+     * @throws NotAvailableException raised if property type has not yet been
+     *                               provided and is not available for retrieval.
+     */
+    public PLYDataType getLengthType() throws NotAvailableException {
+<span class="fc bfc" id="L149" title="All 2 branches covered.">        if (!isLengthTypeAvailable()) {</span>
+<span class="fc" id="L150">            throw new NotAvailableException();</span>
+        }
+<span class="fc" id="L152">        return lengthType;</span>
+    }
+
+    /**
+     * Determines whether length property type has been provided and is
+     * available for retrieval.
+     *
+     * @return True if length property type has been provided, false otherwise.
+     */
+    public boolean isLengthTypeAvailable() {
+<span class="fc bfc" id="L162" title="All 2 branches covered.">        return lengthType != null;</span>
+    }
+
+    /**
+     * Returns data type for the value contained within this property.
+     *
+     * @return data type for the value contained within this property.
+     * @throws NotAvailableException raised if property type has not yet been
+     *                               provided and is not available for retrieval.
+     */
+    public PLYDataType getValueType() throws NotAvailableException {
+<span class="fc bfc" id="L173" title="All 2 branches covered.">        if (!isValueTypeAvailable()) {</span>
+<span class="fc" id="L174">            throw new NotAvailableException();</span>
+        }
+<span class="fc" id="L176">        return valueType;</span>
+    }
+
+    /**
+     * Determines if data type for the value contained within this property has
+     * already been provided and is available for retrieval.
+     *
+     * @return True if data type for the value contained within this property
+     * is available for retrieval, false otherwise.
+     */
+    public boolean isValueTypeAvailable() {
+<span class="fc bfc" id="L187" title="All 2 branches covered.">        return valueType != null;</span>
+    }
+
+    /**
+     * Determines if this property is valid with the values that have already
+     * been provided.
+     *
+     * @return True if property is valid, false otherwise.
+     */
+    public boolean isValidProperty() {
+<span class="pc bpc" id="L197" title="1 of 4 branches missed.">        return isNameAvailable() &amp;&amp; isValueTypeAvailable();</span>
+    }
+
+    /**
+     * Converts this property to string representation ready to be written in
+     * the header of a PLY file.
+     *
+     * @return String representation of this property.
+     */
+    @Override
+    public String toString() {
+        // if element is invalid, return empty string
+<span class="fc bfc" id="L209" title="All 2 branches covered.">        if (!isValidProperty()) {</span>
+<span class="fc" id="L210">            return &quot;&quot;;</span>
+        }
+
+<span class="fc" id="L213">        final var builder = new StringBuilder(&quot;property &quot;);</span>
+
+        // depending whether property is scalar or list
+<span class="fc bfc" id="L216" title="All 2 branches covered.">        if (type == PLYPropertyType.PROPERTY_PLY_SCALAR) {</span>
+            // add value data type
+<span class="fc" id="L218">            builder.append(valueType.getValue()).append(SPACE);</span>
+
+<span class="pc bpc" id="L220" title="2 of 4 branches missed.">        } else if (type == PLYPropertyType.PROPERTY_PLY_LIST &amp;&amp; lengthType != null) {</span>
+            // indicate it is a list by adding length data type and values
+            // data type
+<span class="fc" id="L223">            builder.append(&quot;list &quot;).append(lengthType.getValue()).append(SPACE)</span>
+<span class="fc" id="L224">                    .append(valueType.getValue()).append(SPACE);</span>
+        }
+        // add name
+<span class="fc" id="L227">        builder.append(name).append(&quot;\n&quot;);</span>
+
+<span class="fc" id="L229">        return builder.toString();</span>
+    }
+
+    /**
+     * Returns listener to read the value of this property contained within the
+     * byte read buffer and transforms it into the appropriate data type for
+     * this property.
+     *
+     * @return listener to read the value of this property.
+     * @throws NotAvailableException Raised if listener has not yet been
+     *                               provided and is not available for retrieval.
+     */
+    public PLYReadValueFromBufferListener getReadValueFromBufferListener() throws NotAvailableException {
+<span class="fc bfc" id="L242" title="All 2 branches covered.">        if (!isReadValueFromBufferListenerAvailable()) {</span>
+<span class="fc" id="L243">            throw new NotAvailableException();</span>
+        }
+
+<span class="fc" id="L246">        return readValueFromBufferListener;</span>
+    }
+
+    /**
+     * Sets listener to read the value of this property contained within the
+     * byte read buffer and transforms it into the appropriate data type for
+     * this property.
+     *
+     * @param listener listener to read the value of this property.
+     */
+    public void setReadValueFromBufferListener(final PLYReadValueFromBufferListener listener) {
+<span class="fc" id="L257">        readValueFromBufferListener = listener;</span>
+<span class="fc" id="L258">    }</span>
+
+    /**
+     * Determines if listener to read the value of this property has been
+     * provided and is available for retrieval or not.
+     *
+     * @return True if listener is available, false otherwise.
+     */
+    public boolean isReadValueFromBufferListenerAvailable() {
+<span class="fc bfc" id="L267" title="All 2 branches covered.">        return readValueFromBufferListener != null;</span>
+    }
+
+    /**
+     * Returns listener to read the appropriate amount of bytes from a PLY file
+     * corresponding to this property data type. The amount of bytes read are
+     * stored within the read buffer.
+     *
+     * @return listener to read the appropriate amount of bytes from a PLY file.
+     * @throws NotAvailableException Raised if listener has not yet been
+     *                               provided and is not available for retrieval.
+     */
+    public PLYReadValueFromStreamListener getReadValueFromStreamListener() throws NotAvailableException {
+<span class="fc bfc" id="L280" title="All 2 branches covered.">        if (!isReadValueFromStreamListenerAvailable()) {</span>
+<span class="fc" id="L281">            throw new NotAvailableException();</span>
+        }
+
+<span class="fc" id="L284">        return readValueFromStreamListener;</span>
+    }
+
+    /**
+     * Sets listener to read the appropriate amount of bytes from a PLY file
+     * corresponding to this property data type. The amount of bytes read are
+     * stored within the read buffer.
+     *
+     * @param listener listener to read the appropriate amount of bytes from a
+     *                 PLY file.
+     */
+    public void setReadValueFromStreamListener(final PLYReadValueFromStreamListener listener) {
+<span class="fc" id="L296">        readValueFromStreamListener = listener;</span>
+<span class="fc" id="L297">    }</span>
+
+    /**
+     * Determines if listener to read the appropriate amount of bytes from a PLY
+     * file has been provided and is available for retrieval or not.
+     *
+     * @return True if listener is available, false otherwise.
+     */
+    public boolean isReadValueFromStreamListenerAvailable() {
+<span class="fc bfc" id="L306" title="All 2 branches covered.">        return readValueFromStreamListener != null;</span>
+    }
+
+    /**
+     * Returns listener to read the length value of this property contained
+     * within the byte read buffer and transform it into the appropriate data
+     * type for this property.
+     *
+     * @return listener to read the length value of this property.
+     * @throws NotAvailableException Raised if listener has not yet been
+     *                               provided and is not available for retrieval.
+     */
+    public PLYReadValueFromBufferListener getReadLengthValueFromBufferListener() throws NotAvailableException {
+<span class="fc bfc" id="L319" title="All 2 branches covered.">        if (!isReadLengthValueFromBufferListenerAvailable()) {</span>
+<span class="fc" id="L320">            throw new NotAvailableException();</span>
+        }
+
+<span class="fc" id="L323">        return readLengthValueFromBufferListener;</span>
+    }
+
+    /**
+     * Sets listener to read the length value of this property contained within
+     * the byte read buffer and transform it into the appropriate data type for
+     * this property.
+     *
+     * @param listener listener to read the length value of this property.
+     */
+    public void setReadLengthValueFromBufferListener(final PLYReadValueFromBufferListener listener) {
+<span class="fc" id="L334">        readLengthValueFromBufferListener = listener;</span>
+<span class="fc" id="L335">    }</span>
+
+    /**
+     * Determines if listener to read the length value of this property has been
+     * provided and is available for retrieval or not.
+     *
+     * @return True if listener is available, false otherwise.
+     */
+    public boolean isReadLengthValueFromBufferListenerAvailable() {
+<span class="fc bfc" id="L344" title="All 2 branches covered.">        return readLengthValueFromBufferListener != null;</span>
+    }
+
+    /**
+     * Returns listener to read the appropriate amount of bytes from a PLY file
+     * corresponding to this property length data type. The amount of bytes
+     * read are stored within the read buffer.
+     *
+     * @return listener to read the appropriate amount of bytes from a PLY file.
+     * @throws NotAvailableException Raised if listener has not yet been
+     *                               provided and is not available for retrieval.
+     */
+    public PLYReadValueFromStreamListener getReadLengthValueFromStreamListener() throws NotAvailableException {
+<span class="fc bfc" id="L357" title="All 2 branches covered.">        if (!isReadLengthValueFromStreamListenerAvailable()) {</span>
+<span class="fc" id="L358">            throw new NotAvailableException();</span>
+        }
+
+<span class="fc" id="L361">        return readLengthValueFromStreamListener;</span>
+    }
+
+    /**
+     * Sets listener to read the appropriate amount of bytes from a PLY file
+     * corresponding to this property length data type. The amount of bytes
+     * read are stored within the read buffer.
+     *
+     * @param listener listener to read the appropriate amount of bytes from a
+     *                 PLY file.
+     */
+    public void setReadLengthValueFromStreamListener(final PLYReadValueFromStreamListener listener) {
+<span class="fc" id="L373">        readLengthValueFromStreamListener = listener;</span>
+<span class="fc" id="L374">    }</span>
+
+    /**
+     * Determines if listener to read the appropriate amount of bytes from a PLY
+     * file has been provided and is available for retrieval or not.
+     *
+     * @return True if listener is available, false otherwise.
+     */
+    public boolean isReadLengthValueFromStreamListenerAvailable() {
+<span class="fc bfc" id="L383" title="All 2 branches covered.">        return readLengthValueFromStreamListener != null;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

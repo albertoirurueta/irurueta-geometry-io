@@ -1,0 +1,264 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>TriangleBlocks.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">TriangleBlocks.java</span></div><h1>TriangleBlocks.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2012 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Distributes the triangles of a mesh by key (for example a material) while they are read, so that no pass over all
+ * the triangles is needed for each key afterwards. Each triangle is a fixed number of integers (the indices of its
+ * corners and any other value that the user needs), and each key has a block of triangles that is written to the
+ * staging when it is full. The positions of
+ * the blocks of each key are kept, so the memory is that of the blocks (limited, and shared by all the keys
+ * of the mesh) plus 12 bytes for each block.
+ * &lt;p&gt;
+ * A block grows, doubling, from {@link #INITIAL_TRIANGLES} triangles to {@link #MAX_BLOCK_TRIANGLES}. When the sum of
+ * the blocks would exceed the limit, all of them are written and released, so with many keys the blocks are
+ * small, but the memory never grows with the number of triangles. Instances are not thread safe.
+ *
+ * @param &lt;K&gt; type of the keys.
+ */
+public final class TriangleBlocks&lt;K&gt; {
+
+    /**
+     * Maximum number of triangles of a block, which is written when it is full.
+     */
+    public static final int MAX_BLOCK_TRIANGLES = 4096;
+
+    /**
+     * Number of triangles that a block has when it is created.
+     */
+    static final int INITIAL_TRIANGLES = 8;
+
+    /**
+     * Number of blocks that the lists of positions have when they are created.
+     */
+    private static final int INITIAL_BLOCKS = 4;
+
+    /**
+     * Blocks by key, in order of appearance.
+     */
+<span class="fc" id="L59">    private final Map&lt;K, Block&gt; blocks = new LinkedHashMap&lt;&gt;();</span>
+
+    /**
+     * Blocks that hold triangles in memory.
+     */
+<span class="fc" id="L64">    private final List&lt;Block&gt; active = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Staging where the blocks are written.
+     */
+    private final ChunkStaging staging;
+
+    /**
+     * Number of integers of each triangle.
+     */
+    private final int triangleInts;
+
+    /**
+     * Maximum number of integers of a block.
+     */
+    private final int maxBlockInts;
+
+    /**
+     * Limit of the sum of the sizes of the blocks in memory, in integers.
+     */
+    private final long maxBufferedInts;
+
+    /**
+     * Sum of the sizes of the blocks in memory, in integers.
+     */
+    private long buffered;
+
+    /**
+     * Constructor.
+     *
+     * @param staging         staging in which blocks are written; it must have been started.
+     * @param triangleInts    number of integers of each triangle.
+     * @param maxBufferedInts limit of the memory of all the blocks, in integers of 4 bytes.
+     * @throws IllegalArgumentException if the limit or the number of integers of a triangle is not positive.
+     */
+<span class="fc" id="L99">    public TriangleBlocks(final ChunkStaging staging, final int triangleInts, final long maxBufferedInts) {</span>
+<span class="fc bfc" id="L100" title="All 2 branches covered.">        if (maxBufferedInts &lt;= 0) {</span>
+<span class="fc" id="L101">            throw new IllegalArgumentException(&quot;the limit of memory must be positive&quot;);</span>
+        }
+<span class="fc bfc" id="L103" title="All 2 branches covered.">        if (triangleInts &lt;= 0) {</span>
+<span class="fc" id="L104">            throw new IllegalArgumentException(&quot;the number of integers of a triangle must be positive&quot;);</span>
+        }
+<span class="fc" id="L106">        this.triangleInts = triangleInts;</span>
+<span class="fc" id="L107">        maxBlockInts = MAX_BLOCK_TRIANGLES * triangleInts;</span>
+<span class="fc" id="L108">        this.staging = staging;</span>
+<span class="fc" id="L109">        this.maxBufferedInts = maxBufferedInts;</span>
+<span class="fc" id="L110">    }</span>
+
+    /**
+     * Adds a triangle to the block of its key.
+     *
+     * @param key      key of the group of the triangle. It must implement {@code equals} and {@code hashCode}.
+     * @param triangle the integers of the triangle; only the first ones, as many as the constructor said, are used.
+     * @throws IOException if a block cannot be written.
+     */
+    public void add(final K key, final int[] triangle) throws IOException {
+<span class="fc" id="L120">        var block = blocks.get(key);</span>
+<span class="fc bfc" id="L121" title="All 2 branches covered.">        if (block == null) {</span>
+<span class="fc" id="L122">            block = new Block();</span>
+<span class="fc" id="L123">            blocks.put(key, block);</span>
+        }
+<span class="fc" id="L125">        prepare(block);</span>
+<span class="fc" id="L126">        System.arraycopy(triangle, 0, block.data, block.count * triangleInts, triangleInts);</span>
+<span class="fc" id="L127">        block.count++;</span>
+<span class="fc" id="L128">    }</span>
+
+    /**
+     * Writes the pending triangles and returns the groups of the mesh. The instance can then be used for another mesh.
+     *
+     * @return groups, one for each key, in order of appearance.
+     * @throws IOException if a block cannot be written.
+     */
+    public List&lt;Group&lt;K&gt;&gt; finish() throws IOException {
+<span class="fc" id="L137">        flushAll();</span>
+<span class="fc" id="L138">        final var result = new ArrayList&lt;Group&lt;K&gt;&gt;(blocks.size());</span>
+<span class="fc bfc" id="L139" title="All 2 branches covered.">        for (final var entry : blocks.entrySet()) {</span>
+<span class="fc" id="L140">            final var block = entry.getValue();</span>
+<span class="fc" id="L141">            result.add(new Group&lt;&gt;(entry.getKey(), Arrays.copyOf(block.positions, block.blockCount),</span>
+<span class="fc" id="L142">                    Arrays.copyOf(block.counts, block.blockCount)));</span>
+<span class="fc" id="L143">        }</span>
+<span class="fc" id="L144">        blocks.clear();</span>
+<span class="fc" id="L145">        return result;</span>
+    }
+
+    /**
+     * Makes room for a triangle in a block, writing blocks if needed.
+     *
+     * @param block block.
+     * @throws IOException if a block cannot be written.
+     */
+    private void prepare(final Block block) throws IOException {
+<span class="fc bfc" id="L155" title="All 2 branches covered.">        final var oldLength = block.data == null ? 0 : block.data.length;</span>
+<span class="fc bfc" id="L156" title="All 4 branches covered.">        if (oldLength &gt; 0 &amp;&amp; block.count * triangleInts &lt; oldLength) {</span>
+<span class="fc" id="L157">            return;</span>
+        }
+<span class="fc bfc" id="L159" title="All 2 branches covered.">        if (oldLength == maxBlockInts) {</span>
+<span class="fc" id="L160">            flush(block);</span>
+<span class="fc" id="L161">            return;</span>
+        }
+<span class="fc" id="L163">        var from = oldLength;</span>
+<span class="fc bfc" id="L164" title="All 2 branches covered.">        var to = from == 0 ? INITIAL_TRIANGLES * triangleInts : Math.min(from * 2, maxBlockInts);</span>
+<span class="pc bpc" id="L165" title="1 of 4 branches missed.">        if (buffered + to - from &gt; maxBufferedInts &amp;&amp; !active.isEmpty()) {</span>
+<span class="fc" id="L166">            flushAll();</span>
+<span class="fc" id="L167">            from = 0;</span>
+<span class="fc" id="L168">            to = INITIAL_TRIANGLES * triangleInts;</span>
+        }
+<span class="fc bfc" id="L170" title="All 2 branches covered.">        block.data = from == 0 ? new int[to] : Arrays.copyOf(block.data, to);</span>
+<span class="fc" id="L171">        buffered += to - from;</span>
+<span class="fc bfc" id="L172" title="All 2 branches covered.">        if (!block.active) {</span>
+<span class="fc" id="L173">            block.active = true;</span>
+<span class="fc" id="L174">            active.add(block);</span>
+        }
+<span class="fc" id="L176">    }</span>
+
+    /**
+     * Writes the triangles of all the blocks and releases their memory.
+     *
+     * @throws IOException if a block cannot be written.
+     */
+    private void flushAll() throws IOException {
+<span class="fc bfc" id="L184" title="All 2 branches covered.">        for (final var block : active) {</span>
+<span class="fc" id="L185">            flush(block);</span>
+<span class="fc" id="L186">            block.data = null;</span>
+<span class="fc" id="L187">            block.active = false;</span>
+<span class="fc" id="L188">        }</span>
+<span class="fc" id="L189">        active.clear();</span>
+<span class="fc" id="L190">        buffered = 0;</span>
+<span class="fc" id="L191">    }</span>
+
+    /**
+     * Writes the triangles of a block, keeping its memory.
+     *
+     * @param block block.
+     * @throws IOException if the block cannot be written.
+     */
+    private void flush(final Block block) throws IOException {
+<span class="pc bpc" id="L200" title="1 of 2 branches missed.">        if (block.count == 0) {</span>
+<span class="nc" id="L201">            return;</span>
+        }
+<span class="fc bfc" id="L203" title="All 2 branches covered.">        if (block.blockCount == block.positions.length) {</span>
+<span class="fc" id="L204">            block.positions = Arrays.copyOf(block.positions, block.blockCount * 2);</span>
+<span class="fc" id="L205">            block.counts = Arrays.copyOf(block.counts, block.blockCount * 2);</span>
+        }
+<span class="fc" id="L207">        block.positions[block.blockCount] = staging.position();</span>
+<span class="fc" id="L208">        block.counts[block.blockCount] = block.count;</span>
+<span class="fc" id="L209">        block.blockCount++;</span>
+<span class="fc" id="L210">        final var length = block.count * triangleInts;</span>
+<span class="fc bfc" id="L211" title="All 2 branches covered.">        for (var i = 0; i &lt; length; i++) {</span>
+<span class="fc" id="L212">            staging.putInt(block.data[i]);</span>
+        }
+<span class="fc" id="L214">        block.count = 0;</span>
+<span class="fc" id="L215">    }</span>
+
+    /**
+     * Blocks of the triangles of a key, in the staging.
+     *
+     * @param key       key of the group.
+     * @param positions position of each written block in the staging, in bytes.
+     * @param counts    number of triangles of each block.
+     * @param &lt;K&gt;       type of the key.
+     */
+<span class="fc" id="L225">    public record Group&lt;K&gt;(K key, long[] positions, int[] counts) {</span>
+    }
+
+    /**
+     * Triangles of a key: the ones in memory, and the position of the ones already written.
+     */
+<span class="fc" id="L231">    private static final class Block {</span>
+
+        /**
+         * Triangles in memory, or null if they have been released.
+         */
+        private int[] data;
+
+        /**
+         * Number of triangles in memory.
+         */
+        private int count;
+
+        /**
+         * Whether the block is in the list of active ones.
+         */
+        private boolean active;
+
+        /**
+         * Position of each written block, in bytes.
+         */
+<span class="fc" id="L251">        private long[] positions = new long[INITIAL_BLOCKS];</span>
+
+        /**
+         * Number of triangles of each written block.
+         */
+<span class="fc" id="L256">        private int[] counts = new int[INITIAL_BLOCKS];</span>
+
+        /**
+         * Number of blocks written.
+         */
+        private int blockCount;
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

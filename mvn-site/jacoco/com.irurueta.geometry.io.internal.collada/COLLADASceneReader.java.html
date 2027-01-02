@@ -1,0 +1,2784 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>COLLADASceneReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.collada</a> &gt; <span class="el_source">COLLADASceneReader.java</span></div><h1>COLLADASceneReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.collada;
+
+import com.irurueta.geometry.Quaternion;
+import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.Material;
+import com.irurueta.geometry.io.TransformOperation;
+import com.irurueta.geometry.io.internal.collada.COLLADAHierarchy.Morphing;
+import com.irurueta.geometry.io.internal.collada.COLLADAHierarchy.Placement;
+import com.irurueta.geometry.io.internal.collada.COLLADAModel.Camera;
+import com.irurueta.geometry.io.internal.collada.COLLADAModel.CameraType;
+import com.irurueta.geometry.io.internal.collada.COLLADAModel.CameraValue;
+import com.irurueta.geometry.io.internal.collada.COLLADAModel.Controller;
+import com.irurueta.geometry.io.internal.collada.COLLADAModel.Effect;
+import com.irurueta.geometry.io.internal.collada.COLLADAModel.Geometry;
+import com.irurueta.geometry.io.internal.collada.COLLADAModel.InstanceKind;
+import com.irurueta.geometry.io.internal.collada.COLLADAModel.Node;
+import com.irurueta.geometry.io.internal.collada.COLLADAModel.NodeInstance;
+import com.irurueta.geometry.io.internal.collada.COLLADAModel.Param;
+import com.irurueta.geometry.io.internal.collada.COLLADAModel.Property;
+import com.irurueta.geometry.io.internal.collada.COLLADASources.IndexSink;
+import com.irurueta.geometry.io.internal.collada.COLLADASources.Input;
+import com.irurueta.geometry.io.internal.collada.COLLADASources.IntReceiver;
+import com.irurueta.geometry.io.internal.collada.COLLADASources.SourceData;
+import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import com.irurueta.geometry.io.internal.core.MeshStager;
+import com.irurueta.geometry.io.internal.core.NumberTokenizer;
+import com.irurueta.geometry.io.internal.core.StagedDeformation;
+import com.irurueta.geometry.io.internal.core.StagedDeformation.Influences;
+import com.irurueta.geometry.io.internal.core.StagedDeformation.Target;
+import com.irurueta.geometry.io.internal.core.StagedMesh;
+import com.irurueta.geometry.io.internal.core.StagedScene;
+import com.irurueta.geometry.io.internal.core.XmlReaders;
+import com.irurueta.geometry.io.internal.gltf.GLTFScene;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import javax.xml.stream.XMLStreamConstants;
+import javax.xml.stream.XMLStreamException;
+import javax.xml.stream.XMLStreamReader;
+
+/**
+ * Reads a COLLADA 1.4 or 1.5 document into a {@link StagedScene}, with the scene graph flattened unless animated
+ * reading is enabled. The document is read
+ * once with StAX, in the order it comes (the libraries can be in any order): the arrays of the geometries are staged in
+ * temporary files with {@link MeshStager} as they are read, with {@link NumberTokenizer} so that no text of numbers
+ * is held, and the rest (effects, materials, images, controllers and nodes) goes to a {@link COLLADAModel}, which is
+ * small. Once the document has ended the nodes are flattened, composing the matrices with
+ * {@link GLTFScene#multiply(double[], double[])}, and each instance of a geometry is added to the scene with its
+ * transform, name and materials.
+ * &lt;p&gt;
+ * When animated reading is enabled the nodes are not flattened: {@link COLLADAHierarchy} builds a
+ * {@link com.irurueta.geometry.io.Scene} with a node for each visited node, whose transform is the list of its
+ * {@link TransformOperation}, named after their {@code sid}, and with the cameras and materials;
+ * {@link COLLADAAnimationParser} and {@link COLLADAAnimationBuilder} add the animations and clips; and each instance of
+ * a geometry is added with the index of its node and, for a controller, its bind shape as transform.
+ * &lt;ul&gt;
+ *     &lt;li&gt;Primitives: {@code triangles}, {@code polylist}, {@code polygons} ({@code ph} without its holes),
+ *     {@code tristrips}, {@code trifans}, {@code lines} and {@code linestrips}. Every polygon is kept, and
+ *     triangulated by the stager.&lt;/li&gt;
+ *     &lt;li&gt;Inputs: {@code VERTEX} (its {@code POSITION}, and also {@code NORMAL}, {@code TEXCOORD} and
+ *     {@code COLOR} if the {@code vertices} element has them), {@code NORMAL}, {@code TEXCOORD} (the lowest
+ *     {@code set}, the others are lost) and {@code COLOR}. Accessors can have an {@code offset} and a
+ *     {@code stride}, and sources can be shared. Primitives that have different inputs go to different meshes of the
+ *     same geometry.&lt;/li&gt;
+ *     &lt;li&gt;Nodes: {@code matrix}, {@code translate}, {@code rotate}, {@code scale}, {@code skew} and {@code lookat}
+ *     composed in order; {@code instance_geometry}; {@code instance_controller}, that gives the source geometry with
+ *     its {@code bind_shape_matrix} (in a static reading a skinned or morphed mesh is read in its bind shape);
+ *     {@code instance_node};
+ *     and {@code bind_material}.&lt;/li&gt;
+ *     &lt;li&gt;Only the scene of {@code scene} is returned; without it, every geometry is returned once without
+ *     transform.&lt;/li&gt;
+ *     &lt;li&gt;Materials are built by {@link COLLADAMaterialBuilder}.&lt;/li&gt;
+ * &lt;/ul&gt;
+ * Lights, physics and splines are skipped. Animations, animation clips, cameras, skin weights and morph targets are
+ * skipped without being parsed unless animated reading is enabled, so that a static reading does not fail because of
+ * them. In an animated reading, {@link COLLADAControllerParser} reads the joints, weights and targets of the
+ * controllers, the positions of the geometries are kept, also of those without primitives, and each instance that is
+ * skinned or morphed has a deformation with its skin, influences and targets. In an animated reading, targets that do not exist or are not part of the scene are skipped, and unsupported
+ * interpolations, wrong keyframes, values animated twice, animations that cannot be represented and wrong cameras that
+ * are used are rejected (see {@link COLLADAAnimationBuilder} and {@link COLLADAHierarchy}). The depth of nodes
+ * ({@link #MAX_NODE_DEPTH}) and the number of instances ({@link #MAX_INSTANCES}) have limits, so that a small file
+ * cannot expand without end, and a cycle of {@code instance_node} is an error.
+ * &lt;p&gt;
+ * Instances of this class read one document, and are not thread safe.
+ */
+public final class COLLADASceneReader {
+
+    /**
+     * Maximum depth of nodes, counting both nested nodes and nodes reached by {@code instance_node}.
+     */
+    static final int MAX_NODE_DEPTH = 256;
+
+    /**
+     * Maximum number of visited nodes and instances of geometries when the scene is flattened.
+     */
+    static final int MAX_INSTANCES = 100_000;
+
+    /**
+     * Number of integers read at once from a staged {@code vcount}.
+     */
+    private static final int WINDOW_INTS = 1024;
+
+    /**
+     * Number of values of a matrix.
+     */
+    private static final int MATRIX_VALUES = 16;
+
+    /**
+     * Number of rows and columns of a matrix.
+     */
+    private static final int MATRIX_SIZE = 4;
+
+    /**
+     * Number of values of a vector.
+     */
+    private static final int VECTOR_VALUES = 3;
+
+    /**
+     * Number of components of a position, and of a normal.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * Number of components of a texture coordinate.
+     */
+    private static final int UV = 2;
+
+    /**
+     * Number of components of a color with alpha.
+     */
+    private static final int RGBA = 4;
+
+    /**
+     * Maximum value of a color component.
+     */
+    private static final float MAX_COLOR = 255.0f;
+
+    /**
+     * Index of the alpha component of a color.
+     */
+    private static final int ALPHA = 3;
+
+    /**
+     * Number of values of a {@code lookat}.
+     */
+    private static final int LOOKAT_VALUES = 9;
+
+    /**
+     * Number of values of a {@code skew}.
+     */
+    private static final int SKEW_VALUES = 7;
+
+    /**
+     * Number of values of a {@code rotate}.
+     */
+    private static final int ROTATE_VALUES = 4;
+
+    /**
+     * Name of the {@code material} element or attribute.
+     */
+    private static final String MATERIAL = &quot;material&quot;;
+
+    /**
+     * Start of the messages about a controller.
+     */
+    private static final String THE_CONTROLLER = &quot;The controller &quot;;
+
+    /**
+     * Name of the {@code skin} element.
+     */
+    private static final String SKIN = &quot;skin&quot;;
+
+    /**
+     * Name of the {@code geometry} element.
+     */
+    private static final String GEOMETRY = &quot;geometry&quot;;
+
+    /**
+     * Name of the {@code vertices} element.
+     */
+    private static final String VERTICES = &quot;vertices&quot;;
+
+    /**
+     * Name of the {@code node} element or attribute.
+     */
+    private static final String NODE = &quot;node&quot;;
+
+    /**
+     * Name of the {@code newparam} element or attribute.
+     */
+    private static final String NEW_PARAM = &quot;newparam&quot;;
+
+    /**
+     * Name of the {@code float} element or attribute.
+     */
+    private static final String FLOAT = &quot;float&quot;;
+
+    /**
+     * Name of the {@code texture} element or attribute.
+     */
+    private static final String TEXTURE = &quot;texture&quot;;
+
+    /**
+     * Name of the {@code param} element or attribute.
+     */
+    private static final String PARAM = &quot;param&quot;;
+
+    /**
+     * Name of the {@code ref} element or attribute.
+     */
+    private static final String REF = &quot;ref&quot;;
+
+    /**
+     * Name of the {@code init_from} element or attribute.
+     */
+    private static final String INIT_FROM = &quot;init_from&quot;;
+
+    /**
+     * Name of the {@code technique_common} element or attribute.
+     */
+    private static final String TECHNIQUE_COMMON = &quot;technique_common&quot;;
+
+    /**
+     * Name of the matrix element of a node.
+     */
+    private static final String MATRIX_ELEMENT = &quot;matrix&quot;;
+
+    /**
+     * Name of the translate element of a node.
+     */
+    private static final String TRANSLATE_ELEMENT = &quot;translate&quot;;
+
+    /**
+     * Name of the rotate element of a node.
+     */
+    private static final String ROTATE_ELEMENT = &quot;rotate&quot;;
+
+    /**
+     * Name of the scale element of a node.
+     */
+    private static final String SCALE_ELEMENT = &quot;scale&quot;;
+
+    /**
+     * Name of the skew element of a node.
+     */
+    private static final String SKEW_ELEMENT = &quot;skew&quot;;
+
+    /**
+     * Name of the lookat element of a node.
+     */
+    private static final String LOOKAT_ELEMENT = &quot;lookat&quot;;
+
+    /**
+     * Name of the {@code input} element or attribute.
+     */
+    private static final String INPUT = &quot;input&quot;;
+
+    /**
+     * Name of the {@code p} element or attribute.
+     */
+    private static final String P = &quot;p&quot;;
+
+    /**
+     * Name of the attribute of an identifier.
+     */
+    private static final String ID = &quot;id&quot;;
+
+    /**
+     * Name of the attribute of a scoped identifier.
+     */
+    private static final String SID = &quot;sid&quot;;
+
+    /**
+     * Name of the attribute of a name.
+     */
+    private static final String NAME = &quot;name&quot;;
+
+    /**
+     * Name of the attribute of a URL.
+     */
+    private static final String URL = &quot;url&quot;;
+
+    /**
+     * Name of the attribute of a source.
+     */
+    private static final String SOURCE = &quot;source&quot;;
+
+    /**
+     * Name of the {@code VERTEX} input semantic.
+     */
+    private static final String VERTEX = &quot;VERTEX&quot;;
+
+    /**
+     * Name of the {@code TEXCOORD} input semantic.
+     */
+    private static final String TEXCOORD = &quot;TEXCOORD&quot;;
+
+    /**
+     * Name of the {@code COLOR} input semantic.
+     */
+    private static final String COLOR = &quot;COLOR&quot;;
+
+    /**
+     * Name of the {@code NORMAL} input semantic.
+     */
+    private static final String NORMAL = &quot;NORMAL&quot;;
+
+    /**
+     * Name of the {@code POSITION} input semantic.
+     */
+    private static final String POSITION = &quot;POSITION&quot;;
+
+    /**
+     * Node of the instances of a static reading, which do not belong to any.
+     */
+    private static final int NO_NODE = -1;
+
+    /**
+     * Identity matrix in column-major order.
+     */
+<span class="fc" id="L345">    private static final double[] IDENTITY = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};</span>
+
+    /**
+     * Structure of the document.
+     */
+<span class="fc" id="L350">    private final COLLADAModel model = new COLLADAModel();</span>
+
+    /**
+     * Stager of the meshes, reused for every mesh.
+     */
+    private final MeshStager&lt;String&gt; stager;
+
+    /**
+     * True to keep what an animated reading needs.
+     */
+    private final boolean animationEnabled;
+
+    /**
+     * Number of joint influences of each position of a skin.
+     */
+    private final int influencesPerVertex;
+
+    /**
+     * Reader of the document.
+     */
+    private XMLStreamReader xml;
+
+    /**
+     * Helpers to read the elements of the document.
+     */
+    private COLLADAXml parser;
+
+    /**
+     * Parser of the sources and inputs.
+     */
+    private COLLADASources sourceParser;
+
+    /**
+     * Parser of the animations and clips, or null if animated reading is not enabled.
+     */
+    private COLLADAAnimationParser animations;
+
+    /**
+     * Number of nodes and instances visited while flattening.
+     */
+    private int visits;
+
+    /**
+     * Number of geometries without identifier.
+     */
+    private int anonymousGeometries;
+
+    /**
+     * Constructor.
+     *
+     * @param maxBufferedInts limit of the memory of the blocks of primitives of each mesh, in integers of 4 bytes.
+     * @throws IllegalArgumentException if the limit is not positive.
+     */
+    public COLLADASceneReader(final long maxBufferedInts) {
+<span class="fc" id="L404">        this(maxBufferedInts, false);</span>
+<span class="fc" id="L405">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param maxBufferedInts  limit of the memory of the blocks of primitives of each mesh, in integers of 4 bytes.
+     * @param animationEnabled true to keep the hierarchy of the scene, with its cameras and animations, instead of
+     *                         flattening it. The staged meshes are the same in both cases.
+     * @throws IllegalArgumentException if the limit is not positive.
+     */
+    public COLLADASceneReader(final long maxBufferedInts, final boolean animationEnabled) {
+<span class="fc" id="L416">        this(maxBufferedInts, animationEnabled, DataChunk.DEFAULT_INFLUENCES_PER_VERTEX);</span>
+<span class="fc" id="L417">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param maxBufferedInts     limit of the memory of the blocks of primitives of each mesh, in integers of 4 bytes.
+     * @param animationEnabled    true to keep the hierarchy of the scene, as in
+     *                            {@link #COLLADASceneReader(long, boolean)}.
+     * @param influencesPerVertex number of joint influences of each position of a skin, at least 1. It is only used in
+     *                            animated reading.
+     * @throws IllegalArgumentException if the limit or the number of influences is not positive.
+     */
+    public COLLADASceneReader(final long maxBufferedInts, final boolean animationEnabled,
+<span class="fc" id="L430">                              final int influencesPerVertex) {</span>
+<span class="fc bfc" id="L431" title="All 2 branches covered.">        if (influencesPerVertex &lt; DataChunk.MIN_INFLUENCES_PER_VERTEX) {</span>
+<span class="fc" id="L432">            throw new IllegalArgumentException(&quot;A vertex needs at least one influence: &quot; + influencesPerVertex);</span>
+        }
+<span class="fc" id="L434">        stager = new MeshStager&lt;&gt;(maxBufferedInts);</span>
+<span class="fc" id="L435">        this.animationEnabled = animationEnabled;</span>
+<span class="fc" id="L436">        this.influencesPerVertex = influencesPerVertex;</span>
+<span class="fc" id="L437">    }</span>
+
+    /**
+     * Gets the size of a unit in meters.
+     *
+     * @return meters per unit, 1 if the document does not say, or before reading.
+     */
+    public double getMetersPerUnit() {
+<span class="fc" id="L445">        return model.getMetersPerUnit();</span>
+    }
+
+    /**
+     * Gets the up axis.
+     *
+     * @return {@code 'X'}, {@code 'Y'} or {@code 'Z'}; {@code 'Y'} if the document does not say, or before reading.
+     */
+    public char getUpAxis() {
+<span class="fc" id="L454">        return model.getUpAxis();</span>
+    }
+
+    /**
+     * Reads a document.
+     *
+     * @param in stream of the document. Its encoding is detected (UTF-8, UTF-16 and others declared by the document).
+     *           It is not closed.
+     * @return scene with the staged meshes, which the caller must close. In an animated reading it also has the
+     * hierarchy, to whose nodes its instances refer.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is not valid XML, is not COLLADA, has a DOCTYPE, refers to
+     *                               something that does not exist, has a cycle or exceeds a limit, or if, in an animated
+     *                               reading, a camera or an animation is not valid or cannot be represented.
+     */
+    public StagedScene read(final InputStream in) throws IOException, GeometryDataException {
+<span class="fc" id="L470">        final var scene = new StagedScene();</span>
+        try {
+<span class="fc" id="L472">            xml = XmlReaders.newReader(in);</span>
+<span class="fc" id="L473">            parser = new COLLADAXml(xml);</span>
+<span class="fc" id="L474">            sourceParser = new COLLADASources(xml, parser);</span>
+<span class="fc bfc" id="L475" title="All 2 branches covered.">            animations = animationEnabled ? new COLLADAAnimationParser(xml, parser) : null;</span>
+<span class="fc" id="L476">            parseDocument();</span>
+<span class="fc bfc" id="L477" title="All 2 branches covered.">            if (animationEnabled) {</span>
+<span class="fc" id="L478">                stageHierarchy(scene);</span>
+            } else {
+<span class="fc" id="L480">                flatten(scene);</span>
+            }
+<span class="fc" id="L482">            return scene;</span>
+<span class="fc" id="L483">        } catch (final XMLStreamException e) {</span>
+<span class="fc" id="L484">            abort(scene);</span>
+<span class="fc" id="L485">            throw new GeometryDataException(&quot;Invalid XML: &quot; + e.getMessage(), e);</span>
+<span class="nc" id="L486">        } catch (final UncheckedIOException e) {</span>
+<span class="nc" id="L487">            abort(scene);</span>
+<span class="nc" id="L488">            throw e.getCause();</span>
+<span class="fc" id="L489">        } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L490">            abort(scene);</span>
+<span class="fc" id="L491">            throw e;</span>
+        } finally {
+<span class="fc" id="L493">            stager.close();</span>
+<span class="fc" id="L494">            closeXml();</span>
+        }
+    }
+
+    /**
+     * Gets the structure of the document, without its arrays.
+     *
+     * @return model, which is empty before reading.
+     */
+    COLLADAModel getModel() {
+<span class="fc" id="L504">        return model;</span>
+    }
+
+    /**
+     * Reads the whole document into the model.
+     *
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document cannot be interpreted.
+     */
+    private void parseDocument() throws XMLStreamException, IOException, GeometryDataException {
+<span class="fc" id="L515">        var found = false;</span>
+<span class="pc bpc" id="L516" title="1 of 4 branches missed.">        while (!found &amp;&amp; xml.hasNext()) {</span>
+<span class="pc bpc" id="L517" title="1 of 2 branches missed.">            found = xml.next() == XMLStreamConstants.START_ELEMENT;</span>
+        }
+<span class="pc bpc" id="L519" title="1 of 4 branches missed.">        if (!found || !&quot;COLLADA&quot;.equals(xml.getLocalName())) {</span>
+<span class="fc" id="L520">            throw new GeometryDataException(&quot;The document is not COLLADA&quot;);</span>
+        }
+<span class="fc bfc" id="L522" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L523" title="All 13 branches covered.">            switch (xml.getLocalName()) {</span>
+<span class="fc" id="L524">                case &quot;asset&quot; -&gt; readAsset();</span>
+<span class="fc" id="L525">                case &quot;scene&quot; -&gt; readScene();</span>
+<span class="fc" id="L526">                case &quot;library_effects&quot; -&gt; readLibrary(&quot;effect&quot;, this::readEffect);</span>
+<span class="fc" id="L527">                case &quot;library_materials&quot; -&gt; readLibrary(MATERIAL, this::readMaterial);</span>
+<span class="fc" id="L528">                case &quot;library_images&quot; -&gt; readLibrary(&quot;image&quot;, this::readImage);</span>
+<span class="fc" id="L529">                case &quot;library_controllers&quot; -&gt; readLibrary(&quot;controller&quot;, this::readController);</span>
+<span class="fc" id="L530">                case &quot;library_geometries&quot; -&gt; readLibrary(GEOMETRY, this::readGeometry);</span>
+<span class="fc" id="L531">                case &quot;library_cameras&quot; -&gt; readCameras();</span>
+<span class="fc" id="L532">                case &quot;library_animations&quot; -&gt; readAnimations();</span>
+<span class="fc" id="L533">                case &quot;library_animation_clips&quot; -&gt; readClips();</span>
+<span class="fc" id="L534">                case &quot;library_nodes&quot; -&gt; readLibrary(NODE, () -&gt; readNode(0));</span>
+<span class="fc" id="L535">                case &quot;library_visual_scenes&quot; -&gt; readLibrary(&quot;visual_scene&quot;, this::readVisualScene);</span>
+<span class="fc" id="L536">                default -&gt; parser.skip();</span>
+<span class="fc" id="L537">            }</span>
+        }
+<span class="fc" id="L539">    }</span>
+
+    /**
+     * Reads the children of a library.
+     *
+     * @param child   name of the elements of the library.
+     * @param handler reads one of them, from its start to its end.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document cannot be interpreted.
+     */
+    private void readLibrary(final String child, final Handler handler)
+            throws XMLStreamException, IOException, GeometryDataException {
+<span class="fc bfc" id="L552" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L553" title="All 2 branches covered.">            if (child.equals(xml.getLocalName())) {</span>
+<span class="fc" id="L554">                handler.read();</span>
+            } else {
+<span class="fc" id="L556">                parser.skip();</span>
+            }
+        }
+<span class="fc" id="L559">    }</span>
+
+    /**
+     * Reads the library of cameras, only when animated reading is enabled: a static reading does not use them, so
+     * that a wrong camera does not make it fail.
+     *
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a number of a camera is malformed.
+     */
+    private void readCameras() throws XMLStreamException, IOException, GeometryDataException {
+<span class="fc bfc" id="L570" title="All 2 branches covered.">        if (animationEnabled) {</span>
+<span class="fc" id="L571">            readLibrary(&quot;camera&quot;, this::readCamera);</span>
+        } else {
+<span class="fc" id="L573">            parser.skip();</span>
+        }
+<span class="fc" id="L575">    }</span>
+
+    /**
+     * Reads a library of animations, only when animated reading is enabled: a static reading does not parse it.
+     *
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the library is not valid.
+     */
+    private void readAnimations() throws XMLStreamException, GeometryDataException {
+<span class="fc bfc" id="L584" title="All 2 branches covered.">        if (animationEnabled) {</span>
+<span class="fc" id="L585">            animations.readAnimations();</span>
+        } else {
+<span class="fc" id="L587">            parser.skip();</span>
+        }
+<span class="fc" id="L589">    }</span>
+
+    /**
+     * Reads a library of animation clips, only when animated reading is enabled: a static reading does not parse it.
+     *
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the library is not valid.
+     */
+    private void readClips() throws XMLStreamException, GeometryDataException {
+<span class="fc bfc" id="L598" title="All 2 branches covered.">        if (animationEnabled) {</span>
+<span class="fc" id="L599">            animations.readClips();</span>
+        } else {
+<span class="fc" id="L601">            parser.skip();</span>
+        }
+<span class="fc" id="L603">    }</span>
+
+    /**
+     * Reads a camera: the first projection of the common technique of its optics, which is the same in COLLADA 1.4
+     * and 1.5. A camera without identifier or without projection is not kept.
+     *
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if a number is malformed.
+     */
+    private void readCamera() throws XMLStreamException, GeometryDataException {
+<span class="fc" id="L613">        final var id = xml.getAttributeValue(null, ID);</span>
+<span class="fc" id="L614">        final var name = xml.getAttributeValue(null, NAME);</span>
+<span class="fc" id="L615">        Camera camera = null;</span>
+<span class="fc bfc" id="L616" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L617" title="All 2 branches covered.">            if (!&quot;optics&quot;.equals(xml.getLocalName())) {</span>
+<span class="fc" id="L618">                parser.skip();</span>
+<span class="fc" id="L619">                continue;</span>
+            }
+<span class="fc bfc" id="L621" title="All 2 branches covered.">            while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L622" title="All 2 branches covered.">                if (!TECHNIQUE_COMMON.equals(xml.getLocalName())) {</span>
+<span class="fc" id="L623">                    parser.skip();</span>
+<span class="fc" id="L624">                    continue;</span>
+                }
+<span class="fc bfc" id="L626" title="All 2 branches covered.">                while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L627" title="All 3 branches covered.">                    final var type = switch (xml.getLocalName()) {</span>
+<span class="fc" id="L628">                        case &quot;perspective&quot; -&gt; CameraType.PERSPECTIVE;</span>
+<span class="fc" id="L629">                        case &quot;orthographic&quot; -&gt; CameraType.ORTHOGRAPHIC;</span>
+<span class="fc" id="L630">                        default -&gt; null;</span>
+                    };
+<span class="fc bfc" id="L632" title="All 4 branches covered.">                    if (type == null || camera != null) {</span>
+<span class="fc" id="L633">                        parser.skip();</span>
+                    } else {
+<span class="fc" id="L635">                        camera = new Camera(name, type, readProjection());</span>
+                    }
+<span class="fc" id="L637">                }</span>
+            }
+        }
+<span class="fc bfc" id="L640" title="All 4 branches covered.">        if (id != null &amp;&amp; camera != null) {</span>
+<span class="fc" id="L641">            model.getCameras().put(id, camera);</span>
+        }
+<span class="fc" id="L643">    }</span>
+
+    /**
+     * Reads the values of the projection of a camera.
+     *
+     * @return values by the name of their element.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if a number is malformed.
+     */
+    private Map&lt;String, CameraValue&gt; readProjection() throws XMLStreamException, GeometryDataException {
+<span class="fc" id="L653">        final var values = new HashMap&lt;String, CameraValue&gt;();</span>
+<span class="fc bfc" id="L654" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="fc" id="L655">            final var element = xml.getLocalName();</span>
+<span class="fc bfc" id="L656" title="All 2 branches covered.">            switch (element) {</span>
+                case Camera.XFOV, Camera.YFOV, Camera.XMAG, Camera.YMAG, Camera.ASPECT_RATIO, Camera.ZNEAR,
+                     Camera.ZFAR -&gt; {
+<span class="fc" id="L659">                    final var sid = xml.getAttributeValue(null, SID);</span>
+<span class="fc" id="L660">                    values.put(element, new CameraValue(parser.readNumbers(1, 1)[0], sid));</span>
+<span class="fc" id="L661">                }</span>
+<span class="fc" id="L662">                default -&gt; parser.skip();</span>
+            }
+<span class="fc" id="L664">        }</span>
+<span class="fc" id="L665">        return values;</span>
+    }
+
+    /**
+     * Reads the units and the up axis.
+     *
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the document cannot be interpreted.
+     */
+    private void readAsset() throws XMLStreamException, GeometryDataException {
+<span class="fc bfc" id="L675" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L676" title="All 3 branches covered.">            switch (xml.getLocalName()) {</span>
+                case &quot;unit&quot; -&gt; {
+<span class="fc" id="L678">                    final var meter = xml.getAttributeValue(null, &quot;meter&quot;);</span>
+<span class="pc bpc" id="L679" title="1 of 2 branches missed.">                    if (meter != null) {</span>
+<span class="fc" id="L680">                        model.setMetersPerUnit(COLLADAXml.parseDouble(meter));</span>
+                    }
+<span class="fc" id="L682">                    parser.skip();</span>
+<span class="fc" id="L683">                }</span>
+                case &quot;up_axis&quot; -&gt; {
+<span class="fc" id="L685">                    final var text = parser.readString().trim();</span>
+<span class="pc bpc" id="L686" title="1 of 2 branches missed.">                    if (!text.isEmpty()) {</span>
+<span class="fc" id="L687">                        model.setUpAxis(Character.toUpperCase(text.charAt(0)));</span>
+                    }
+<span class="fc" id="L689">                }</span>
+<span class="fc" id="L690">                default -&gt; parser.skip();</span>
+<span class="fc" id="L691">            }</span>
+        }
+<span class="fc" id="L693">    }</span>
+
+    /**
+     * Reads the {@code scene} element.
+     *
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the document cannot be interpreted.
+     */
+    private void readScene() throws XMLStreamException, GeometryDataException {
+<span class="fc bfc" id="L702" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L703" title="All 2 branches covered.">            if (&quot;instance_visual_scene&quot;.equals(xml.getLocalName())) {</span>
+<span class="fc" id="L704">                model.setSceneId(COLLADAXml.reference(xml.getAttributeValue(null, URL)));</span>
+            }
+<span class="fc" id="L706">            parser.skip();</span>
+        }
+<span class="fc" id="L708">    }</span>
+
+    /**
+     * Reads a visual scene.
+     *
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document cannot be interpreted.
+     */
+    private void readVisualScene() throws XMLStreamException, IOException, GeometryDataException {
+<span class="fc" id="L718">        final var id = xml.getAttributeValue(null, ID);</span>
+<span class="fc" id="L719">        final var roots = new ArrayList&lt;Node&gt;();</span>
+<span class="fc bfc" id="L720" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L721" title="All 2 branches covered.">            if (NODE.equals(xml.getLocalName())) {</span>
+<span class="fc" id="L722">                roots.add(readNode(0));</span>
+            } else {
+<span class="fc" id="L724">                parser.skip();</span>
+            }
+        }
+<span class="pc bpc" id="L727" title="1 of 2 branches missed.">        if (id != null) {</span>
+<span class="fc" id="L728">            model.getVisualScenes().put(id, roots);</span>
+        }
+<span class="fc" id="L730">    }</span>
+
+    /**
+     * Reads an effect: its parameters and the shading properties of its common profile.
+     *
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document cannot be interpreted.
+     */
+    private void readEffect() throws XMLStreamException, IOException, GeometryDataException {
+<span class="fc" id="L740">        final var id = xml.getAttributeValue(null, ID);</span>
+<span class="fc" id="L741">        final var effect = new EffectBuilder();</span>
+<span class="fc bfc" id="L742" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L743" title="All 3 branches covered.">            switch (xml.getLocalName()) {</span>
+<span class="fc" id="L744">                case NEW_PARAM -&gt; readParam(effect.params);</span>
+<span class="fc" id="L745">                case &quot;profile_COMMON&quot; -&gt; readProfile(effect);</span>
+<span class="fc" id="L746">                default -&gt; parser.skip();</span>
+<span class="fc" id="L747">            }</span>
+        }
+<span class="pc bpc" id="L749" title="1 of 2 branches missed.">        if (id != null) {</span>
+<span class="fc" id="L750">            model.getEffects().put(id, new Effect(effect.properties, effect.params, effect.opaque));</span>
+        }
+<span class="fc" id="L752">    }</span>
+
+    /**
+     * Reads the common profile of an effect.
+     *
+     * @param effect effect being read.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the document cannot be interpreted.
+     */
+    private void readProfile(final EffectBuilder effect) throws XMLStreamException, GeometryDataException {
+<span class="fc bfc" id="L762" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L763" title="All 3 branches covered.">            switch (xml.getLocalName()) {</span>
+<span class="fc" id="L764">                case NEW_PARAM -&gt; readParam(effect.params);</span>
+                case &quot;technique&quot; -&gt; {
+<span class="fc bfc" id="L766" title="All 2 branches covered.">                    if (effect.shaded) {</span>
+<span class="fc" id="L767">                        parser.skip();</span>
+                    } else {
+<span class="fc" id="L769">                        readTechnique(effect);</span>
+                    }
+<span class="fc" id="L771">                }</span>
+<span class="fc" id="L772">                default -&gt; parser.skip();</span>
+<span class="fc" id="L773">            }</span>
+        }
+<span class="fc" id="L775">    }</span>
+
+    /**
+     * Reads a technique, which has the shading model.
+     *
+     * @param effect effect being read.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the document cannot be interpreted.
+     */
+    private void readTechnique(final EffectBuilder effect) throws XMLStreamException, GeometryDataException {
+<span class="fc bfc" id="L785" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L786" title="All 3 branches covered.">            switch (xml.getLocalName()) {</span>
+                case &quot;phong&quot;, &quot;blinn&quot;, &quot;lambert&quot;, &quot;constant&quot; -&gt; {
+<span class="fc" id="L788">                    effect.shaded = true;</span>
+<span class="fc" id="L789">                    readShading(effect);</span>
+<span class="fc" id="L790">                }</span>
+<span class="fc" id="L791">                case NEW_PARAM -&gt; readParam(effect.params);</span>
+<span class="fc" id="L792">                default -&gt; parser.skip();</span>
+<span class="fc" id="L793">            }</span>
+        }
+<span class="fc" id="L795">    }</span>
+
+    /**
+     * Reads the properties of a shading model.
+     *
+     * @param effect effect being read.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the document cannot be interpreted.
+     */
+    private void readShading(final EffectBuilder effect) throws XMLStreamException, GeometryDataException {
+<span class="fc bfc" id="L805" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="fc" id="L806">            final var name = xml.getLocalName();</span>
+<span class="fc bfc" id="L807" title="All 2 branches covered.">            switch (name) {</span>
+                case COLLADAModel.AMBIENT, COLLADAModel.DIFFUSE, COLLADAModel.SPECULAR, COLLADAModel.EMISSION,
+                     COLLADAModel.TRANSPARENT, COLLADAModel.SHININESS, COLLADAModel.TRANSPARENCY -&gt; {
+<span class="fc bfc" id="L810" title="All 2 branches covered.">                    if (COLLADAModel.TRANSPARENT.equals(name)) {</span>
+<span class="fc" id="L811">                        effect.opaque = xml.getAttributeValue(null, &quot;opaque&quot;);</span>
+                    }
+<span class="fc" id="L813">                    effect.properties.put(name, readProperty());</span>
+<span class="fc" id="L814">                }</span>
+<span class="fc" id="L815">                default -&gt; parser.skip();</span>
+            }
+<span class="fc" id="L817">        }</span>
+<span class="fc" id="L818">    }</span>
+
+    /**
+     * Reads the value of a shading property.
+     *
+     * @return property.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the document cannot be interpreted.
+     */
+    private Property readProperty() throws XMLStreamException, GeometryDataException {
+<span class="fc" id="L828">        float[] value = null;</span>
+<span class="fc" id="L829">        String texture = null;</span>
+<span class="fc" id="L830">        String param = null;</span>
+<span class="fc" id="L831">        String sid = null;</span>
+<span class="fc bfc" id="L832" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L833" title="All 5 branches covered.">            switch (xml.getLocalName()) {</span>
+                case &quot;color&quot; -&gt; {
+<span class="fc" id="L835">                    sid = xml.getAttributeValue(null, SID);</span>
+<span class="fc" id="L836">                    value = toFloats(parser.readNumbers(VECTOR_VALUES, RGBA));</span>
+<span class="fc" id="L837">                }</span>
+                case FLOAT -&gt; {
+<span class="fc" id="L839">                    sid = xml.getAttributeValue(null, SID);</span>
+<span class="fc" id="L840">                    value = toFloats(parser.readNumbers(1, 1));</span>
+<span class="fc" id="L841">                }</span>
+                case TEXTURE -&gt; {
+<span class="fc" id="L843">                    texture = xml.getAttributeValue(null, TEXTURE);</span>
+<span class="fc" id="L844">                    parser.skip();</span>
+<span class="fc" id="L845">                }</span>
+                case PARAM -&gt; {
+<span class="fc" id="L847">                    param = xml.getAttributeValue(null, REF);</span>
+<span class="fc" id="L848">                    parser.skip();</span>
+<span class="fc" id="L849">                }</span>
+<span class="fc" id="L850">                default -&gt; parser.skip();</span>
+<span class="fc" id="L851">            }</span>
+        }
+<span class="fc" id="L853">        return new Property(value, texture, param, sid);</span>
+    }
+
+    /**
+     * Reads a parameter of an effect.
+     *
+     * @param params parameters, by name.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the document cannot be interpreted.
+     */
+    private void readParam(final Map&lt;String, Param&gt; params) throws XMLStreamException, GeometryDataException {
+<span class="fc" id="L864">        final var sid = xml.getAttributeValue(null, SID);</span>
+<span class="fc" id="L865">        float[] value = null;</span>
+<span class="fc" id="L866">        String surface = null;</span>
+<span class="fc" id="L867">        String sampler = null;</span>
+<span class="fc" id="L868">        String instanceImage = null;</span>
+<span class="fc bfc" id="L869" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="fc" id="L870">            final var name = xml.getLocalName();</span>
+<span class="pc bpc" id="L871" title="2 of 8 branches missed.">            if (FLOAT.equals(name) || &quot;float2&quot;.equals(name) || &quot;float3&quot;.equals(name) || &quot;float4&quot;.equals(name)) {</span>
+<span class="fc" id="L872">                value = toFloats(parser.readNumbers(1, RGBA));</span>
+<span class="fc bfc" id="L873" title="All 2 branches covered.">            } else if (&quot;surface&quot;.equals(name)) {</span>
+<span class="fc bfc" id="L874" title="All 2 branches covered.">                while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L875" title="All 2 branches covered.">                    if (INIT_FROM.equals(xml.getLocalName())) {</span>
+<span class="fc" id="L876">                        surface = parser.readString().trim();</span>
+                    } else {
+<span class="fc" id="L878">                        parser.skip();</span>
+                    }
+                }
+<span class="fc bfc" id="L881" title="All 2 branches covered.">            } else if (&quot;sampler2D&quot;.equals(name)) {</span>
+<span class="fc bfc" id="L882" title="All 2 branches covered.">                while (parser.nextChild()) {</span>
+<span class="fc" id="L883">                    final var child = xml.getLocalName();</span>
+<span class="fc bfc" id="L884" title="All 2 branches covered.">                    if (SOURCE.equals(child)) {</span>
+<span class="fc" id="L885">                        sampler = parser.readString().trim();</span>
+<span class="fc bfc" id="L886" title="All 2 branches covered.">                    } else if (&quot;instance_image&quot;.equals(child)) {</span>
+<span class="fc" id="L887">                        instanceImage = COLLADAXml.reference(xml.getAttributeValue(null, URL));</span>
+<span class="fc" id="L888">                        parser.skip();</span>
+                    } else {
+<span class="fc" id="L890">                        parser.skip();</span>
+                    }
+<span class="fc" id="L892">                }</span>
+            } else {
+<span class="fc" id="L894">                parser.skip();</span>
+            }
+<span class="fc" id="L896">        }</span>
+<span class="pc bpc" id="L897" title="1 of 2 branches missed.">        if (sid != null) {</span>
+<span class="fc" id="L898">            params.put(sid, new Param(value, surface, sampler, instanceImage));</span>
+        }
+<span class="fc" id="L900">    }</span>
+
+    /**
+     * Reads a material.
+     *
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the document cannot be interpreted.
+     */
+    private void readMaterial() throws XMLStreamException, GeometryDataException {
+<span class="fc" id="L909">        final var id = xml.getAttributeValue(null, ID);</span>
+<span class="fc" id="L910">        String effect = null;</span>
+<span class="fc bfc" id="L911" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L912" title="All 2 branches covered.">            if (&quot;instance_effect&quot;.equals(xml.getLocalName())) {</span>
+<span class="fc" id="L913">                effect = COLLADAXml.reference(xml.getAttributeValue(null, URL));</span>
+            }
+<span class="fc" id="L915">            parser.skip();</span>
+        }
+<span class="pc bpc" id="L917" title="2 of 4 branches missed.">        if (id != null &amp;&amp; effect != null) {</span>
+<span class="fc" id="L918">            model.getMaterialEffects().put(id, effect);</span>
+        }
+<span class="fc" id="L920">    }</span>
+
+    /**
+     * Reads an image.
+     *
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the document cannot be interpreted.
+     */
+    private void readImage() throws XMLStreamException, GeometryDataException {
+<span class="fc" id="L929">        final var id = xml.getAttributeValue(null, ID);</span>
+<span class="fc" id="L930">        String path = null;</span>
+<span class="fc bfc" id="L931" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L932" title="All 2 branches covered.">            if (INIT_FROM.equals(xml.getLocalName())) {</span>
+<span class="fc" id="L933">                path = readInitFrom();</span>
+            } else {
+<span class="fc" id="L935">                parser.skip();</span>
+            }
+        }
+<span class="pc bpc" id="L938" title="3 of 6 branches missed.">        if (id != null &amp;&amp; path != null &amp;&amp; !path.isEmpty()) {</span>
+<span class="fc" id="L939">            model.getImages().put(id, path);</span>
+        }
+<span class="fc" id="L941">    }</span>
+
+    /**
+     * Reads {@code init_from} of an image, whose text is the path (COLLADA 1.4) or the text of its {@code ref}
+     * child (1.5).
+     *
+     * @return path.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the text is too long.
+     */
+    private String readInitFrom() throws XMLStreamException, GeometryDataException {
+<span class="fc" id="L952">        final var result = new StringBuilder();</span>
+<span class="pc bpc" id="L953" title="1 of 2 branches missed.">        while (xml.hasNext()) {</span>
+<span class="fc" id="L954">            final var event = xml.next();</span>
+<span class="fc bfc" id="L955" title="All 2 branches covered.">            if (event == XMLStreamConstants.END_ELEMENT) {</span>
+<span class="fc" id="L956">                break;</span>
+            }
+<span class="fc bfc" id="L958" title="All 2 branches covered.">            if (event == XMLStreamConstants.START_ELEMENT) {</span>
+<span class="fc bfc" id="L959" title="All 2 branches covered.">                if (REF.equals(xml.getLocalName())) {</span>
+<span class="fc" id="L960">                    result.append(parser.readString());</span>
+                } else {
+<span class="fc" id="L962">                    parser.skip();</span>
+                }
+<span class="pc bpc" id="L964" title="1 of 2 branches missed.">            } else if (COLLADAXml.isText(event)) {</span>
+<span class="fc" id="L965">                parser.appendText(result);</span>
+            }
+<span class="fc" id="L967">        }</span>
+<span class="fc" id="L968">        return result.toString().trim();</span>
+    }
+
+    /**
+     * Reads a controller.
+     *
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document cannot be interpreted.
+     */
+    private void readController() throws XMLStreamException, IOException, GeometryDataException {
+<span class="fc" id="L979">        final var id = xml.getAttributeValue(null, ID);</span>
+<span class="fc" id="L980">        final var controllerName = xml.getAttributeValue(null, NAME);</span>
+<span class="fc bfc" id="L981" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="fc" id="L982">            final var name = xml.getLocalName();</span>
+<span class="fc bfc" id="L983" title="All 4 branches covered.">            if (SKIN.equals(name) || &quot;morph&quot;.equals(name)) {</span>
+<span class="fc" id="L984">                final var controller = readDeformer(id, controllerName, SKIN.equals(name));</span>
+<span class="fc bfc" id="L985" title="All 2 branches covered.">                if (id != null) {</span>
+<span class="fc" id="L986">                    final var previous = model.getControllers().put(id, controller);</span>
+<span class="fc bfc" id="L987" title="All 2 branches covered.">                    if (previous != null) {</span>
+<span class="fc" id="L988">                        previous.close();</span>
+                    }
+                }
+<span class="fc" id="L991">            } else {</span>
+<span class="fc" id="L992">                parser.skip();</span>
+            }
+<span class="fc" id="L994">        }</span>
+<span class="fc" id="L995">    }</span>
+
+    /**
+     * Reads the {@code skin} or {@code morph} of a controller. Only its source and bind shape are read unless animated
+     * reading is enabled and the controller can be referenced.
+     *
+     * @param id   identifier of the controller, or null.
+     * @param name name of the controller, or null.
+     * @param skin true for a {@code skin}, false for a {@code morph}.
+     * @return controller.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the controller cannot be interpreted.
+     */
+    private Controller readDeformer(final String id, final String name, final boolean skin)
+            throws XMLStreamException, IOException, GeometryDataException {
+<span class="fc" id="L1011">        final var source = COLLADAXml.reference(xml.getAttributeValue(null, SOURCE));</span>
+<span class="fc" id="L1012">        final var method = xml.getAttributeValue(null, &quot;method&quot;);</span>
+<span class="fc bfc" id="L1013" title="All 4 branches covered.">        final var deforms = animationEnabled &amp;&amp; id != null;</span>
+<span class="fc bfc" id="L1014" title="All 2 branches covered.">        try (var data = deforms</span>
+<span class="fc" id="L1015">                ? new COLLADAControllerParser(xml, parser, sourceParser, influencesPerVertex) : null) {</span>
+<span class="fc" id="L1016">            double[] bindShape = null;</span>
+<span class="fc bfc" id="L1017" title="All 2 branches covered.">            while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L1018" title="All 2 branches covered.">                if (&quot;bind_shape_matrix&quot;.equals(xml.getLocalName())) {</span>
+<span class="fc" id="L1019">                    bindShape = fromRows(parser.readNumbers(MATRIX_VALUES, MATRIX_VALUES));</span>
+<span class="fc bfc" id="L1020" title="All 2 branches covered.">                } else if (data != null) {</span>
+<span class="fc" id="L1021">                    data.readChild();</span>
+                } else {
+<span class="fc" id="L1023">                    parser.skip();</span>
+                }
+            }
+<span class="fc bfc" id="L1026" title="All 2 branches covered.">            if (data == null) {</span>
+<span class="fc" id="L1027">                return new Controller(source, bindShape);</span>
+            }
+<span class="fc bfc" id="L1029" title="All 2 branches covered.">            return skin ? new Controller(source, bindShape, data.skin(), null, name)</span>
+<span class="fc" id="L1030">                    : new Controller(source, bindShape, null, data.morph(id, method, model), name);</span>
+<span class="pc bpc" id="L1031" title="1 of 2 branches missed.">        } catch (final GeometryDataException e) {</span>
+<span class="pc bpc" id="L1032" title="1 of 2 branches missed.">            if (!deforms) {</span>
+<span class="nc" id="L1033">                throw e;</span>
+            }
+<span class="fc" id="L1035">            throw new GeometryDataException(THE_CONTROLLER + id + &quot;: &quot; + e.getMessage(), e);</span>
+        }
+    }
+
+    /**
+     * Reads a node, with its transformations, instances and child nodes.
+     *
+     * @param depth depth of the node.
+     * @return node, which is also stored in the model if it has an identifier.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the nodes are nested too deep or the document cannot be interpreted.
+     */
+    private Node readNode(final int depth) throws XMLStreamException, IOException, GeometryDataException {
+<span class="fc bfc" id="L1049" title="All 2 branches covered.">        if (depth &gt; MAX_NODE_DEPTH) {</span>
+<span class="fc" id="L1050">            throw tooDeep();</span>
+        }
+<span class="fc" id="L1052">        final var id = xml.getAttributeValue(null, ID);</span>
+<span class="fc" id="L1053">        final var name = xml.getAttributeValue(null, NAME);</span>
+<span class="fc" id="L1054">        final var scopedId = xml.getAttributeValue(null, SID);</span>
+<span class="fc" id="L1055">        var matrix = IDENTITY;</span>
+<span class="fc" id="L1056">        final var operations = new ArrayList&lt;TransformOperation&gt;();</span>
+<span class="fc" id="L1057">        final var nullRotations = new HashMap&lt;Integer, double[]&gt;();</span>
+<span class="fc" id="L1058">        final var instances = new ArrayList&lt;NodeInstance&gt;();</span>
+<span class="fc" id="L1059">        final var cameras = new ArrayList&lt;String&gt;();</span>
+<span class="fc" id="L1060">        final var children = new ArrayList&lt;Node&gt;();</span>
+<span class="fc bfc" id="L1061" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="fc" id="L1062">            final var element = xml.getLocalName();</span>
+<span class="fc bfc" id="L1063" title="All 7 branches covered.">            switch (element) {</span>
+                case MATRIX_ELEMENT, TRANSLATE_ELEMENT, ROTATE_ELEMENT, SCALE_ELEMENT, SKEW_ELEMENT, LOOKAT_ELEMENT -&gt; {
+<span class="fc" id="L1065">                    final var sid = xml.getAttributeValue(null, SID);</span>
+<span class="fc" id="L1066">                    final var count = valueCount(element);</span>
+<span class="fc" id="L1067">                    final var values = parser.readNumbers(count, count);</span>
+<span class="fc" id="L1068">                    final var local = localMatrix(element, values);</span>
+<span class="fc" id="L1069">                    matrix = GLTFScene.multiply(matrix, local);</span>
+<span class="fc bfc" id="L1070" title="All 2 branches covered.">                    if (animationEnabled) {</span>
+<span class="fc bfc" id="L1071" title="All 4 branches covered.">                        if (ROTATE_ELEMENT.equals(element) &amp;&amp; !hasAxis(values)) {</span>
+<span class="fc" id="L1072">                            nullRotations.put(operations.size(), values);</span>
+                        }
+<span class="fc" id="L1074">                        operations.add(operation(element, sid, values, local));</span>
+                    }
+<span class="fc" id="L1076">                }</span>
+<span class="fc" id="L1077">                case NODE -&gt; children.add(readNode(depth + 1));</span>
+<span class="fc" id="L1078">                case &quot;instance_geometry&quot; -&gt; instances.add(readInstance(InstanceKind.GEOMETRY));</span>
+<span class="fc" id="L1079">                case &quot;instance_controller&quot; -&gt; instances.add(readInstance(InstanceKind.CONTROLLER));</span>
+<span class="fc" id="L1080">                case &quot;instance_node&quot; -&gt; instances.add(readInstance(InstanceKind.NODE));</span>
+<span class="fc" id="L1081">                case &quot;instance_camera&quot; -&gt; readCameraInstance(cameras);</span>
+<span class="fc" id="L1082">                default -&gt; parser.skip();</span>
+            }
+<span class="fc" id="L1084">        }</span>
+<span class="fc" id="L1085">        final var node = new Node(id, name, matrix, operations, nullRotations, instances, cameras, children,</span>
+                scopedId);
+<span class="fc bfc" id="L1087" title="All 2 branches covered.">        if (id != null) {</span>
+<span class="fc" id="L1088">            model.getNodes().put(id, node);</span>
+        }
+<span class="fc" id="L1090">        return node;</span>
+    }
+
+    /**
+     * Reads the instance of a camera in a node. It is only kept when animated reading is enabled, and one that does
+     * not refer to a camera of this document is ignored, as in a static reading.
+     *
+     * @param cameras identifiers of the cameras of the node.
+     * @throws XMLStreamException if the XML is not valid.
+     */
+    private void readCameraInstance(final List&lt;String&gt; cameras) throws XMLStreamException {
+<span class="fc" id="L1101">        final var url = xml.getAttributeValue(null, URL);</span>
+<span class="fc bfc" id="L1102" title="All 6 branches covered.">        if (animationEnabled &amp;&amp; url != null &amp;&amp; url.trim().startsWith(&quot;#&quot;)) {</span>
+<span class="fc" id="L1103">            cameras.add(url.trim().substring(1));</span>
+        }
+<span class="fc" id="L1105">        parser.skip();</span>
+<span class="fc" id="L1106">    }</span>
+
+    /**
+     * Reads an instance of a geometry, controller or node.
+     *
+     * @param kind kind of the instance.
+     * @return instance.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the document cannot be interpreted.
+     */
+    private NodeInstance readInstance(final InstanceKind kind) throws XMLStreamException, GeometryDataException {
+<span class="fc" id="L1117">        final var target = COLLADAXml.reference(xml.getAttributeValue(null, URL));</span>
+<span class="fc bfc" id="L1118" title="All 2 branches covered.">        if (target == null) {</span>
+<span class="fc" id="L1119">            throw new GeometryDataException(&quot;An instance has no url&quot;);</span>
+        }
+<span class="fc" id="L1121">        final var bindings = new HashMap&lt;String, String&gt;();</span>
+<span class="fc" id="L1122">        final var skeletons = new ArrayList&lt;String&gt;();</span>
+<span class="fc bfc" id="L1123" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L1124" title="All 2 branches covered.">            if (&quot;bind_material&quot;.equals(xml.getLocalName())) {</span>
+<span class="fc" id="L1125">                readBindMaterial(bindings);</span>
+<span class="pc bpc" id="L1126" title="1 of 4 branches missed.">            } else if (animationEnabled &amp;&amp; kind == InstanceKind.CONTROLLER</span>
+<span class="pc bpc" id="L1127" title="1 of 2 branches missed.">                    &amp;&amp; &quot;skeleton&quot;.equals(xml.getLocalName())) {</span>
+<span class="fc" id="L1128">                final var skeleton = COLLADAXml.reference(parser.readString());</span>
+<span class="pc bpc" id="L1129" title="1 of 2 branches missed.">                if (skeleton != null) {</span>
+<span class="fc" id="L1130">                    skeletons.add(skeleton);</span>
+                }
+<span class="fc" id="L1132">            } else {</span>
+<span class="fc" id="L1133">                parser.skip();</span>
+            }
+        }
+<span class="fc" id="L1136">        return new NodeInstance(kind, target, bindings, skeletons);</span>
+    }
+
+    /**
+     * Reads the bindings of materials of an instance.
+     *
+     * @param bindings identifiers of the materials by symbol.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the document cannot be interpreted.
+     */
+    private void readBindMaterial(final Map&lt;String, String&gt; bindings) throws XMLStreamException, GeometryDataException {
+<span class="fc bfc" id="L1147" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L1148" title="All 2 branches covered.">            if (TECHNIQUE_COMMON.equals(xml.getLocalName())) {</span>
+<span class="fc bfc" id="L1149" title="All 2 branches covered.">                while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L1150" title="All 2 branches covered.">                    if (&quot;instance_material&quot;.equals(xml.getLocalName())) {</span>
+<span class="fc" id="L1151">                        final var symbol = xml.getAttributeValue(null, &quot;symbol&quot;);</span>
+<span class="fc" id="L1152">                        final var target = COLLADAXml.reference(xml.getAttributeValue(null, &quot;target&quot;));</span>
+<span class="pc bpc" id="L1153" title="2 of 4 branches missed.">                        if (symbol != null &amp;&amp; target != null) {</span>
+<span class="fc" id="L1154">                            bindings.put(symbol, target);</span>
+                        }
+                    }
+<span class="fc" id="L1157">                    parser.skip();</span>
+                }
+            } else {
+<span class="fc" id="L1160">                parser.skip();</span>
+            }
+        }
+<span class="fc" id="L1163">    }</span>
+
+    /**
+     * Reads a geometry. Its mesh is staged and added to the model.
+     *
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document cannot be interpreted.
+     */
+    private void readGeometry() throws XMLStreamException, IOException, GeometryDataException {
+<span class="fc" id="L1173">        final var id = xml.getAttributeValue(null, ID);</span>
+<span class="fc" id="L1174">        final var attribute = xml.getAttributeValue(null, NAME);</span>
+<span class="fc" id="L1175">        final var meshes = new ArrayList&lt;StagedMesh&lt;String&gt;&gt;();</span>
+<span class="fc bfc" id="L1176" title="All 2 branches covered.">        final var key = id != null ? id : &quot;\u0000&quot; + anonymousGeometries++;</span>
+<span class="fc bfc" id="L1177" title="All 2 branches covered.">        final var name = attribute != null ? attribute : id;</span>
+<span class="fc" id="L1178">        model.getGeometries().put(key, new Geometry(name, meshes));</span>
+<span class="fc" id="L1179">        StagedMesh&lt;String&gt; positions = null;</span>
+<span class="fc bfc" id="L1180" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L1181" title="All 2 branches covered.">            if (&quot;mesh&quot;.equals(xml.getLocalName())) {</span>
+<span class="fc" id="L1182">                try (var context = new MeshContext(meshes)) {</span>
+<span class="fc" id="L1183">                    context.read();</span>
+<span class="pc bpc" id="L1184" title="1 of 4 branches missed.">                    if (positions == null &amp;&amp; context.positions != null) {</span>
+<span class="fc" id="L1185">                        positions = context.positions;</span>
+<span class="fc" id="L1186">                        model.getGeometries().put(key, new Geometry(name, meshes, positions));</span>
+<span class="pc bpc" id="L1187" title="3 of 4 branches missed.">                    } else if (context.positions != null &amp;&amp; !meshes.contains(context.positions)) {</span>
+<span class="nc" id="L1188">                        context.positions.close();</span>
+                    }
+                }
+            } else {
+<span class="fc" id="L1192">                parser.skip();</span>
+            }
+        }
+<span class="fc" id="L1195">    }</span>
+
+    /**
+     * Flattens the scene graph into a staged scene.
+     *
+     * @param scene scene to be filled.
+     * @throws GeometryDataException if a reference does not exist, there is a cycle, or a limit is exceeded.
+     * @throws IOException           if an I/O error occurs.
+     */
+    private void flatten(final StagedScene scene) throws GeometryDataException, IOException {
+<span class="fc" id="L1205">        final var builder = new COLLADAMaterialBuilder(model);</span>
+<span class="fc" id="L1206">        final var used = new IdentityHashMap&lt;StagedMesh&lt;String&gt;, Boolean&gt;();</span>
+<span class="fc" id="L1207">        visits = 0;</span>
+<span class="fc" id="L1208">        final var sceneId = model.getSceneId();</span>
+<span class="fc bfc" id="L1209" title="All 2 branches covered.">        if (sceneId == null) {</span>
+<span class="fc" id="L1210">            final var flattening = new Flattening(scene, builder, used);</span>
+<span class="fc bfc" id="L1211" title="All 2 branches covered.">            for (final var geometry : model.getGeometries().values()) {</span>
+<span class="fc" id="L1212">                addGeometry(flattening, geometry, null, null, Map.of(), NO_NODE, null);</span>
+<span class="fc" id="L1213">            }</span>
+<span class="fc" id="L1214">        } else {</span>
+<span class="fc" id="L1215">            final var roots = model.getVisualScenes().get(sceneId);</span>
+<span class="fc bfc" id="L1216" title="All 2 branches covered.">            if (roots == null) {</span>
+<span class="fc" id="L1217">                throw missing(&quot;visual scene&quot;, sceneId);</span>
+            }
+<span class="fc bfc" id="L1219" title="All 2 branches covered.">            for (final var root : roots) {</span>
+<span class="fc" id="L1220">                visit(new Flattening(scene, builder, used), root, IDENTITY, 0, new HashSet&lt;&gt;());</span>
+<span class="fc" id="L1221">            }</span>
+        }
+<span class="fc" id="L1223">        closeUnused(used, Set.of());</span>
+<span class="fc" id="L1224">    }</span>
+
+    /**
+     * Builds the hierarchy of the scene, with its cameras, materials and animations, and stages the instances of its
+     * geometries with their nodes.
+     *
+     * @param scene scene to be filled.
+     * @throws GeometryDataException if a reference does not exist, there is a cycle, a limit is exceeded, or a camera
+     *                               or an animation is not valid.
+     * @throws IOException           if an I/O error occurs.
+     */
+    private void stageHierarchy(final StagedScene scene) throws GeometryDataException, IOException {
+<span class="fc" id="L1236">        final var builder = new COLLADAMaterialBuilder(model);</span>
+<span class="fc" id="L1237">        final var used = new IdentityHashMap&lt;StagedMesh&lt;String&gt;, Boolean&gt;();</span>
+<span class="fc" id="L1238">        final var hierarchy = COLLADAHierarchy.build(model, builder);</span>
+<span class="fc" id="L1239">        COLLADAAnimationBuilder.build(animations, model, hierarchy);</span>
+        // the instances refer to the nodes, so the scene is set before the chunks are built
+<span class="fc" id="L1241">        scene.setScene(hierarchy.getSceneBuilder().build());</span>
+<span class="fc" id="L1242">        final var flattening = new Flattening(scene, builder, used);</span>
+<span class="fc" id="L1243">        final var deformers = new Deformers(scene, used);</span>
+<span class="fc bfc" id="L1244" title="All 2 branches covered.">        for (final var placement : hierarchy.getPlacements()) {</span>
+<span class="fc" id="L1245">            addGeometry(flattening, placement.geometry(), placement.bindShape(), placement.name(),</span>
+<span class="fc" id="L1246">                    placement.bindings(), placement.node(), deformers.deformationOf(placement));</span>
+<span class="fc" id="L1247">        }</span>
+<span class="fc" id="L1248">        closeUnused(used, deformers.influences);</span>
+<span class="fc" id="L1249">    }</span>
+
+    /**
+     * Deletes the temporary files of the meshes that are not part of the scene, and those of the positions kept apart
+     * and of the influences of the skins, which no instance uses.
+     *
+     * @param used       meshes that are part of the scene.
+     * @param influences influences of the skins that are part of the scene.
+     * @throws IOException if an I/O error occurs.
+     */
+    private void closeUnused(final Map&lt;StagedMesh&lt;String&gt;, Boolean&gt; used, final Set&lt;Influences&gt; influences)
+            throws IOException {
+<span class="fc bfc" id="L1261" title="All 2 branches covered.">        for (final var geometry : model.getGeometries().values()) {</span>
+<span class="fc bfc" id="L1262" title="All 2 branches covered.">            for (final var mesh : geometry.meshes()) {</span>
+<span class="fc bfc" id="L1263" title="All 2 branches covered.">                if (!used.containsKey(mesh)) {</span>
+<span class="fc" id="L1264">                    mesh.close();</span>
+                }
+<span class="fc" id="L1266">            }</span>
+<span class="fc" id="L1267">            final var positions = geometry.positions();</span>
+<span class="fc bfc" id="L1268" title="All 4 branches covered.">            if (positions != null &amp;&amp; !used.containsKey(positions)) {</span>
+<span class="fc" id="L1269">                positions.close();</span>
+            }
+<span class="fc" id="L1271">        }</span>
+<span class="fc bfc" id="L1272" title="All 2 branches covered.">        for (final var controller : model.getControllers().values()) {</span>
+<span class="fc bfc" id="L1273" title="All 4 branches covered.">            if (controller.skin() == null || !influences.contains(controller.skin().influences())) {</span>
+<span class="fc" id="L1274">                controller.close();</span>
+            }
+<span class="fc" id="L1276">        }</span>
+<span class="fc" id="L1277">    }</span>
+
+    /**
+     * Visits a node and what it contains.
+     *
+     * @param flattening state of the flattening.
+     * @param node       node.
+     * @param parent     matrix of the parent node, in column-major order.
+     * @param depth      depth of the node.
+     * @param path       identifiers of the nodes that are being visited, to find cycles.
+     * @throws GeometryDataException if a reference does not exist, there is a cycle, or a limit is exceeded.
+     * @throws IOException           if an I/O error occurs.
+     */
+    private void visit(final Flattening flattening, final Node node, final double[] parent, final int depth,
+                       final Set&lt;String&gt; path) throws GeometryDataException, IOException {
+<span class="pc bpc" id="L1292" title="1 of 2 branches missed.">        if (depth &gt; MAX_NODE_DEPTH) {</span>
+<span class="nc" id="L1293">            throw tooDeep();</span>
+        }
+<span class="fc" id="L1295">        countVisit();</span>
+<span class="pc bpc" id="L1296" title="1 of 4 branches missed.">        if (node.id() != null &amp;&amp; !path.add(node.id())) {</span>
+<span class="fc" id="L1297">            throw new GeometryDataException(&quot;The node &quot; + node.id() + &quot; contains itself&quot;);</span>
+        }
+<span class="fc" id="L1299">        final var world = GLTFScene.multiply(parent, node.matrix());</span>
+<span class="fc bfc" id="L1300" title="All 2 branches covered.">        for (final var instance : node.instances()) {</span>
+<span class="pc bpc" id="L1301" title="1 of 4 branches missed.">            switch (instance.kind()) {</span>
+                case GEOMETRY -&gt; {
+<span class="fc" id="L1303">                    countVisit();</span>
+<span class="fc" id="L1304">                    final var geometry = model.getGeometries().get(instance.target());</span>
+<span class="fc bfc" id="L1305" title="All 2 branches covered.">                    if (geometry == null) {</span>
+<span class="fc" id="L1306">                        throw missing(GEOMETRY, instance.target());</span>
+                    }
+<span class="fc" id="L1308">                    addGeometry(flattening, geometry, world, node.name(), instance.bindings(), NO_NODE, null);</span>
+<span class="fc" id="L1309">                }</span>
+                case CONTROLLER -&gt; {
+<span class="fc" id="L1311">                    countVisit();</span>
+<span class="fc" id="L1312">                    addController(flattening, instance, world, node.name());</span>
+<span class="fc" id="L1313">                }</span>
+                case NODE -&gt; {
+<span class="fc" id="L1315">                    final var target = model.getNodes().get(instance.target());</span>
+<span class="fc bfc" id="L1316" title="All 2 branches covered.">                    if (target == null) {</span>
+<span class="fc" id="L1317">                        throw missing(NODE, instance.target());</span>
+                    }
+<span class="fc" id="L1319">                    visit(flattening, target, world, depth + 1, path);</span>
+<span class="fc" id="L1320">                }</span>
+<span class="nc" id="L1321">                default -&gt; throw new IllegalStateException();</span>
+            }
+<span class="fc" id="L1323">        }</span>
+<span class="fc bfc" id="L1324" title="All 2 branches covered.">        for (final var child : node.children()) {</span>
+<span class="fc" id="L1325">            visit(flattening, child, world, depth + 1, path);</span>
+<span class="fc" id="L1326">        }</span>
+<span class="pc bpc" id="L1327" title="1 of 2 branches missed.">        if (node.id() != null) {</span>
+<span class="fc" id="L1328">            path.remove(node.id());</span>
+        }
+<span class="fc" id="L1330">    }</span>
+
+    /**
+     * Adds the geometry of an instance of a controller, with its bind shape.
+     *
+     * @param flattening state of the flattening.
+     * @param instance   instance of the controller.
+     * @param world      matrix of the node.
+     * @param nodeName   name of the node.
+     * @throws GeometryDataException if a reference does not exist or there is a cycle of controllers.
+     * @throws IOException           if an I/O error occurs.
+     */
+    private void addController(final Flattening flattening, final NodeInstance instance, final double[] world,
+                               final String nodeName) throws GeometryDataException, IOException {
+<span class="fc" id="L1344">        var matrix = world;</span>
+<span class="fc" id="L1345">        var id = instance.target();</span>
+<span class="fc" id="L1346">        final var seen = new HashSet&lt;String&gt;();</span>
+<span class="fc" id="L1347">        var controller = model.getControllers().get(id);</span>
+<span class="fc bfc" id="L1348" title="All 2 branches covered.">        while (controller != null) {</span>
+<span class="fc bfc" id="L1349" title="All 2 branches covered.">            if (!seen.add(id)) {</span>
+<span class="fc" id="L1350">                throw new GeometryDataException(THE_CONTROLLER + id + &quot; refers to itself&quot;);</span>
+            }
+<span class="fc bfc" id="L1352" title="All 2 branches covered.">            if (controller.bindShape() != null) {</span>
+<span class="fc" id="L1353">                matrix = GLTFScene.multiply(matrix, controller.bindShape());</span>
+            }
+<span class="fc" id="L1355">            id = controller.source();</span>
+<span class="fc" id="L1356">            controller = model.getControllers().get(id);</span>
+        }
+<span class="fc" id="L1358">        final var geometry = model.getGeometries().get(id);</span>
+<span class="fc bfc" id="L1359" title="All 2 branches covered.">        if (geometry == null) {</span>
+<span class="fc" id="L1360">            throw missing(GEOMETRY, id);</span>
+        }
+<span class="fc" id="L1362">        addGeometry(flattening, geometry, matrix, nodeName, instance.bindings(), NO_NODE, null);</span>
+<span class="fc" id="L1363">    }</span>
+
+    /**
+     * Adds the meshes of an instance of a geometry to the scene.
+     *
+     * @param flattening scene being filled.
+     * @param geometry   geometry.
+     * @param transform  matrix that is applied to the data, or null.
+     * @param nodeName   name of the node, or null.
+     * @param bindings   identifiers of the materials by symbol.
+     * @param node       index of the node of the instance in the hierarchy, or -1 if it has none.
+     * @param deformation what deforms the instance, or null.
+     */
+    private static void addGeometry(final Flattening flattening, final Geometry geometry, final double[] transform,
+                                    final String nodeName, final Map&lt;String, String&gt; bindings, final int node,
+                                    final StagedDeformation deformation) {
+<span class="fc" id="L1379">        final var resolved = new HashMap&lt;String, Material&gt;();</span>
+<span class="fc bfc" id="L1380" title="All 2 branches covered.">        for (final var binding : bindings.entrySet()) {</span>
+<span class="fc" id="L1381">            final var material = flattening.builder.build(binding.getValue());</span>
+<span class="fc bfc" id="L1382" title="All 2 branches covered.">            if (material != null) {</span>
+<span class="fc" id="L1383">                resolved.put(binding.getKey(), material);</span>
+<span class="fc bfc" id="L1384" title="All 2 branches covered.">                if (material.getDiffuseTextureMap() != null) {</span>
+<span class="fc" id="L1385">                    flattening.scene.addTextureMaterial(material);</span>
+                }
+            }
+<span class="fc" id="L1388">        }</span>
+<span class="fc bfc" id="L1389" title="All 2 branches covered.">        final var name = nodeName != null ? nodeName : geometry.name();</span>
+<span class="fc bfc" id="L1390" title="All 2 branches covered.">        for (final var mesh : geometry.meshes()) {</span>
+<span class="fc" id="L1391">            flattening.scene.add(mesh, transform, name, resolved::get, node, deformation);</span>
+<span class="fc" id="L1392">            flattening.used.put(mesh, Boolean.TRUE);</span>
+<span class="fc" id="L1393">        }</span>
+<span class="fc" id="L1394">    }</span>
+
+    /**
+     * Counts a visited node or instance.
+     *
+     * @throws GeometryDataException if there are too many.
+     */
+    private void countVisit() throws GeometryDataException {
+<span class="fc bfc" id="L1402" title="All 2 branches covered.">        if (++visits &gt; MAX_INSTANCES) {</span>
+<span class="fc" id="L1403">            throw new GeometryDataException(&quot;There are more than &quot; + MAX_INSTANCES + &quot; nodes and instances&quot;);</span>
+        }
+<span class="fc" id="L1405">    }</span>
+
+    /**
+     * Deletes the temporary files of a document that could not be read.
+     *
+     * @param scene scene that was being filled.
+     */
+    private void abort(final StagedScene scene) {
+<span class="fc" id="L1413">        scene.close();</span>
+<span class="fc" id="L1414">        model.closeGeometries();</span>
+<span class="fc" id="L1415">        model.closeControllers();</span>
+<span class="fc" id="L1416">    }</span>
+
+    /**
+     * Closes the reader of the document.
+     */
+    private void closeXml() {
+<span class="fc bfc" id="L1422" title="All 2 branches covered.">        if (xml != null) {</span>
+            try {
+<span class="fc" id="L1424">                xml.close();</span>
+<span class="nc" id="L1425">            } catch (final XMLStreamException ignored) {</span>
+                // nothing can be done
+<span class="fc" id="L1427">            }</span>
+        }
+<span class="fc" id="L1429">    }</span>
+
+    /**
+     * Converts numbers to floats.
+     *
+     * @param values values.
+     * @return floats.
+     */
+    private static float[] toFloats(final double[] values) {
+<span class="fc" id="L1438">        final var result = new float[values.length];</span>
+<span class="fc bfc" id="L1439" title="All 2 branches covered.">        for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc" id="L1440">            result[i] = (float) values[i];</span>
+        }
+<span class="fc" id="L1442">        return result;</span>
+    }
+
+    /**
+     * Converts a matrix of 16 values by rows to column-major order.
+     *
+     * @param rows values by rows.
+     * @return values by columns.
+     */
+    private static double[] fromRows(final double[] rows) {
+<span class="fc" id="L1452">        final var result = new double[MATRIX_VALUES];</span>
+<span class="fc bfc" id="L1453" title="All 2 branches covered.">        for (var row = 0; row &lt; MATRIX_SIZE; row++) {</span>
+<span class="fc bfc" id="L1454" title="All 2 branches covered.">            for (var column = 0; column &lt; MATRIX_SIZE; column++) {</span>
+<span class="fc" id="L1455">                result[column * MATRIX_SIZE + row] = rows[row * MATRIX_SIZE + column];</span>
+            }
+        }
+<span class="fc" id="L1458">        return result;</span>
+    }
+
+    /**
+     * Creates a translation.
+     * &lt;p&gt;
+     * It is written here instead of using {@code ProjectiveTransformation3D} (irurueta-geometry) because matrices are
+     * composed as column-major {@code double[]} with {@link GLTFScene#multiply}, and setting three elements avoids
+     * building a transformation and copying its matrix out.
+     *
+     * @param v x, y and z.
+     * @return matrix in column-major order.
+     */
+    private static double[] translation(final double[] v) {
+<span class="fc" id="L1472">        final var result = IDENTITY.clone();</span>
+<span class="fc" id="L1473">        result[MATRIX_SIZE * VECTOR_VALUES] = v[0];</span>
+<span class="fc" id="L1474">        result[MATRIX_SIZE * VECTOR_VALUES + 1] = v[1];</span>
+<span class="fc" id="L1475">        result[MATRIX_SIZE * VECTOR_VALUES + 2] = v[2];</span>
+<span class="fc" id="L1476">        return result;</span>
+    }
+
+    /**
+     * Creates a scale.
+     * &lt;p&gt;
+     * It is written here instead of using {@code ProjectiveTransformation3D} (irurueta-geometry) for the same reason
+     * as {@link #translation(double[])}; a different factor per axis would also need {@code AffineParameters3D}.
+     *
+     * @param v x, y and z factors.
+     * @return matrix in column-major order.
+     */
+    private static double[] scale(final double[] v) {
+<span class="fc" id="L1489">        final var result = IDENTITY.clone();</span>
+<span class="fc" id="L1490">        result[0] = v[0];</span>
+<span class="fc" id="L1491">        result[MATRIX_SIZE + 1] = v[1];</span>
+<span class="fc" id="L1492">        result[2 * MATRIX_SIZE + 2] = v[2];</span>
+<span class="fc" id="L1493">        return result;</span>
+    }
+
+    /**
+     * Creates a rotation.
+     *
+     * @param v x, y and z of the axis, and angle in degrees.
+     * @return matrix in column-major order. It is the identity if the axis is null.
+     */
+    private static double[] rotation(final double[] v) {
+<span class="fc" id="L1503">        final var length = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);</span>
+<span class="fc bfc" id="L1504" title="All 2 branches covered.">        if (length == 0.0) {</span>
+<span class="fc" id="L1505">            return IDENTITY.clone();</span>
+        }
+<span class="fc" id="L1507">        final var axis = new double[]{v[0] / length, v[1] / length, v[2] / length};</span>
+<span class="fc" id="L1508">        return new Quaternion(axis, Math.toRadians(v[VECTOR_VALUES])).asHomogeneousMatrix().toArray(true);</span>
+    }
+
+    /**
+     * Creates a skew: a shear along an axis proportional to the distance along another one.
+     *
+     * @param v angle in degrees, axis of rotation and axis of translation.
+     * @return matrix in column-major order. It is the identity if an axis is null.
+     */
+    private static double[] skew(final double[] v) {
+<span class="fc" id="L1518">        final var rotate = normalize(v[1], v[2], v[VECTOR_VALUES]);</span>
+<span class="fc" id="L1519">        final var translate = normalize(v[ROTATE_VALUES], v[ROTATE_VALUES + 1], v[ROTATE_VALUES + 2]);</span>
+<span class="pc bpc" id="L1520" title="1 of 4 branches missed.">        if (rotate == null || translate == null) {</span>
+<span class="fc" id="L1521">            return IDENTITY.clone();</span>
+        }
+<span class="fc" id="L1523">        final var factor = Math.tan(Math.toRadians(v[0]));</span>
+<span class="fc" id="L1524">        final var rows = IDENTITY.clone();</span>
+<span class="fc bfc" id="L1525" title="All 2 branches covered.">        for (var row = 0; row &lt; VECTOR_VALUES; row++) {</span>
+<span class="fc bfc" id="L1526" title="All 2 branches covered.">            for (var column = 0; column &lt; VECTOR_VALUES; column++) {</span>
+<span class="fc" id="L1527">                rows[row * MATRIX_SIZE + column] += factor * translate[row] * rotate[column];</span>
+            }
+        }
+<span class="fc" id="L1530">        return fromRows(rows);</span>
+    }
+
+    /**
+     * Gets the number of values of a transformation element.
+     *
+     * @param element name of the element.
+     * @return number of values.
+     */
+    private static int valueCount(final String element) {
+<span class="fc bfc" id="L1540" title="All 5 branches covered.">        return switch (element) {</span>
+<span class="fc" id="L1541">            case MATRIX_ELEMENT -&gt; MATRIX_VALUES;</span>
+<span class="fc" id="L1542">            case ROTATE_ELEMENT -&gt; ROTATE_VALUES;</span>
+<span class="fc" id="L1543">            case SKEW_ELEMENT -&gt; SKEW_VALUES;</span>
+<span class="fc" id="L1544">            case LOOKAT_ELEMENT -&gt; LOOKAT_VALUES;</span>
+<span class="fc" id="L1545">            default -&gt; VECTOR_VALUES;</span>
+        };
+    }
+
+    /**
+     * Computes the matrix of a transformation element.
+     *
+     * @param element name of the element.
+     * @param values  values of the element.
+     * @return matrix in column-major order.
+     */
+    private static double[] localMatrix(final String element, final double[] values) {
+<span class="fc bfc" id="L1557" title="All 6 branches covered.">        return switch (element) {</span>
+<span class="fc" id="L1558">            case MATRIX_ELEMENT -&gt; fromRows(values);</span>
+<span class="fc" id="L1559">            case TRANSLATE_ELEMENT -&gt; translation(values);</span>
+<span class="fc" id="L1560">            case ROTATE_ELEMENT -&gt; rotation(values);</span>
+<span class="fc" id="L1561">            case SCALE_ELEMENT -&gt; scale(values);</span>
+<span class="fc" id="L1562">            case SKEW_ELEMENT -&gt; skew(values);</span>
+<span class="fc" id="L1563">            default -&gt; lookAt(values);</span>
+        };
+    }
+
+    /**
+     * Creates the operation of a transformation element, with its angles in radians.
+     * &lt;p&gt;
+     * A rotation whose axis is zero keeps its values, so that an animation of the axis rotates by its angle. One
+     * whose axis is not finite, which {@link TransformOperation} rejects, is a rotation of 0 around X. A skew or a look-at with values that are not finite is the matrix of the static reading.
+     *
+     * @param element name of the element.
+     * @param sid     scoped identifier of the element, or null.
+     * @param values  values of the element.
+     * @param matrix  matrix of the element in column-major order.
+     * @return operation.
+     */
+    private static TransformOperation operation(final String element, final String sid, final double[] values,
+                                                final double[] matrix) {
+<span class="fc bfc" id="L1581" title="All 6 branches covered.">        return switch (element) {</span>
+<span class="fc" id="L1582">            case TRANSLATE_ELEMENT -&gt; TransformOperation.translation(sid, values[0], values[1], values[2]);</span>
+<span class="fc" id="L1583">            case SCALE_ELEMENT -&gt; TransformOperation.scale(sid, values[0], values[1], values[2]);</span>
+<span class="fc bfc" id="L1584" title="All 2 branches covered.">            case ROTATE_ELEMENT -&gt; hasFiniteAxis(values)</span>
+<span class="fc" id="L1585">                    ? TransformOperation.axisRotation(sid, values[0], values[1], values[2],</span>
+<span class="fc" id="L1586">                    Math.toRadians(values[VECTOR_VALUES]))</span>
+<span class="fc" id="L1587">                    : TransformOperation.axisRotation(sid, 1.0, 0.0, 0.0, 0.0);</span>
+<span class="fc bfc" id="L1588" title="All 2 branches covered.">            case SKEW_ELEMENT -&gt; isFinite(values)</span>
+<span class="fc" id="L1589">                    ? TransformOperation.skew(sid, Math.toRadians(values[0]),</span>
+<span class="fc" id="L1590">                    Arrays.copyOfRange(values, 1, 1 + VECTOR_VALUES),</span>
+<span class="fc" id="L1591">                    Arrays.copyOfRange(values, 1 + VECTOR_VALUES, SKEW_VALUES))</span>
+<span class="fc" id="L1592">                    : TransformOperation.matrix(sid, matrix);</span>
+<span class="fc bfc" id="L1593" title="All 2 branches covered.">            case LOOKAT_ELEMENT -&gt; isFinite(values)</span>
+<span class="fc" id="L1594">                    ? lookAtOperation(sid, values) : TransformOperation.matrix(sid, matrix);</span>
+<span class="fc" id="L1595">            default -&gt; TransformOperation.matrix(sid, matrix);</span>
+        };
+    }
+
+    /**
+     * Creates the operation of a {@code lookat}.
+     *
+     * @param sid scoped identifier, or null.
+     * @param v   position of the eye, the point of interest and the up vector, all finite.
+     * @return operation.
+     */
+    private static TransformOperation lookAtOperation(final String sid, final double[] v) {
+<span class="fc" id="L1607">        return TransformOperation.lookAt(sid, Arrays.copyOfRange(v, 0, VECTOR_VALUES),</span>
+<span class="fc" id="L1608">                Arrays.copyOfRange(v, VECTOR_VALUES, 2 * VECTOR_VALUES),</span>
+<span class="fc" id="L1609">                Arrays.copyOfRange(v, 2 * VECTOR_VALUES, LOOKAT_VALUES));</span>
+    }
+
+    /**
+     * Checks whether the axis of a {@code rotate} can be normalised.
+     *
+     * @param v x, y and z of the axis, and angle.
+     * @return true if the length of the axis is finite and not zero.
+     */
+    private static boolean hasAxis(final double[] v) {
+<span class="fc" id="L1619">        final var length = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);</span>
+<span class="fc bfc" id="L1620" title="All 4 branches covered.">        return length != 0.0 &amp;&amp; Double.isFinite(length);</span>
+    }
+
+    /**
+     * Checks whether the axis of a rotation is finite. It may be zero.
+     *
+     * @param v x, y and z of the axis.
+     * @return true if the length of the axis is finite.
+     */
+    private static boolean hasFiniteAxis(final double[] v) {
+<span class="fc" id="L1630">        return Double.isFinite(Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]));</span>
+    }
+
+    /**
+     * Checks whether all values are finite.
+     *
+     * @param values values.
+     * @return true if none is infinite or NaN.
+     */
+    private static boolean isFinite(final double[] values) {
+<span class="fc" id="L1640">        return Arrays.stream(values).allMatch(Double::isFinite);</span>
+    }
+
+    /**
+     * Creates the matrix of a {@code lookat}: it places an object at the eye, looking along its -Z axis towards the
+     * point of interest with +Y up, so that the inverse of the matrix is the viewing matrix.
+     *
+     * @param v position of the eye, the point of interest and the up vector.
+     * @return matrix in column-major order. It is the identity if the vectors are degenerate or not finite.
+     */
+    private static double[] lookAt(final double[] v) {
+<span class="fc" id="L1651">        final var result = IDENTITY.clone();</span>
+<span class="fc bfc" id="L1652" title="All 2 branches covered.">        if (isFinite(v)) {</span>
+<span class="fc" id="L1653">            lookAtOperation(null, v).getMatrix(result, 0);</span>
+        }
+<span class="fc" id="L1655">        return result;</span>
+    }
+
+    /**
+     * Normalizes a vector.
+     *
+     * @param x x.
+     * @param y y.
+     * @param z z.
+     * @return unit vector, or null if its length is 0.
+     */
+    private static double[] normalize(final double x, final double y, final double z) {
+<span class="fc" id="L1667">        final var length = Math.sqrt(x * x + y * y + z * z);</span>
+<span class="pc bpc" id="L1668" title="1 of 4 branches missed.">        return length == 0.0 || !Double.isFinite(length) ? null : new double[]{x / length, y / length, z / length};</span>
+    }
+
+    /**
+     * Creates the error of a reference to an element that does not exist.
+     *
+     * @param kind kind of element.
+     * @param id   identifier.
+     * @return exception.
+     */
+    private static GeometryDataException missing(final String kind, final String id) {
+<span class="fc" id="L1679">        return new GeometryDataException(&quot;The &quot; + kind + &quot; &quot; + id + &quot; does not exist&quot;);</span>
+    }
+
+    /**
+     * Creates the error of nodes nested too deep.
+     *
+     * @return exception.
+     */
+    private static GeometryDataException tooDeep() {
+<span class="fc" id="L1688">        return new GeometryDataException(&quot;Nodes are nested deeper than &quot; + MAX_NODE_DEPTH);</span>
+    }
+
+    /**
+     * Converts a color component from 0 to 1 to an integer from 0 to 255.
+     *
+     * @param value component.
+     * @return integer.
+     */
+    private static int toByte(final float value) {
+<span class="fc" id="L1698">        return Math.round(Math.max(0.0f, Math.min(1.0f, value)) * MAX_COLOR);</span>
+    }
+
+    /**
+     * Reads one element of a library.
+     */
+    @FunctionalInterface
+    private interface Handler {
+
+        /**
+         * Reads an element, from its start to its end.
+         *
+         * @throws XMLStreamException    if the XML is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the document cannot be interpreted.
+         */
+        void read() throws XMLStreamException, IOException, GeometryDataException;
+    }
+
+    /**
+     * Type of a primitive element.
+     */
+<span class="fc" id="L1720">    private enum PrimitiveKind {</span>
+
+        /**
+         * {@code triangles}.
+         */
+<span class="fc" id="L1725">        TRIANGLES,</span>
+
+        /**
+         * {@code polylist}.
+         */
+<span class="fc" id="L1730">        POLYLIST,</span>
+
+        /**
+         * {@code polygons}.
+         */
+<span class="fc" id="L1735">        POLYGONS,</span>
+
+        /**
+         * {@code tristrips}.
+         */
+<span class="fc" id="L1740">        TRISTRIPS,</span>
+
+        /**
+         * {@code trifans}.
+         */
+<span class="fc" id="L1745">        TRIFANS,</span>
+
+        /**
+         * {@code lines}.
+         */
+<span class="fc" id="L1750">        LINES,</span>
+
+        /**
+         * {@code linestrips}.
+         */
+<span class="fc" id="L1755">        LINESTRIPS;</span>
+
+        /**
+         * Finds the kind of an element.
+         *
+         * @param name name of the element.
+         * @return kind, or null if it is not a primitive.
+         */
+        static PrimitiveKind of(final String name) {
+<span class="fc bfc" id="L1764" title="All 8 branches covered.">            return switch (name) {</span>
+<span class="fc" id="L1765">                case &quot;triangles&quot; -&gt; TRIANGLES;</span>
+<span class="fc" id="L1766">                case &quot;polylist&quot; -&gt; POLYLIST;</span>
+<span class="fc" id="L1767">                case &quot;polygons&quot; -&gt; POLYGONS;</span>
+<span class="fc" id="L1768">                case &quot;tristrips&quot; -&gt; TRISTRIPS;</span>
+<span class="fc" id="L1769">                case &quot;trifans&quot; -&gt; TRIFANS;</span>
+<span class="fc" id="L1770">                case &quot;lines&quot; -&gt; LINES;</span>
+<span class="fc" id="L1771">                case &quot;linestrips&quot; -&gt; LINESTRIPS;</span>
+<span class="fc" id="L1772">                default -&gt; null;</span>
+            };
+        }
+    }
+
+    /**
+     * State of the flattening of the scene.
+     */
+    private static final class Flattening {
+
+        /**
+         * Scene being filled.
+         */
+        private final StagedScene scene;
+
+        /**
+         * Builder of materials.
+         */
+        private final COLLADAMaterialBuilder builder;
+
+        /**
+         * Meshes that are part of the scene.
+         */
+        private final Map&lt;StagedMesh&lt;String&gt;, Boolean&gt; used;
+
+        /**
+         * Constructor.
+         *
+         * @param scene   scene being filled.
+         * @param builder builder of materials.
+         * @param used    meshes that are part of the scene.
+         */
+        Flattening(final StagedScene scene, final COLLADAMaterialBuilder builder,
+<span class="fc" id="L1805">                   final Map&lt;StagedMesh&lt;String&gt;, Boolean&gt; used) {</span>
+<span class="fc" id="L1806">            this.scene = scene;</span>
+<span class="fc" id="L1807">            this.builder = builder;</span>
+<span class="fc" id="L1808">            this.used = used;</span>
+<span class="fc" id="L1809">        }</span>
+    }
+
+    /**
+     * Effect being read.
+     */
+<span class="fc" id="L1815">    private static final class EffectBuilder {</span>
+
+        /**
+         * Shading properties.
+         */
+<span class="fc" id="L1820">        private final Map&lt;String, Property&gt; properties = new HashMap&lt;&gt;();</span>
+
+        /**
+         * Parameters.
+         */
+<span class="fc" id="L1825">        private final Map&lt;String, Param&gt; params = new HashMap&lt;&gt;();</span>
+
+        /**
+         * Value of {@code opaque}.
+         */
+        private String opaque;
+
+        /**
+         * True once a shading model has been read.
+         */
+        private boolean shaded;
+    }
+
+    /**
+     * Builds what deforms the instances of a hierarchy, and gives the scene the files that the instances use and that
+     * no instance mesh owns.
+     */
+    private static final class Deformers {
+
+        /**
+         * Scene being filled.
+         */
+        private final StagedScene scene;
+
+        /**
+         * Meshes that are part of the scene.
+         */
+        private final Map&lt;StagedMesh&lt;String&gt;, Boolean&gt; used;
+
+        /**
+         * Influences of the skins that are part of the scene.
+         */
+<span class="fc" id="L1857">        private final Set&lt;Influences&gt; influences = new HashSet&lt;&gt;();</span>
+
+        /**
+         * Targets of each morph, which its instances share.
+         */
+<span class="fc" id="L1862">        private final Map&lt;Morphing, List&lt;Target&gt;&gt; targets = new IdentityHashMap&lt;&gt;();</span>
+
+        /**
+         * Constructor.
+         *
+         * @param scene scene being filled.
+         * @param used  meshes that are part of the scene.
+         */
+<span class="fc" id="L1870">        private Deformers(final StagedScene scene, final Map&lt;StagedMesh&lt;String&gt;, Boolean&gt; used) {</span>
+<span class="fc" id="L1871">            this.scene = scene;</span>
+<span class="fc" id="L1872">            this.used = used;</span>
+<span class="fc" id="L1873">        }</span>
+
+        /**
+         * Gets what deforms an instance.
+         *
+         * @param placement instance.
+         * @return deformation, or null if nothing deforms it.
+         */
+        private StagedDeformation deformationOf(final Placement placement) {
+<span class="fc" id="L1882">            final var skinning = placement.skinning();</span>
+<span class="fc" id="L1883">            final var morphing = placement.morphing();</span>
+<span class="fc bfc" id="L1884" title="All 4 branches covered.">            if (skinning == null &amp;&amp; morphing == null) {</span>
+<span class="fc" id="L1885">                return null;</span>
+            }
+<span class="fc bfc" id="L1887" title="All 4 branches covered.">            if (skinning != null &amp;&amp; influences.add(skinning.influences())) {</span>
+<span class="fc" id="L1888">                scene.own(skinning.influences().joints());</span>
+<span class="fc" id="L1889">                scene.own(skinning.influences().weights());</span>
+            }
+<span class="fc bfc" id="L1891" title="All 2 branches covered.">            return new StagedDeformation(skinning != null ? skinning.skin() : null,</span>
+<span class="fc bfc" id="L1892" title="All 2 branches covered.">                    skinning != null ? skinning.influences() : null,</span>
+<span class="fc bfc" id="L1893" title="All 2 branches covered.">                    morphing != null ? targets.computeIfAbsent(morphing, this::targetsOf) : null);</span>
+        }
+
+        /**
+         * Builds the targets of a morph, whose positions become part of the scene.
+         *
+         * @param morphing morph.
+         * @return targets.
+         */
+        private List&lt;Target&gt; targetsOf(final Morphing morphing) {
+<span class="fc" id="L1903">            final var result = new ArrayList&lt;Target&gt;();</span>
+<span class="fc bfc" id="L1904" title="All 2 branches covered.">            for (var i = 0; i &lt; morphing.targets().size(); i++) {</span>
+<span class="fc" id="L1905">                final var geometry = morphing.targets().get(i);</span>
+<span class="fc" id="L1906">                final var positions = geometry.positions();</span>
+                // a mesh that is not placed yet would be deleted as unused
+<span class="pc bpc" id="L1908" title="1 of 4 branches missed.">                if (positions != null &amp;&amp; used.put(positions, Boolean.TRUE) == null) {</span>
+<span class="fc" id="L1909">                    scene.own(positions);</span>
+                }
+<span class="fc" id="L1911">                result.add(new Target(geometry.name(), morphing.weights()[i], geometry.stagedPositions(),</span>
+<span class="fc" id="L1912">                        morphing.relative()));</span>
+            }
+<span class="fc" id="L1914">            return List.copyOf(result);</span>
+        }
+    }
+
+    /**
+     * Arrangement of the inputs of a primitive, which defines the mesh that it goes to.
+     */
+    private static final class Layout {
+
+        /**
+         * Source of the positions.
+         */
+        private SourceData position;
+
+        /**
+         * Source of the normals, or null.
+         */
+        private SourceData normal;
+
+        /**
+         * Source of the texture coordinates, or null.
+         */
+        private SourceData texture;
+
+        /**
+         * Source of the colors, or null.
+         */
+        private SourceData color;
+
+        /**
+         * Slot of the normals in a corner.
+         */
+        private int normalSlot;
+
+        /**
+         * Slot of the texture coordinates in a corner.
+         */
+        private int textureSlot;
+
+        /**
+         * Slot of the colors in a corner.
+         */
+        private int colorSlot;
+
+        /**
+         * Number of integers of each vertex of {@code p}.
+         */
+        private int stride;
+
+        /**
+         * Offset in a vertex of {@code p} of each integer of a corner.
+         */
+        private int[] cornerOffsets;
+
+        /**
+         * Checks whether another layout goes to the same mesh.
+         *
+         * @param other other layout.
+         * @return true if they are equivalent.
+         */
+        boolean matches(final Layout other) {
+<span class="pc bpc" id="L1975" title="7 of 16 branches missed.">            return position == other.position &amp;&amp; normal == other.normal &amp;&amp; texture == other.texture</span>
+                    &amp;&amp; color == other.color &amp;&amp; normalSlot == other.normalSlot &amp;&amp; textureSlot == other.textureSlot
+                    &amp;&amp; colorSlot == other.colorSlot &amp;&amp; stride == other.stride
+<span class="pc bpc" id="L1978" title="1 of 2 branches missed.">                    &amp;&amp; Arrays.equals(cornerOffsets, other.cornerOffsets);</span>
+        }
+    }
+
+    /**
+     * Reads the content of a {@code mesh} element.
+     */
+    private final class MeshContext implements AutoCloseable {
+
+        /**
+         * Meshes of the geometry, filled as they are finished.
+         */
+        private final List&lt;StagedMesh&lt;String&gt;&gt; meshes;
+
+        /**
+         * Sources of the mesh, in order.
+         */
+<span class="fc" id="L1995">        private final List&lt;SourceData&gt; allSources = new ArrayList&lt;&gt;();</span>
+
+        /**
+         * Sources by identifier.
+         */
+<span class="fc" id="L2000">        private final Map&lt;String, SourceData&gt; sources = new HashMap&lt;&gt;();</span>
+
+        /**
+         * Inputs of each {@code vertices}, by identifier.
+         */
+<span class="fc" id="L2005">        private final Map&lt;String, List&lt;Input&gt;&gt; vertices = new HashMap&lt;&gt;();</span>
+
+        /**
+         * Layout of the mesh being filled in the stager, or null.
+         */
+        private Layout active;
+
+        /**
+         * Inputs of the first {@code vertices}, or null.
+         */
+        private List&lt;Input&gt; firstVertices;
+
+        /**
+         * Mesh that holds the positions of the {@code vertices} element, or null. It is only set in an animated
+         * reading.
+         */
+        private StagedMesh&lt;String&gt; positions;
+
+        /**
+         * Constructor.
+         *
+         * @param meshes list of the meshes of the geometry.
+         */
+<span class="fc" id="L2028">        MeshContext(final List&lt;StagedMesh&lt;String&gt;&gt; meshes) {</span>
+<span class="fc" id="L2029">            this.meshes = meshes;</span>
+<span class="fc" id="L2030">        }</span>
+
+        /**
+         * Deletes the staged sources.
+         */
+        @Override
+        public void close() {
+<span class="fc" id="L2037">            allSources.forEach(SourceData::close);</span>
+<span class="fc" id="L2038">        }</span>
+
+        /**
+         * Reads the mesh.
+         *
+         * @throws XMLStreamException    if the XML is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the mesh cannot be interpreted.
+         */
+        void read() throws XMLStreamException, IOException, GeometryDataException {
+<span class="fc bfc" id="L2048" title="All 2 branches covered.">            while (parser.nextChild()) {</span>
+<span class="fc" id="L2049">                final var name = xml.getLocalName();</span>
+<span class="fc" id="L2050">                final var kind = PrimitiveKind.of(name);</span>
+<span class="fc bfc" id="L2051" title="All 2 branches covered.">                if (SOURCE.equals(name)) {</span>
+<span class="fc" id="L2052">                    readSource();</span>
+<span class="fc bfc" id="L2053" title="All 2 branches covered.">                } else if (VERTICES.equals(name)) {</span>
+<span class="fc" id="L2054">                    readVertices();</span>
+<span class="fc bfc" id="L2055" title="All 2 branches covered.">                } else if (kind != null) {</span>
+<span class="fc" id="L2056">                    new PrimitiveReader(this, kind, xml.getAttributeValue(null, MATERIAL)).read();</span>
+                } else {
+<span class="fc" id="L2058">                    parser.skip();</span>
+                }
+<span class="fc" id="L2060">            }</span>
+<span class="fc" id="L2061">            finishActive();</span>
+<span class="fc bfc" id="L2062" title="All 4 branches covered.">            if (animationEnabled &amp;&amp; positions == null) {</span>
+<span class="fc" id="L2063">                stagePositions();</span>
+            }
+<span class="fc" id="L2065">        }</span>
+
+        /**
+         * Finishes the mesh being filled, if any.
+         *
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if an index is not valid.
+         */
+        void finishActive() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L2074" title="All 2 branches covered.">            if (active != null) {</span>
+<span class="fc" id="L2075">                final var source = active.position;</span>
+<span class="fc" id="L2076">                active = null;</span>
+<span class="fc" id="L2077">                final var mesh = stager.endMesh();</span>
+<span class="fc" id="L2078">                meshes.add(mesh);</span>
+<span class="pc bpc" id="L2079" title="2 of 6 branches missed.">                if (animationEnabled &amp;&amp; positions == null &amp;&amp; source == verticesPositions()) {</span>
+<span class="fc" id="L2080">                    positions = mesh;</span>
+                }
+            }
+<span class="fc" id="L2083">        }</span>
+
+        /**
+         * Makes the stager fill the mesh of a layout, continuing the current one if it is the same.
+         *
+         * @param layout layout.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if a source cannot be read.
+         */
+        void activate(final Layout layout) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L2093" title="All 4 branches covered.">            if (active != null &amp;&amp; active.matches(layout)) {</span>
+<span class="fc" id="L2094">                return;</span>
+            }
+<span class="fc" id="L2096">            finishActive();</span>
+<span class="fc" id="L2097">            stager.beginMesh(null, layout.cornerOffsets.length);</span>
+<span class="fc" id="L2098">            active = layout;</span>
+<span class="fc bfc" id="L2099" title="All 2 branches covered.">            if (layout.normal != null) {</span>
+<span class="fc" id="L2100">                stager.useNormals(layout.normalSlot);</span>
+            }
+<span class="fc bfc" id="L2102" title="All 2 branches covered.">            if (layout.texture != null) {</span>
+<span class="fc" id="L2103">                stager.useTextureCoordinates(layout.textureSlot);</span>
+            }
+<span class="fc bfc" id="L2105" title="All 4 branches covered.">            final var colorComponents = layout.color != null &amp;&amp; layout.color.components() &gt;= RGBA ? RGBA : XYZ;</span>
+<span class="fc bfc" id="L2106" title="All 2 branches covered.">            if (layout.color != null) {</span>
+<span class="fc" id="L2107">                stager.useColors(colorComponents, layout.colorSlot);</span>
+            }
+<span class="fc" id="L2109">            COLLADASources.copy(layout.position, XYZ, (v, b) -&gt; stager.addPosition(v[b], v[b + 1], v[b + 2]));</span>
+<span class="fc bfc" id="L2110" title="All 2 branches covered.">            if (layout.normal != null) {</span>
+<span class="fc" id="L2111">                COLLADASources.copy(layout.normal, XYZ, (v, b) -&gt; stager.addNormal(v[b], v[b + 1], v[b + 2]));</span>
+            }
+<span class="fc bfc" id="L2113" title="All 2 branches covered.">            if (layout.texture != null) {</span>
+<span class="fc" id="L2114">                COLLADASources.copy(layout.texture, UV, (v, b) -&gt; stager.addTextureCoordinate(v[b], v[b + 1]));</span>
+            }
+<span class="fc bfc" id="L2116" title="All 2 branches covered.">            if (layout.color != null) {</span>
+<span class="fc" id="L2117">                COLLADASources.copy(layout.color, colorComponents,</span>
+<span class="fc" id="L2118">                        (v, b) -&gt; stager.addColor(toByte(v[b]), toByte(v[b + 1]), toByte(v[b + 2]),</span>
+<span class="fc bfc" id="L2119" title="All 2 branches covered.">                                colorComponents == RGBA ? toByte(v[b + ALPHA]) : (int) MAX_COLOR));</span>
+            }
+<span class="fc" id="L2121">        }</span>
+
+        /**
+         * Gets a source.
+         *
+         * @param id identifier.
+         * @return source.
+         * @throws GeometryDataException if it does not exist.
+         */
+        SourceData source(final String id) throws GeometryDataException {
+<span class="fc" id="L2131">            final var source = sources.get(id);</span>
+<span class="fc bfc" id="L2132" title="All 2 branches covered.">            if (source == null) {</span>
+<span class="fc" id="L2133">                throw missing(SOURCE, id);</span>
+            }
+<span class="fc" id="L2135">            return source;</span>
+        }
+
+        /**
+         * Gets the inputs of a {@code vertices} element.
+         *
+         * @param id identifier.
+         * @return inputs.
+         * @throws GeometryDataException if it does not exist.
+         */
+        List&lt;Input&gt; verticesInputs(final String id) throws GeometryDataException {
+<span class="fc" id="L2146">            final var inputs = vertices.get(id);</span>
+<span class="fc bfc" id="L2147" title="All 2 branches covered.">            if (inputs == null) {</span>
+<span class="fc" id="L2148">                throw missing(VERTICES, id);</span>
+            }
+<span class="fc" id="L2150">            return inputs;</span>
+        }
+
+        /**
+         * Reads a source and stages its array.
+         *
+         * @throws XMLStreamException    if the XML is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the source cannot be interpreted.
+         */
+        private void readSource() throws XMLStreamException, IOException, GeometryDataException {
+<span class="fc" id="L2161">            final var data = new SourceData(xml.getAttributeValue(null, ID));</span>
+<span class="fc" id="L2162">            allSources.add(data);</span>
+<span class="fc" id="L2163">            sourceParser.readSource(data);</span>
+<span class="pc bpc" id="L2164" title="1 of 2 branches missed.">            if (data.id() != null) {</span>
+<span class="fc" id="L2165">                sources.put(data.id(), data);</span>
+            }
+<span class="fc" id="L2167">        }</span>
+
+        /**
+         * Reads a {@code vertices} element.
+         *
+         * @throws XMLStreamException    if the XML is not valid.
+         * @throws GeometryDataException if an input is not valid.
+         */
+        private void readVertices() throws XMLStreamException, GeometryDataException {
+<span class="fc" id="L2176">            final var id = xml.getAttributeValue(null, ID);</span>
+<span class="fc" id="L2177">            final var inputs = new ArrayList&lt;Input&gt;();</span>
+<span class="fc bfc" id="L2178" title="All 2 branches covered.">            while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L2179" title="All 2 branches covered.">                if (INPUT.equals(xml.getLocalName())) {</span>
+<span class="fc" id="L2180">                    inputs.add(sourceParser.readInput());</span>
+                }
+<span class="fc" id="L2182">                parser.skip();</span>
+            }
+<span class="pc bpc" id="L2184" title="1 of 2 branches missed.">            if (id != null) {</span>
+<span class="fc" id="L2185">                vertices.put(id, inputs);</span>
+            }
+<span class="pc bpc" id="L2187" title="1 of 2 branches missed.">            if (firstVertices == null) {</span>
+<span class="fc" id="L2188">                firstVertices = inputs;</span>
+            }
+<span class="fc" id="L2190">        }</span>
+
+        /**
+         * Gets the source of the positions of the first {@code vertices} element.
+         *
+         * @return source, or null if there is none.
+         */
+        private SourceData verticesPositions() {
+<span class="fc bfc" id="L2198" title="All 2 branches covered.">            if (firstVertices == null) {</span>
+<span class="fc" id="L2199">                return null;</span>
+            }
+<span class="fc" id="L2201">            return firstVertices.stream()</span>
+<span class="fc" id="L2202">                    .filter(input -&gt; POSITION.equals(input.semantic()))</span>
+<span class="fc" id="L2203">                    .findFirst()</span>
+<span class="fc" id="L2204">                    .map(input -&gt; sources.get(input.source()))</span>
+<span class="fc" id="L2205">                    .orElse(null);</span>
+        }
+
+        /**
+         * Stages the positions of a mesh whose primitives do not use those of its {@code vertices} element, such as a
+         * mesh without primitives, in a mesh without primitives.
+         *
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the positions cannot be staged.
+         */
+        private void stagePositions() throws IOException, GeometryDataException {
+<span class="fc" id="L2216">            final var source = verticesPositions();</span>
+            // positions that cannot be read only matter to a controller that uses them, which then has none
+<span class="fc bfc" id="L2218" title="All 4 branches covered.">            if (source == null || !COLLADASources.hasNumbers(source, XYZ)) {</span>
+<span class="fc" id="L2219">                return;</span>
+            }
+<span class="fc" id="L2221">            stager.beginMesh(null, 1);</span>
+<span class="fc" id="L2222">            COLLADASources.copy(source, XYZ, (v, b) -&gt; stager.addPosition(v[b], v[b + 1], v[b + 2]));</span>
+<span class="fc" id="L2223">            positions = stager.endMesh();</span>
+<span class="fc" id="L2224">        }</span>
+    }
+
+    /**
+     * Reads a primitive element and stages its indices.
+     */
+    private final class PrimitiveReader {
+
+        /**
+         * Context of the mesh.
+         */
+        private final MeshContext context;
+
+        /**
+         * Kind of primitive.
+         */
+        private final PrimitiveKind kind;
+
+        /**
+         * Symbol of the material, or null.
+         */
+        private final String key;
+
+        /**
+         * Inputs of the element.
+         */
+<span class="fc" id="L2250">        private final List&lt;Input&gt; inputs = new ArrayList&lt;&gt;();</span>
+
+        /**
+         * Layout of the element, once resolved.
+         */
+        private Layout layout;
+
+        /**
+         * Staged {@code vcount}, or null.
+         */
+        private ChunkStaging vcount;
+
+        /**
+         * Number of values of {@code vcount}.
+         */
+        private long vcountTotal;
+
+        /**
+         * Constructor.
+         *
+         * @param context context of the mesh.
+         * @param kind    kind of primitive.
+         * @param key     symbol of the material, or null.
+         */
+<span class="fc" id="L2274">        PrimitiveReader(final MeshContext context, final PrimitiveKind kind, final String key) {</span>
+<span class="fc" id="L2275">            this.context = context;</span>
+<span class="fc" id="L2276">            this.kind = kind;</span>
+<span class="fc" id="L2277">            this.key = key;</span>
+<span class="fc" id="L2278">        }</span>
+
+        /**
+         * Reads the element.
+         *
+         * @throws XMLStreamException    if the XML is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the element cannot be interpreted.
+         */
+        void read() throws XMLStreamException, IOException, GeometryDataException {
+            try {
+<span class="fc bfc" id="L2289" title="All 2 branches covered.">                while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L2290" title="All 5 branches covered.">                    switch (xml.getLocalName()) {</span>
+                        case INPUT -&gt; {
+<span class="fc" id="L2292">                            inputs.add(sourceParser.readInput());</span>
+<span class="fc" id="L2293">                            parser.skip();</span>
+<span class="fc" id="L2294">                        }</span>
+<span class="fc" id="L2295">                        case &quot;vcount&quot; -&gt; readVcount();</span>
+<span class="fc" id="L2296">                        case P -&gt; readIndices();</span>
+<span class="fc" id="L2297">                        case &quot;ph&quot; -&gt; readHole();</span>
+<span class="fc" id="L2298">                        default -&gt; parser.skip();</span>
+<span class="fc" id="L2299">                    }</span>
+                }
+            } finally {
+<span class="fc bfc" id="L2302" title="All 2 branches covered.">                if (vcount != null) {</span>
+<span class="fc" id="L2303">                    vcount.close();</span>
+                }
+            }
+<span class="fc" id="L2306">        }</span>
+
+        /**
+         * Stages {@code vcount}.
+         *
+         * @throws XMLStreamException    if the XML is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if a value is not valid.
+         */
+        private void readVcount() throws XMLStreamException, IOException, GeometryDataException {
+<span class="pc bpc" id="L2316" title="1 of 2 branches missed.">            if (vcount != null) {</span>
+<span class="nc" id="L2317">                vcount.close();</span>
+            }
+<span class="fc" id="L2319">            vcount = new ChunkStaging();</span>
+<span class="fc" id="L2320">            vcount.begin();</span>
+<span class="fc" id="L2321">            final var sink = new IndexSink(value -&gt; {</span>
+<span class="fc" id="L2322">                vcount.putInt(value);</span>
+<span class="fc" id="L2323">                vcountTotal++;</span>
+<span class="fc" id="L2324">            });</span>
+<span class="fc" id="L2325">            vcountTotal = 0;</span>
+<span class="fc" id="L2326">            parser.readText(new NumberTokenizer(sink, false));</span>
+<span class="fc" id="L2327">            vcount.end();</span>
+<span class="fc" id="L2328">        }</span>
+
+        /**
+         * Reads a {@code ph}: its {@code p} is the outer polygon, and its holes are skipped.
+         *
+         * @throws XMLStreamException    if the XML is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the element cannot be interpreted.
+         */
+        private void readHole() throws XMLStreamException, IOException, GeometryDataException {
+<span class="fc bfc" id="L2338" title="All 2 branches covered.">            while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L2339" title="All 2 branches covered.">                if (P.equals(xml.getLocalName())) {</span>
+<span class="fc" id="L2340">                    readIndices();</span>
+                } else {
+<span class="fc" id="L2342">                    parser.skip();</span>
+                }
+            }
+<span class="fc" id="L2345">        }</span>
+
+        /**
+         * Reads a {@code p}, whose indices are given to the stager as they are read.
+         *
+         * @throws XMLStreamException    if the XML is not valid.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the indices are not valid.
+         */
+        private void readIndices() throws XMLStreamException, IOException, GeometryDataException {
+<span class="fc bfc" id="L2355" title="All 2 branches covered.">            if (layout == null) {</span>
+<span class="fc" id="L2356">                layout = resolve();</span>
+            }
+<span class="fc" id="L2358">            context.activate(layout);</span>
+<span class="fc" id="L2359">            final var primitives = new PrimitiveSink();</span>
+            try {
+<span class="fc" id="L2361">                parser.readText(new NumberTokenizer(new IndexSink(primitives), false));</span>
+<span class="fc" id="L2362">                primitives.end();</span>
+            } finally {
+<span class="fc" id="L2364">                primitives.close();</span>
+            }
+<span class="fc" id="L2366">        }</span>
+
+        /**
+         * Resolves the inputs of the element.
+         *
+         * @return layout.
+         * @throws GeometryDataException if an input refers to something that does not exist.
+         */
+        private Layout resolve() throws GeometryDataException {
+<span class="fc" id="L2375">            Input vertex = null;</span>
+<span class="fc" id="L2376">            var stride = 1;</span>
+<span class="fc bfc" id="L2377" title="All 2 branches covered.">            for (final var input : inputs) {</span>
+<span class="fc" id="L2378">                stride = Math.max(stride, input.offset() + 1);</span>
+<span class="fc bfc" id="L2379" title="All 4 branches covered.">                if (vertex == null &amp;&amp; VERTEX.equals(input.semantic())) {</span>
+<span class="fc" id="L2380">                    vertex = input;</span>
+                }
+<span class="fc" id="L2382">            }</span>
+<span class="fc bfc" id="L2383" title="All 2 branches covered.">            if (vertex == null) {</span>
+<span class="fc" id="L2384">                throw new GeometryDataException(&quot;A primitive has no VERTEX input&quot;);</span>
+            }
+<span class="fc" id="L2386">            final var inVertices = context.verticesInputs(vertex.source());</span>
+<span class="fc" id="L2387">            final var result = new Layout();</span>
+<span class="fc" id="L2388">            result.stride = stride;</span>
+<span class="fc" id="L2389">            final var offsets = new ArrayList&lt;Integer&gt;();</span>
+<span class="fc" id="L2390">            offsets.add(vertex.offset());</span>
+
+<span class="fc" id="L2392">            final var position = find(inVertices, POSITION);</span>
+<span class="fc bfc" id="L2393" title="All 2 branches covered.">            if (position == null) {</span>
+<span class="fc" id="L2394">                throw new GeometryDataException(&quot;The vertices &quot; + vertex.source() + &quot; have no POSITION&quot;);</span>
+            }
+<span class="fc" id="L2396">            result.position = context.source(position.source());</span>
+<span class="pc bpc" id="L2397" title="1 of 2 branches missed.">            if (result.position.components() &lt; XYZ) {</span>
+<span class="nc" id="L2398">                throw new GeometryDataException(&quot;The positions of &quot; + position.source()</span>
+                        + &quot; have fewer than 3 components&quot;);
+            }
+
+<span class="fc" id="L2402">            final var normal = pick(NORMAL, inVertices, vertex.offset());</span>
+<span class="pc bpc" id="L2403" title="1 of 4 branches missed.">            if (normal != null &amp;&amp; context.source(normal.source()).components() &gt;= XYZ) {</span>
+<span class="fc" id="L2404">                result.normal = context.source(normal.source());</span>
+<span class="fc" id="L2405">                result.normalSlot = slotOf(offsets, normal.offset());</span>
+            }
+<span class="fc" id="L2407">            final var texture = pick(TEXCOORD, inVertices, vertex.offset());</span>
+<span class="pc bpc" id="L2408" title="1 of 4 branches missed.">            if (texture != null &amp;&amp; context.source(texture.source()).components() &gt;= UV) {</span>
+<span class="fc" id="L2409">                result.texture = context.source(texture.source());</span>
+<span class="fc" id="L2410">                result.textureSlot = slotOf(offsets, texture.offset());</span>
+            }
+<span class="fc" id="L2412">            final var color = pick(COLOR, inVertices, vertex.offset());</span>
+<span class="pc bpc" id="L2413" title="1 of 4 branches missed.">            if (color != null &amp;&amp; context.source(color.source()).components() &gt;= XYZ) {</span>
+<span class="fc" id="L2414">                result.color = context.source(color.source());</span>
+<span class="fc" id="L2415">                result.colorSlot = slotOf(offsets, color.offset());</span>
+            }
+<span class="fc" id="L2417">            result.cornerOffsets = offsets.stream().mapToInt(Integer::intValue).toArray();</span>
+<span class="fc" id="L2418">            return result;</span>
+        }
+
+        /**
+         * Finds the first input of a semantic.
+         *
+         * @param list     inputs.
+         * @param semantic semantic.
+         * @return input, or null.
+         */
+        private static Input find(final List&lt;Input&gt; list, final String semantic) {
+<span class="fc bfc" id="L2429" title="All 2 branches covered.">            for (final var input : list) {</span>
+<span class="fc bfc" id="L2430" title="All 2 branches covered.">                if (semantic.equals(input.semantic())) {</span>
+<span class="fc" id="L2431">                    return input;</span>
+                }
+<span class="fc" id="L2433">            }</span>
+<span class="fc" id="L2434">            return null;</span>
+        }
+
+        /**
+         * Picks the input of a semantic with the lowest set. Inputs of the primitive come before those of the
+         * vertices, which are indexed as the positions.
+         *
+         * @param semantic     semantic.
+         * @param inVertices   inputs of the vertices.
+         * @param vertexOffset offset of the {@code VERTEX} input.
+         * @return input, whose offset is the one that indexes it; or null.
+         */
+        private Input pick(final String semantic, final List&lt;Input&gt; inVertices, final int vertexOffset) {
+<span class="fc" id="L2447">            Input best = null;</span>
+<span class="fc bfc" id="L2448" title="All 2 branches covered.">            for (final var input : inputs) {</span>
+<span class="pc bpc" id="L2449" title="1 of 6 branches missed.">                if (semantic.equals(input.semantic()) &amp;&amp; (best == null || input.set() &lt; best.set())) {</span>
+<span class="fc" id="L2450">                    best = input;</span>
+                }
+<span class="fc" id="L2452">            }</span>
+<span class="fc bfc" id="L2453" title="All 2 branches covered.">            for (final var input : inVertices) {</span>
+<span class="pc bpc" id="L2454" title="3 of 6 branches missed.">                if (semantic.equals(input.semantic()) &amp;&amp; (best == null || input.set() &lt; best.set())) {</span>
+<span class="fc" id="L2455">                    best = new Input(input.semantic(), input.source(), vertexOffset, input.set());</span>
+                }
+<span class="fc" id="L2457">            }</span>
+<span class="fc" id="L2458">            return best;</span>
+        }
+
+        /**
+         * Gets the slot of an offset, adding it if needed.
+         *
+         * @param offsets offsets of the slots.
+         * @param offset  offset.
+         * @return slot.
+         */
+        private static int slotOf(final List&lt;Integer&gt; offsets, final int offset) {
+<span class="fc" id="L2469">            final var index = offsets.indexOf(offset);</span>
+<span class="fc bfc" id="L2470" title="All 2 branches covered.">            if (index &gt;= 0) {</span>
+<span class="fc" id="L2471">                return index;</span>
+            }
+<span class="fc" id="L2473">            offsets.add(offset);</span>
+<span class="fc" id="L2474">            return offsets.size() - 1;</span>
+        }
+
+        /**
+         * Assembles the vertices and corners of the indices of a {@code p}, and stages the primitives.
+         */
+        private final class PrimitiveSink implements IntReceiver {
+
+            /**
+             * Integers of the vertex being read.
+             */
+<span class="fc" id="L2485">            private final int[] vertex = new int[layout.stride];</span>
+
+            /**
+             * Integers of the corner being built.
+             */
+<span class="fc" id="L2490">            private final int[] corner = new int[layout.cornerOffsets.length];</span>
+
+            /**
+             * Corners of the current primitive.
+             */
+<span class="fc" id="L2495">            private int[] corners = new int[layout.cornerOffsets.length * RGBA];</span>
+
+            /**
+             * Previous corners of a strip or fan, and first one of a fan.
+             */
+<span class="fc" id="L2500">            private final int[][] memory = new int[VECTOR_VALUES][layout.cornerOffsets.length];</span>
+
+            /**
+             * Output triangle of strips and fans.
+             */
+<span class="fc" id="L2505">            private final int[] triangle = new int[layout.cornerOffsets.length * VECTOR_VALUES];</span>
+
+            /**
+             * Number of integers of the vertex that have been read.
+             */
+            private int filled;
+
+            /**
+             * Number of corners of the current primitive.
+             */
+            private int cornerCount;
+
+            /**
+             * Number of corners received by a strip or fan.
+             */
+            private int seen;
+
+            /**
+             * Size of the current polygon of a {@code polylist}, or -1 if there are no more.
+             */
+            private int size;
+
+            /**
+             * Index of the next value of {@code vcount}.
+             */
+            private long vcountIndex;
+
+            /**
+             * Window of values of {@code vcount}.
+             */
+<span class="fc" id="L2535">            private int[] window = new int[0];</span>
+
+            /**
+             * Index in {@link #window} of the next value.
+             */
+            private int windowIndex;
+
+            /**
+             * Constructor.
+             *
+             * @throws IOException           if the staged {@code vcount} cannot be opened.
+             * @throws GeometryDataException if a {@code polylist} has no {@code vcount}.
+             */
+<span class="fc" id="L2548">            PrimitiveSink() throws IOException, GeometryDataException {</span>
+<span class="fc bfc" id="L2549" title="All 2 branches covered.">                if (kind == PrimitiveKind.POLYLIST) {</span>
+<span class="fc bfc" id="L2550" title="All 2 branches covered.">                    if (vcount == null) {</span>
+<span class="fc" id="L2551">                        throw new GeometryDataException(&quot;A polylist has no vcount&quot;);</span>
+                    }
+<span class="fc" id="L2553">                    vcount.openFileAccess();</span>
+<span class="fc" id="L2554">                    nextSize();</span>
+                }
+<span class="fc" id="L2556">            }</span>
+
+            /**
+             * Receives an integer of a vertex.
+             *
+             * @param value integer.
+             * @throws IOException           if an I/O error occurs.
+             * @throws GeometryDataException if the primitives are not valid.
+             */
+            @Override
+            public void accept(final int value) throws IOException, GeometryDataException {
+<span class="fc" id="L2567">                vertex[filled++] = value;</span>
+<span class="fc bfc" id="L2568" title="All 2 branches covered.">                if (filled == vertex.length) {</span>
+<span class="fc" id="L2569">                    filled = 0;</span>
+<span class="fc bfc" id="L2570" title="All 2 branches covered.">                    for (var i = 0; i &lt; corner.length; i++) {</span>
+<span class="fc" id="L2571">                        corner[i] = vertex[layout.cornerOffsets[i]];</span>
+                    }
+<span class="fc" id="L2573">                    addCorner();</span>
+                }
+<span class="fc" id="L2575">            }</span>
+
+            /**
+             * Finishes a {@code p}.
+             *
+             * @throws IOException           if an I/O error occurs.
+             * @throws GeometryDataException if the indices end in the middle of a primitive.
+             */
+            void end() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L2584" title="All 2 branches covered.">                if (filled != 0) {</span>
+<span class="fc" id="L2585">                    throw new GeometryDataException(&quot;The indices end in the middle of a vertex&quot;);</span>
+                }
+<span class="fc bfc" id="L2587" title="All 4 branches covered.">                switch (kind) {</span>
+                    case POLYGONS -&gt; {
+<span class="fc bfc" id="L2589" title="All 2 branches covered.">                        if (cornerCount &gt;= VECTOR_VALUES) {</span>
+<span class="fc" id="L2590">                            stager.addPolygon(key, corners, cornerCount);</span>
+                        }
+                    }
+                    case TRIANGLES, LINES -&gt; {
+<span class="fc bfc" id="L2594" title="All 2 branches covered.">                        if (cornerCount != 0) {</span>
+<span class="fc" id="L2595">                            throw new GeometryDataException(&quot;The indices end in the middle of a primitive&quot;);</span>
+                        }
+                    }
+                    case POLYLIST -&gt; {
+<span class="fc bfc" id="L2599" title="All 4 branches covered.">                        if (cornerCount != 0 || size &gt; 0) {</span>
+<span class="fc" id="L2600">                            throw new GeometryDataException(&quot;The indices do not match vcount&quot;);</span>
+                        }
+                    }
+                    default -&gt; {
+                        // strips and fans can end anywhere
+                    }
+                }
+<span class="fc" id="L2607">            }</span>
+
+            /**
+             * Releases the staged {@code vcount} file access.
+             */
+            void close() {
+<span class="fc bfc" id="L2613" title="All 2 branches covered.">                if (vcount != null) {</span>
+<span class="fc" id="L2614">                    vcount.closeFileAccess();</span>
+                }
+<span class="fc" id="L2616">            }</span>
+
+            /**
+             * Handles a complete corner.
+             *
+             * @throws IOException           if an I/O error occurs.
+             * @throws GeometryDataException if the primitives are not valid.
+             */
+            private void addCorner() throws IOException, GeometryDataException {
+<span class="pc bpc" id="L2625" title="1 of 8 branches missed.">                switch (kind) {</span>
+<span class="fc" id="L2626">                    case TRIANGLES -&gt; append(VECTOR_VALUES);</span>
+<span class="fc" id="L2627">                    case LINES -&gt; append(2);</span>
+<span class="fc" id="L2628">                    case POLYGONS -&gt; appendGrowing();</span>
+                    case POLYLIST -&gt; {
+<span class="fc bfc" id="L2630" title="All 2 branches covered.">                        if (size &lt; 0) {</span>
+<span class="fc" id="L2631">                            throw new GeometryDataException(&quot;The indices have more polygons than vcount&quot;);</span>
+                        }
+<span class="fc" id="L2633">                        appendGrowing();</span>
+<span class="fc bfc" id="L2634" title="All 2 branches covered.">                        if (cornerCount == size) {</span>
+<span class="fc" id="L2635">                            stagePolygon();</span>
+<span class="fc" id="L2636">                            nextSize();</span>
+                        }
+                    }
+<span class="fc" id="L2639">                    case TRISTRIPS -&gt; addStripCorner();</span>
+<span class="fc" id="L2640">                    case TRIFANS -&gt; addFanCorner();</span>
+                    case LINESTRIPS -&gt; {
+<span class="fc bfc" id="L2642" title="All 2 branches covered.">                        if (seen &gt; 0) {</span>
+<span class="fc" id="L2643">                            System.arraycopy(memory[0], 0, triangle, 0, corner.length);</span>
+<span class="fc" id="L2644">                            System.arraycopy(corner, 0, triangle, corner.length, corner.length);</span>
+<span class="fc" id="L2645">                            stager.addLine(key, triangle);</span>
+                        }
+<span class="fc" id="L2647">                        System.arraycopy(corner, 0, memory[0], 0, corner.length);</span>
+<span class="fc" id="L2648">                        seen++;</span>
+<span class="fc" id="L2649">                    }</span>
+<span class="nc" id="L2650">                    default -&gt; throw new IllegalStateException();</span>
+                }
+<span class="fc" id="L2652">            }</span>
+
+            /**
+             * Appends a corner to a primitive of a known number of corners, and stages it when it is complete.
+             *
+             * @param total number of corners of the primitive.
+             * @throws IOException if an I/O error occurs.
+             */
+            private void append(final int total) throws IOException {
+<span class="fc" id="L2661">                System.arraycopy(corner, 0, corners, cornerCount * corner.length, corner.length);</span>
+<span class="fc" id="L2662">                cornerCount++;</span>
+<span class="fc bfc" id="L2663" title="All 2 branches covered.">                if (cornerCount == total) {</span>
+<span class="fc bfc" id="L2664" title="All 2 branches covered.">                    if (total == 2) {</span>
+<span class="fc" id="L2665">                        stager.addLine(key, corners);</span>
+                    } else {
+<span class="fc" id="L2667">                        stager.addPolygon(key, corners, total);</span>
+                    }
+<span class="fc" id="L2669">                    cornerCount = 0;</span>
+                }
+<span class="fc" id="L2671">            }</span>
+
+            /**
+             * Appends a corner to a polygon of any number of corners.
+             *
+             * @throws GeometryDataException if the polygon is too large.
+             */
+            private void appendGrowing() throws GeometryDataException {
+<span class="fc" id="L2679">                final var needed = (long) (cornerCount + 1) * corner.length;</span>
+<span class="pc bpc" id="L2680" title="1 of 2 branches missed.">                if (needed &gt; corners.length) {</span>
+<span class="nc bnc" id="L2681" title="All 2 branches missed.">                    if (needed &gt; Integer.MAX_VALUE / 2) {</span>
+<span class="nc" id="L2682">                        throw new GeometryDataException(&quot;A polygon has too many corners&quot;);</span>
+                    }
+<span class="nc" id="L2684">                    corners = Arrays.copyOf(corners, (int) Math.max(needed, 2L * corners.length));</span>
+                }
+<span class="fc" id="L2686">                System.arraycopy(corner, 0, corners, cornerCount * corner.length, corner.length);</span>
+<span class="fc" id="L2687">                cornerCount++;</span>
+<span class="fc" id="L2688">            }</span>
+
+            /**
+             * Stages the polygon of a {@code polylist}.
+             *
+             * @throws IOException if an I/O error occurs.
+             */
+            private void stagePolygon() throws IOException {
+<span class="fc bfc" id="L2696" title="All 2 branches covered.">                if (cornerCount &gt;= VECTOR_VALUES) {</span>
+<span class="fc" id="L2697">                    stager.addPolygon(key, corners, cornerCount);</span>
+<span class="fc bfc" id="L2698" title="All 2 branches covered.">                } else if (cornerCount == 2) {</span>
+<span class="fc" id="L2699">                    stager.addLine(key, corners);</span>
+<span class="pc bpc" id="L2700" title="1 of 2 branches missed.">                } else if (cornerCount == 1) {</span>
+<span class="fc" id="L2701">                    stager.addPoint(key, corners);</span>
+                }
+<span class="fc" id="L2703">                cornerCount = 0;</span>
+<span class="fc" id="L2704">            }</span>
+
+            /**
+             * Reads the size of the next polygon of a {@code polylist}, skipping empty ones.
+             *
+             * @throws IOException           if an I/O error occurs.
+             * @throws GeometryDataException if {@code vcount} cannot be read.
+             */
+            private void nextSize() throws IOException, GeometryDataException {
+                do {
+<span class="fc bfc" id="L2714" title="All 2 branches covered.">                    if (windowIndex == window.length) {</span>
+<span class="fc" id="L2715">                        final var remaining = vcountTotal - vcountIndex;</span>
+<span class="fc bfc" id="L2716" title="All 2 branches covered.">                        if (remaining &lt;= 0) {</span>
+<span class="fc" id="L2717">                            size = -1;</span>
+<span class="fc" id="L2718">                            return;</span>
+                        }
+<span class="fc" id="L2720">                        final var n = (int) Math.min(WINDOW_INTS, remaining);</span>
+<span class="fc" id="L2721">                        window = vcount.readInts(vcountIndex * Integer.BYTES, Integer.BYTES, n);</span>
+<span class="fc" id="L2722">                        windowIndex = 0;</span>
+                    }
+<span class="fc" id="L2724">                    size = window[windowIndex++];</span>
+<span class="fc" id="L2725">                    vcountIndex++;</span>
+<span class="fc bfc" id="L2726" title="All 2 branches covered.">                } while (size == 0);</span>
+<span class="fc" id="L2727">            }</span>
+
+            /**
+             * Adds a corner of a triangle strip, with alternating winding.
+             *
+             * @throws IOException if an I/O error occurs.
+             */
+            private void addStripCorner() throws IOException {
+<span class="fc bfc" id="L2735" title="All 2 branches covered.">                if (seen &gt;= 2) {</span>
+<span class="fc bfc" id="L2736" title="All 2 branches covered.">                    final var older = seen % 2 == 0 ? memory[0] : memory[1];</span>
+<span class="fc bfc" id="L2737" title="All 2 branches covered.">                    final var newer = seen % 2 == 0 ? memory[1] : memory[0];</span>
+<span class="fc" id="L2738">                    stageTriangle(older, newer, corner);</span>
+                }
+<span class="fc bfc" id="L2740" title="All 2 branches covered.">                if (seen &gt;= 1) {</span>
+<span class="fc" id="L2741">                    System.arraycopy(memory[1], 0, memory[0], 0, corner.length);</span>
+                }
+<span class="fc" id="L2743">                System.arraycopy(corner, 0, memory[1], 0, corner.length);</span>
+<span class="fc" id="L2744">                seen++;</span>
+<span class="fc" id="L2745">            }</span>
+
+            /**
+             * Adds a corner of a triangle fan.
+             *
+             * @throws IOException if an I/O error occurs.
+             */
+            private void addFanCorner() throws IOException {
+<span class="fc bfc" id="L2753" title="All 2 branches covered.">                if (seen == 0) {</span>
+<span class="fc" id="L2754">                    System.arraycopy(corner, 0, memory[0], 0, corner.length);</span>
+                } else {
+<span class="fc bfc" id="L2756" title="All 2 branches covered.">                    if (seen &gt;= 2) {</span>
+<span class="fc" id="L2757">                        stageTriangle(memory[0], memory[1], corner);</span>
+                    }
+<span class="fc" id="L2759">                    System.arraycopy(corner, 0, memory[1], 0, corner.length);</span>
+                }
+<span class="fc" id="L2761">                seen++;</span>
+<span class="fc" id="L2762">            }</span>
+
+            /**
+             * Stages a triangle unless two of its corners have the same position.
+             *
+             * @param a first corner.
+             * @param b second corner.
+             * @param c third corner.
+             * @throws IOException if an I/O error occurs.
+             */
+            private void stageTriangle(final int[] a, final int[] b, final int[] c) throws IOException {
+<span class="pc bpc" id="L2773" title="1 of 6 branches missed.">                if (a[0] == b[0] || b[0] == c[0] || a[0] == c[0]) {</span>
+<span class="fc" id="L2774">                    return;</span>
+                }
+<span class="fc" id="L2776">                System.arraycopy(a, 0, triangle, 0, a.length);</span>
+<span class="fc" id="L2777">                System.arraycopy(b, 0, triangle, a.length, a.length);</span>
+<span class="fc" id="L2778">                System.arraycopy(c, 0, triangle, 2 * a.length, a.length);</span>
+<span class="fc" id="L2779">                stager.addPolygon(key, triangle, VECTOR_VALUES);</span>
+<span class="fc" id="L2780">            }</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

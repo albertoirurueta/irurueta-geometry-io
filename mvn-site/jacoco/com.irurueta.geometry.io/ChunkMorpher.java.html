@@ -1,0 +1,364 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ChunkMorpher.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">ChunkMorpher.java</span></div><h1>ChunkMorpher.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.Transform4x4;
+import java.util.List;
+
+/**
+ * Deforms on the CPU the vertices of a {@link DataChunk} with morph targets ({@link MorphTarget}), which is what a
+ * vertex shader does with the deltas of the targets and their weights.
+ * &lt;p&gt;
+ * A morphed position is the position of the chunk plus the sum of the position deltas of the targets multiplied by
+ * their weights. A morphed normal is computed in the same way with the normal deltas, and is normalised afterwards. A
+ * normal of length 0 is not normalised. Weights are used as they are: they are not clamped, and they can be negative.
+ * Targets with a weight of 0 are skipped. If no target with a weight other than 0 has normal deltas, normals are
+ * copied as they are, without normalising them. A chunk without targets gives a copy of its data. The results are in
+ * the space of the mesh, as the data of the chunk, and the bounding box of the chunk is that of its base shape.
+ * &lt;p&gt;
+ * Morphing is applied before skinning. {@link ChunkSkinner} already morphs the chunks that it skins, so that this
+ * class must not be used for them as well.
+ * &lt;p&gt;
+ * Morphing is implemented here because irurueta-geometry has no class for it.
+ * &lt;p&gt;
+ * The only memory that {@link #morph} allocates, except to report an error, is kept by the instance in arrays that
+ * only grow, when a chunk has more targets than any chunk before.
+ * &lt;p&gt;
+ * Instances are not safe for several threads: use one instance, and one pose, for each thread. The chunk and the scene
+ * can be shared by all of them.
+ */
+public final class ChunkMorpher {
+
+    /**
+     * Number of values of a position or a normal.
+     */
+    private static final int VECTOR_LENGTH = Transform4x4.VECTOR_LENGTH;
+
+    /**
+     * Scratch array with the position or the normal of a vertex.
+     */
+<span class="fc" id="L53">    private final double[] vector = new double[VECTOR_LENGTH];</span>
+
+    /**
+     * Weights of the node of the last chunk whose weights were taken from a pose. It can be longer than needed.
+     */
+<span class="fc" id="L58">    private float[] poseWeights = new float[0];</span>
+
+    /**
+     * Positions, in the list of targets of the last chunk, of the targets whose weight is not 0. It can be longer
+     * than needed.
+     */
+<span class="fc" id="L64">    private int[] activeTargets = new int[0];</span>
+
+    /**
+     * Weights of the targets in {@link #activeTargets}, in the same order. It can be longer than needed.
+     */
+<span class="fc" id="L69">    private double[] activeWeights = new double[0];</span>
+
+    /**
+     * Number of targets of the last chunk whose weight is not 0.
+     */
+    private int activeCount;
+
+    /**
+     * True if normals were requested for the last chunk and one of its active targets changes them.
+     */
+    private boolean morphsNormals;
+
+    /**
+     * Creates a morpher.
+     */
+<span class="fc" id="L84">    public ChunkMorpher() {</span>
+<span class="fc" id="L85">    }</span>
+
+    /**
+     * Computes the positions, and optionally the normals, that the vertices of a chunk have with the weights that its
+     * node has in a pose.
+     * &lt;p&gt;
+     * The chunk is not changed, unless its own arrays are given as destination, which is only advisable if the caller
+     * accepts losing the base shape: the chunk cannot be morphed again afterwards. In that case the offset must be 0.
+     * Otherwise destinations must not overlap the arrays of the chunk and its targets, nor each other.
+     * &lt;p&gt;
+     * A chunk without targets does not need a node.
+     *
+     * @param chunk           chunk with positions and, if it has targets, a node of the scene of the pose.
+     * @param pose            pose that has the weights.
+     * @param positions       array where the (x, y, z) positions of all the vertices are stored consecutively.
+     * @param positionsOffset position of the first value in the array of positions.
+     * @param normals         array where the (x, y, z) normals of all the vertices are stored consecutively, or null to
+     *                        not compute them.
+     * @param normalsOffset   position of the first value in the array of normals. Ignored if normals is null.
+     * @throws IllegalArgumentException if the chunk or the pose is null; the chunk has no positions; normals are
+     *                                  requested and the chunk has none; an array of the chunk or of one of its targets
+     *                                  is too short for its vertices; the chunk has targets and its node is null, is
+     *                                  not one of the scene of the pose (compared by identity) or does not have as many
+     *                                  weights as the chunk has targets; or a destination array is null (positions) or
+     *                                  too short. Nothing is written in that case.
+     */
+    public void morph(final DataChunk chunk, final ScenePose pose, final float[] positions, final int positionsOffset,
+                      final float[] normals, final int normalsOffset) {
+<span class="fc bfc" id="L113" title="All 4 branches covered.">        if (chunk == null || pose == null) {</span>
+<span class="fc" id="L114">            throw new IllegalArgumentException(&quot;chunk and pose must not be null&quot;);</span>
+        }
+<span class="fc" id="L116">        checkArrays(chunk, positions, positionsOffset, normals, normalsOffset);</span>
+<span class="fc bfc" id="L117" title="All 2 branches covered.">        load(chunk, pose, normals != null);</span>
+<span class="fc" id="L118">        write(chunk, positions, positionsOffset, normals, normalsOffset);</span>
+<span class="fc" id="L119">    }</span>
+
+    /**
+     * Computes the positions, and optionally the normals, that the vertices of a chunk have with the given weights.
+     * The node of the chunk is not used.
+     * &lt;p&gt;
+     * Destinations have the same rules as in {@link #morph(DataChunk, ScenePose, float[], int, float[], int)}.
+     *
+     * @param chunk           chunk with positions.
+     * @param weights         one weight for each target of the chunk, in the order of its targets.
+     * @param positions       array where the (x, y, z) positions of all the vertices are stored consecutively.
+     * @param positionsOffset position of the first value in the array of positions.
+     * @param normals         array where the (x, y, z) normals of all the vertices are stored consecutively, or null to
+     *                        not compute them.
+     * @param normalsOffset   position of the first value in the array of normals. Ignored if normals is null.
+     * @throws IllegalArgumentException if the chunk or the weights are null; the number of weights is not the number
+     *                                  of targets of the chunk; the chunk has no positions; normals are requested and
+     *                                  the chunk has none; an array of the chunk or of one of its targets is too short
+     *                                  for its vertices; or a destination array is null (positions) or too short.
+     *                                  Nothing is written in that case.
+     */
+    public void morph(final DataChunk chunk, final float[] weights, final float[] positions,
+                      final int positionsOffset, final float[] normals, final int normalsOffset) {
+<span class="fc bfc" id="L142" title="All 4 branches covered.">        if (chunk == null || weights == null) {</span>
+<span class="fc" id="L143">            throw new IllegalArgumentException(&quot;chunk and weights must not be null&quot;);</span>
+        }
+<span class="fc" id="L145">        final var count = chunk.getMorphTargets().size();</span>
+<span class="fc bfc" id="L146" title="All 2 branches covered.">        if (weights.length != count) {</span>
+<span class="fc" id="L147">            throw new IllegalArgumentException(&quot;there must be one weight for each of the &quot; + count + &quot; targets&quot;);</span>
+        }
+<span class="fc" id="L149">        checkArrays(chunk, positions, positionsOffset, normals, normalsOffset);</span>
+<span class="fc bfc" id="L150" title="All 2 branches covered.">        select(chunk, weights, normals != null);</span>
+<span class="fc" id="L151">        write(chunk, positions, positionsOffset, normals, normalsOffset);</span>
+<span class="fc" id="L152">    }</span>
+
+    /**
+     * Prepares this instance to read the vertices of a chunk morphed with the weights that its node has in a pose. A
+     * chunk without targets does not need a node.
+     *
+     * @param chunk   chunk whose positions, and normals if needed, have been checked.
+     * @param pose    pose that has the weights.
+     * @param normals true if normals are going to be read.
+     * @throws IllegalArgumentException if the chunk has targets and its node is null, is not one of the scene of the
+     *                                  pose or does not have as many weights as the chunk has targets, or an array of
+     *                                  deltas is too short.
+     */
+    void load(final DataChunk chunk, final ScenePose pose, final boolean normals) {
+<span class="fc" id="L166">        final var count = chunk.getMorphTargets().size();</span>
+<span class="fc bfc" id="L167" title="All 2 branches covered.">        if (count &gt; 0) {</span>
+<span class="fc" id="L168">            final var node = chunk.getNode();</span>
+<span class="fc" id="L169">            final var scene = pose.getScene();</span>
+<span class="fc bfc" id="L170" title="All 6 branches covered.">            if (node == null || node.getIndex() &gt;= scene.getNodeCount() || scene.getNode(node.getIndex()) != node) {</span>
+<span class="fc" id="L171">                throw new IllegalArgumentException(&quot;the node of the chunk must be a node of the scene&quot;);</span>
+            }
+<span class="fc bfc" id="L173" title="All 2 branches covered.">            if (node.getMorphTargetCount() != count) {</span>
+<span class="fc" id="L174">                throw new IllegalArgumentException(&quot;the node of the chunk must have &quot; + count + &quot; weights&quot;);</span>
+            }
+<span class="fc bfc" id="L176" title="All 2 branches covered.">            if (poseWeights.length &lt; count) {</span>
+<span class="fc" id="L177">                poseWeights = new float[count];</span>
+            }
+<span class="fc" id="L179">            pose.getMorphWeights(node.getIndex(), poseWeights, 0);</span>
+        }
+<span class="fc" id="L181">        select(chunk, poseWeights, normals);</span>
+<span class="fc" id="L182">    }</span>
+
+    /**
+     * Reads the morphed position of a vertex of the chunk given to the last call to {@link #load}.
+     *
+     * @param chunk  chunk.
+     * @param offset position of the first value of the vertex in the positions of the chunk.
+     * @param result array where the 3 values are stored.
+     */
+    void readPosition(final DataChunk chunk, final int offset, final double[] result) {
+<span class="fc" id="L192">        final var coords = chunk.getVerticesCoordinatesData();</span>
+<span class="fc" id="L193">        double x = coords[offset];</span>
+<span class="fc" id="L194">        double y = coords[offset + 1];</span>
+<span class="fc" id="L195">        double z = coords[offset + 2];</span>
+<span class="fc" id="L196">        final var targets = chunk.getMorphTargets();</span>
+<span class="fc bfc" id="L197" title="All 2 branches covered.">        for (var i = 0; i &lt; activeCount; i++) {</span>
+<span class="fc" id="L198">            final var deltas = targets.get(activeTargets[i]).getPositionDeltas();</span>
+<span class="fc bfc" id="L199" title="All 2 branches covered.">            if (deltas != null) {</span>
+<span class="fc" id="L200">                final var weight = activeWeights[i];</span>
+<span class="fc" id="L201">                x += weight * deltas[offset];</span>
+<span class="fc" id="L202">                y += weight * deltas[offset + 1];</span>
+<span class="fc" id="L203">                z += weight * deltas[offset + 2];</span>
+            }
+        }
+<span class="fc" id="L206">        result[0] = x;</span>
+<span class="fc" id="L207">        result[1] = y;</span>
+<span class="fc" id="L208">        result[2] = z;</span>
+<span class="fc" id="L209">    }</span>
+
+    /**
+     * Reads the morphed normal of a vertex of the chunk given to the last call to {@link #load}, which must have asked
+     * for normals. It is normalised if a target changes the normals of the chunk, and is that of the chunk otherwise.
+     *
+     * @param chunk  chunk.
+     * @param offset position of the first value of the vertex in the normals of the chunk.
+     * @param result array where the 3 values are stored.
+     */
+    void readNormal(final DataChunk chunk, final int offset, final double[] result) {
+<span class="fc" id="L220">        final var normals = chunk.getNormalsData();</span>
+<span class="fc" id="L221">        double x = normals[offset];</span>
+<span class="fc" id="L222">        double y = normals[offset + 1];</span>
+<span class="fc" id="L223">        double z = normals[offset + 2];</span>
+<span class="fc bfc" id="L224" title="All 2 branches covered.">        if (morphsNormals) {</span>
+<span class="fc" id="L225">            final var targets = chunk.getMorphTargets();</span>
+<span class="fc bfc" id="L226" title="All 2 branches covered.">            for (var i = 0; i &lt; activeCount; i++) {</span>
+<span class="fc" id="L227">                final var deltas = targets.get(activeTargets[i]).getNormalDeltas();</span>
+<span class="fc bfc" id="L228" title="All 2 branches covered.">                if (deltas != null) {</span>
+<span class="fc" id="L229">                    final var weight = activeWeights[i];</span>
+<span class="fc" id="L230">                    x += weight * deltas[offset];</span>
+<span class="fc" id="L231">                    y += weight * deltas[offset + 1];</span>
+<span class="fc" id="L232">                    z += weight * deltas[offset + 2];</span>
+                }
+            }
+<span class="fc" id="L235">            final var norm = Math.sqrt(x * x + y * y + z * z);</span>
+<span class="fc bfc" id="L236" title="All 2 branches covered.">            if (norm &gt; 0.0) {</span>
+<span class="fc" id="L237">                x /= norm;</span>
+<span class="fc" id="L238">                y /= norm;</span>
+<span class="fc" id="L239">                z /= norm;</span>
+            }
+        }
+<span class="fc" id="L242">        result[0] = x;</span>
+<span class="fc" id="L243">        result[1] = y;</span>
+<span class="fc" id="L244">        result[2] = z;</span>
+<span class="fc" id="L245">    }</span>
+
+    /**
+     * Keeps the targets of a chunk whose weight is not 0, after checking the deltas of all of them.
+     *
+     * @param chunk   chunk whose positions have been checked.
+     * @param weights weights of the targets. Only as many values as targets are read.
+     * @param normals true if normals are needed.
+     * @throws IllegalArgumentException if an array of deltas is too short for the vertices of the chunk.
+     */
+    private void select(final DataChunk chunk, final float[] weights, final boolean normals) {
+<span class="fc" id="L256">        final var targets = chunk.getMorphTargets();</span>
+<span class="fc" id="L257">        checkDeltas(targets, chunk.getVerticesCoordinatesData().length / VECTOR_LENGTH * VECTOR_LENGTH, normals);</span>
+<span class="fc" id="L258">        final var count = targets.size();</span>
+<span class="fc bfc" id="L259" title="All 2 branches covered.">        if (activeTargets.length &lt; count) {</span>
+<span class="fc" id="L260">            activeTargets = new int[count];</span>
+<span class="fc" id="L261">            activeWeights = new double[count];</span>
+        }
+<span class="fc" id="L263">        activeCount = 0;</span>
+<span class="fc" id="L264">        morphsNormals = false;</span>
+<span class="fc bfc" id="L265" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc bfc" id="L266" title="All 2 branches covered.">            if (weights[i] != 0.0f) {</span>
+<span class="fc" id="L267">                activeTargets[activeCount] = i;</span>
+<span class="fc" id="L268">                activeWeights[activeCount] = weights[i];</span>
+<span class="fc" id="L269">                activeCount++;</span>
+<span class="fc bfc" id="L270" title="All 4 branches covered.">                morphsNormals |= normals &amp;&amp; targets.get(i).getNormalDeltas() != null;</span>
+            }
+        }
+<span class="fc" id="L273">    }</span>
+
+    /**
+     * Writes the morphed vertices of a chunk, once everything has been checked and the targets selected.
+     *
+     * @param chunk           chunk.
+     * @param positions       array of positions.
+     * @param positionsOffset position of the first value in the array of positions.
+     * @param normals         array of normals, or null.
+     * @param normalsOffset   position of the first value in the array of normals.
+     */
+    private void write(final DataChunk chunk, final float[] positions, final int positionsOffset,
+                       final float[] normals, final int normalsOffset) {
+<span class="fc" id="L286">        final var length = chunk.getVerticesCoordinatesData().length / VECTOR_LENGTH * VECTOR_LENGTH;</span>
+<span class="fc bfc" id="L287" title="All 2 branches covered.">        for (var position = 0; position &lt; length; position += VECTOR_LENGTH) {</span>
+<span class="fc" id="L288">            readPosition(chunk, position, vector);</span>
+<span class="fc" id="L289">            store(positions, positionsOffset + position);</span>
+        }
+<span class="fc bfc" id="L291" title="All 2 branches covered.">        if (normals == null) {</span>
+<span class="fc" id="L292">            return;</span>
+        }
+<span class="fc bfc" id="L294" title="All 2 branches covered.">        if (!morphsNormals) {</span>
+<span class="fc" id="L295">            System.arraycopy(chunk.getNormalsData(), 0, normals, normalsOffset, length);</span>
+<span class="fc" id="L296">            return;</span>
+        }
+<span class="fc bfc" id="L298" title="All 2 branches covered.">        for (var position = 0; position &lt; length; position += VECTOR_LENGTH) {</span>
+<span class="fc" id="L299">            readNormal(chunk, position, vector);</span>
+<span class="fc" id="L300">            store(normals, normalsOffset + position);</span>
+        }
+<span class="fc" id="L302">    }</span>
+
+    /**
+     * Stores {@link #vector} into an array of results.
+     *
+     * @param result array of results.
+     * @param offset position of the first value to write.
+     */
+    private void store(final float[] result, final int offset) {
+<span class="fc bfc" id="L311" title="All 2 branches covered.">        for (var i = 0; i &lt; VECTOR_LENGTH; i++) {</span>
+<span class="fc" id="L312">            result[offset + i] = (float) vector[i];</span>
+        }
+<span class="fc" id="L314">    }</span>
+
+    /**
+     * Checks that a chunk has the data to morph and that destinations have room for it.
+     *
+     * @param chunk           chunk.
+     * @param positions       array of positions.
+     * @param positionsOffset position of the first value in the array of positions.
+     * @param normals         array of normals, or null.
+     * @param normalsOffset   position of the first value in the array of normals.
+     * @throws IllegalArgumentException if the chunk has no positions or needed normals, or a destination is null
+     *                                  (positions) or too short.
+     */
+    private static void checkArrays(final DataChunk chunk, final float[] positions, final int positionsOffset,
+                                    final float[] normals, final int normalsOffset) {
+<span class="fc" id="L329">        final var coords = chunk.getVerticesCoordinatesData();</span>
+<span class="fc bfc" id="L330" title="All 2 branches covered.">        if (coords == null) {</span>
+<span class="fc" id="L331">            throw new IllegalArgumentException(&quot;chunk must have positions&quot;);</span>
+        }
+<span class="fc" id="L333">        final var length = coords.length / VECTOR_LENGTH * VECTOR_LENGTH;</span>
+<span class="fc" id="L334">        ScenePose.checkResult(positions, positionsOffset, length);</span>
+<span class="fc bfc" id="L335" title="All 2 branches covered.">        if (normals != null) {</span>
+<span class="fc" id="L336">            final var chunkNormals = chunk.getNormalsData();</span>
+<span class="fc bfc" id="L337" title="All 4 branches covered.">            if (chunkNormals == null || chunkNormals.length &lt; length) {</span>
+<span class="fc" id="L338">                throw new IllegalArgumentException(&quot;chunk must have a normal for each vertex&quot;);</span>
+            }
+<span class="fc" id="L340">            ScenePose.checkResult(normals, normalsOffset, length);</span>
+        }
+<span class="fc" id="L342">    }</span>
+
+    /**
+     * Checks that the deltas of every target have a value for each vertex.
+     *
+     * @param targets targets of a chunk.
+     * @param length  number of values of the positions of the chunk.
+     * @param normals true if normal deltas are needed.
+     * @throws IllegalArgumentException if an array of deltas is too short.
+     */
+    private static void checkDeltas(final List&lt;MorphTarget&gt; targets, final int length, final boolean normals) {
+<span class="fc bfc" id="L353" title="All 2 branches covered.">        for (var i = 0; i &lt; targets.size(); i++) {</span>
+<span class="fc" id="L354">            final var target = targets.get(i);</span>
+<span class="fc" id="L355">            final var positionDeltas = target.getPositionDeltas();</span>
+<span class="fc bfc" id="L356" title="All 2 branches covered.">            final var normalDeltas = normals ? target.getNormalDeltas() : null;</span>
+<span class="fc bfc" id="L357" title="All 8 branches covered.">            if (positionDeltas != null &amp;&amp; positionDeltas.length &lt; length</span>
+                    || normalDeltas != null &amp;&amp; normalDeltas.length &lt; length) {
+<span class="fc" id="L359">                throw new IllegalArgumentException(&quot;morph targets must have a delta for each vertex&quot;);</span>
+            }
+        }
+<span class="fc" id="L362">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

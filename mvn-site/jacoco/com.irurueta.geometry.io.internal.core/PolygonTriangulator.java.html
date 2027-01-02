@@ -1,0 +1,251 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PolygonTriangulator.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">PolygonTriangulator.java</span></div><h1>PolygonTriangulator.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import com.irurueta.geometry.InhomogeneousPoint3D;
+import com.irurueta.geometry.Point3D;
+import com.irurueta.geometry.Triangulator3D;
+import com.irurueta.geometry.TriangulatorException;
+import java.util.ArrayList;
+
+/**
+ * Splits a planar polygon into {@code n - 2} triangles of the corners of the polygon.
+ * &lt;p&gt;
+ * Triangles are returned as they are and convex polygons become a fan. Only concave polygons are delegated to
+ * {@link FaceTriangulator} (irurueta-geometry), and a fan is used when that fails or returns a number of triangles
+ * other than {@code n - 2}. The winding of the polygon is kept in every case.
+ * &lt;p&gt;
+ * The convexity test is local and works on primitive {@code float} and {@code double} values: creating a
+ * {@link Point3D} for each corner of each face is too slow when millions of faces are staged, so points are only
+ * created for the (rare) concave faces. The irurueta-geometry classes do not offer a convexity test over primitives
+ * (it would belong in {@code Polygon3D}).
+ * &lt;p&gt;
+ * The time of the ear clipping of irurueta-geometry grows with the cube of the number of corners (measured on star
+ * shaped polygons: about 9 ms for 256 corners, 70 ms for 512, 0.5 s for 1024, 4 s for 2000 and 28 s for 4000), so
+ * one huge concave polygon could make reading appear to hang. Concave polygons with more than
+ * {@value #MAX_CONCAVE_CORNERS} corners are therefore not delegated: they become a fan around their first corner,
+ * which keeps the winding and takes linear time, although triangles of the fan can then overlap or fall outside the
+ * polygon. An {@code O(n log n)} triangulation over primitive coordinates is missing in irurueta-geometry.
+ */
+final class PolygonTriangulator {
+
+    /**
+     * Maximum number of corners of a concave polygon delegated to {@link FaceTriangulator}; larger ones become a fan.
+     */
+    static final int MAX_CONCAVE_CORNERS = 512;
+
+    /**
+     * Number of coordinates of each corner.
+     */
+    private static final int COMPONENTS = 3;
+
+    /**
+     * Corners of a triangle.
+     */
+    private static final int TRIANGLE_CORNERS = 3;
+
+    /**
+     * Relative tolerance of the convexity test: a corner is reflex when its turn goes against the polygon
+     * normal by more than this fraction of the product of the lengths involved.
+     */
+    private static final double RELATIVE_TOLERANCE = 1e-9;
+
+    /**
+     * Triangulator of concave polygons, created the first time it is needed.
+     */
+    private FaceTriangulator concaveTriangulator;
+
+    /**
+     * Creates a triangulator.
+     */
+<span class="fc" id="L74">    PolygonTriangulator() {</span>
+        // nothing to initialise: the concave triangulator is created on demand
+<span class="fc" id="L76">    }</span>
+
+    /**
+     * Triangulates a polygon. Concave polygons with more than {@value #MAX_CONCAVE_CORNERS} corners become a fan.
+     *
+     * @param coords  coordinates (x, y, z) of each corner, in boundary order.
+     * @param corners number of corners of the polygon, at least 3.
+     * @param result  array where the corner indices (0 to {@code corners - 1}) of the triangles are written, 3 for
+     *                each triangle; it must have room for {@code 3 * (corners - 2)} values.
+     * @return number of triangles, which is {@code corners - 2}.
+     * @throws IllegalArgumentException if there are fewer than 3 corners or the arrays are too short.
+     */
+    int triangulate(final float[] coords, final int corners, final int[] result) {
+<span class="fc bfc" id="L89" title="All 2 branches covered.">        if (corners &lt; TRIANGLE_CORNERS) {</span>
+<span class="fc" id="L90">            throw new IllegalArgumentException(&quot;a polygon needs at least 3 corners&quot;);</span>
+        }
+<span class="fc" id="L92">        final var triangles = corners - 2;</span>
+<span class="fc bfc" id="L93" title="All 4 branches covered.">        if (coords.length &lt; corners * COMPONENTS || result.length &lt; triangles * TRIANGLE_CORNERS) {</span>
+<span class="fc" id="L94">            throw new IllegalArgumentException(&quot;arrays are too short&quot;);</span>
+        }
+
+<span class="fc bfc" id="L97" title="All 2 branches covered.">        if (corners == TRIANGLE_CORNERS) {</span>
+<span class="fc" id="L98">            result[0] = 0;</span>
+<span class="fc" id="L99">            result[1] = 1;</span>
+<span class="fc" id="L100">            result[2] = 2;</span>
+<span class="fc" id="L101">            return 1;</span>
+        }
+<span class="fc bfc" id="L103" title="All 2 branches covered.">        if (corners &gt; MAX_CONCAVE_CORNERS) {</span>
+            // too large for ear clipping: a fan is the result whether the polygon is convex or not
+<span class="fc" id="L105">            fan(corners, result);</span>
+<span class="fc" id="L106">            return triangles;</span>
+        }
+
+        // Newell's area vector of the polygon
+<span class="fc" id="L110">        var nx = 0.0;</span>
+<span class="fc" id="L111">        var ny = 0.0;</span>
+<span class="fc" id="L112">        var nz = 0.0;</span>
+<span class="fc bfc" id="L113" title="All 2 branches covered.">        for (var i = 0; i &lt; corners; i++) {</span>
+<span class="fc" id="L114">            final var a = i * COMPONENTS;</span>
+<span class="fc bfc" id="L115" title="All 2 branches covered.">            final var b = (i + 1 == corners ? 0 : i + 1) * COMPONENTS;</span>
+<span class="fc" id="L116">            final double ax = coords[a];</span>
+<span class="fc" id="L117">            final double ay = coords[a + 1];</span>
+<span class="fc" id="L118">            final double az = coords[a + 2];</span>
+<span class="fc" id="L119">            final double bx = coords[b];</span>
+<span class="fc" id="L120">            final double by = coords[b + 1];</span>
+<span class="fc" id="L121">            final double bz = coords[b + 2];</span>
+<span class="fc" id="L122">            nx += (ay - by) * (az + bz);</span>
+<span class="fc" id="L123">            ny += (az - bz) * (ax + bx);</span>
+<span class="fc" id="L124">            nz += (ax - bx) * (ay + by);</span>
+        }
+<span class="fc" id="L126">        final var normalLength = Math.sqrt(nx * nx + ny * ny + nz * nz);</span>
+
+<span class="fc bfc" id="L128" title="All 4 branches covered.">        if (normalLength == 0.0 || isConvex(coords, corners, nx, ny, nz, normalLength)) {</span>
+<span class="fc" id="L129">            fan(corners, result);</span>
+<span class="fc" id="L130">            return triangles;</span>
+        }
+
+<span class="pc bpc" id="L133" title="1 of 2 branches missed.">        if (!triangulateConcave(coords, corners, result, nx, ny, nz)) {</span>
+<span class="nc" id="L134">            fan(corners, result);</span>
+        }
+<span class="fc" id="L136">        return triangles;</span>
+    }
+
+    /**
+     * Checks whether all the corners turn to the side of the area vector (collinear corners are accepted).
+     *
+     * @param coords       coordinates of the corners.
+     * @param corners      number of corners.
+     * @param nx           x of the area vector.
+     * @param ny           y of the area vector.
+     * @param nz           z of the area vector.
+     * @param normalLength length of the area vector.
+     * @return true if the polygon is convex.
+     */
+    private static boolean isConvex(final float[] coords, final int corners, final double nx, final double ny,
+                                    final double nz, final double normalLength) {
+<span class="fc bfc" id="L152" title="All 2 branches covered.">        for (var i = 0; i &lt; corners; i++) {</span>
+<span class="fc bfc" id="L153" title="All 2 branches covered.">            final var p = (i == 0 ? corners - 1 : i - 1) * COMPONENTS;</span>
+<span class="fc" id="L154">            final var c = i * COMPONENTS;</span>
+<span class="fc bfc" id="L155" title="All 2 branches covered.">            final var n = (i + 1 == corners ? 0 : i + 1) * COMPONENTS;</span>
+<span class="fc" id="L156">            final double e1x = coords[c] - coords[p];</span>
+<span class="fc" id="L157">            final double e1y = coords[c + 1] - coords[p + 1];</span>
+<span class="fc" id="L158">            final double e1z = coords[c + 2] - coords[p + 2];</span>
+<span class="fc" id="L159">            final double e2x = coords[n] - coords[c];</span>
+<span class="fc" id="L160">            final double e2y = coords[n + 1] - coords[c + 1];</span>
+<span class="fc" id="L161">            final double e2z = coords[n + 2] - coords[c + 2];</span>
+<span class="fc" id="L162">            final var cx = e1y * e2z - e1z * e2y;</span>
+<span class="fc" id="L163">            final var cy = e1z * e2x - e1x * e2z;</span>
+<span class="fc" id="L164">            final var cz = e1x * e2y - e1y * e2x;</span>
+<span class="fc" id="L165">            final var dot = cx * nx + cy * ny + cz * nz;</span>
+<span class="fc" id="L166">            final var scale = Math.sqrt(cx * cx + cy * cy + cz * cz) * normalLength;</span>
+<span class="fc bfc" id="L167" title="All 2 branches covered.">            if (dot &lt; -RELATIVE_TOLERANCE * scale) {</span>
+<span class="fc" id="L168">                return false;</span>
+            }
+        }
+<span class="fc" id="L171">        return true;</span>
+    }
+
+    /**
+     * Triangulates a concave polygon using the geometry library.
+     *
+     * @param coords  coordinates of the corners.
+     * @param corners number of corners.
+     * @param result  array where triangles are written.
+     * @param nx      x of the area vector.
+     * @param ny      y of the area vector.
+     * @param nz      z of the area vector.
+     * @return true if the polygon was triangulated into {@code corners - 2} triangles, false when a fan must be used.
+     */
+    private boolean triangulateConcave(final float[] coords, final int corners, final int[] result,
+                                       final double nx, final double ny, final double nz) {
+        try {
+<span class="fc bfc" id="L188" title="All 2 branches covered.">            if (concaveTriangulator == null) {</span>
+<span class="fc" id="L189">                concaveTriangulator = new FaceTriangulator(Triangulator3D.DEFAULT_TRIANGULATOR_METHOD);</span>
+            }
+<span class="fc" id="L191">            final var points = new ArrayList&lt;Point3D&gt;(corners);</span>
+<span class="fc bfc" id="L192" title="All 2 branches covered.">            for (var i = 0; i &lt; corners; i++) {</span>
+<span class="fc" id="L193">                final var c = i * COMPONENTS;</span>
+<span class="fc" id="L194">                points.add(new InhomogeneousPoint3D(coords[c], coords[c + 1], coords[c + 2]));</span>
+            }
+<span class="fc" id="L196">            final var indices = concaveTriangulator.triangulate(points);</span>
+<span class="pc bpc" id="L197" title="1 of 2 branches missed.">            if (indices.size() != corners - 2) {</span>
+<span class="nc" id="L198">                return false;</span>
+            }
+
+<span class="fc" id="L201">            var pos = 0;</span>
+<span class="fc bfc" id="L202" title="All 2 branches covered.">            for (final var triangle : indices) {</span>
+<span class="fc" id="L203">                final var a = triangle[0];</span>
+<span class="fc" id="L204">                var b = triangle[1];</span>
+<span class="fc" id="L205">                var c = triangle[2];</span>
+<span class="pc bpc" id="L206" title="6 of 12 branches missed.">                if (a &lt; 0 || b &lt; 0 || c &lt; 0 || a &gt;= corners || b &gt;= corners || c &gt;= corners) {</span>
+<span class="nc" id="L207">                    return false;</span>
+                }
+                // keep the winding of the polygon
+<span class="fc" id="L210">                final var ia = a * COMPONENTS;</span>
+<span class="fc" id="L211">                final var ib = b * COMPONENTS;</span>
+<span class="fc" id="L212">                final var ic = c * COMPONENTS;</span>
+<span class="fc" id="L213">                final double e1x = coords[ib] - coords[ia];</span>
+<span class="fc" id="L214">                final double e1y = coords[ib + 1] - coords[ia + 1];</span>
+<span class="fc" id="L215">                final double e1z = coords[ib + 2] - coords[ia + 2];</span>
+<span class="fc" id="L216">                final double e2x = coords[ic] - coords[ia];</span>
+<span class="fc" id="L217">                final double e2y = coords[ic + 1] - coords[ia + 1];</span>
+<span class="fc" id="L218">                final double e2z = coords[ic + 2] - coords[ia + 2];</span>
+<span class="fc" id="L219">                final var dot = (e1y * e2z - e1z * e2y) * nx + (e1z * e2x - e1x * e2z) * ny</span>
+                        + (e1x * e2y - e1y * e2x) * nz;
+<span class="pc bpc" id="L221" title="1 of 2 branches missed.">                if (dot &lt; 0.0) {</span>
+<span class="nc" id="L222">                    final var tmp = b;</span>
+<span class="nc" id="L223">                    b = c;</span>
+<span class="nc" id="L224">                    c = tmp;</span>
+                }
+<span class="fc" id="L226">                result[pos++] = a;</span>
+<span class="fc" id="L227">                result[pos++] = b;</span>
+<span class="fc" id="L228">                result[pos++] = c;</span>
+<span class="fc" id="L229">            }</span>
+<span class="fc" id="L230">            return true;</span>
+<span class="nc" id="L231">        } catch (final TriangulatorException | RuntimeException e) {</span>
+<span class="nc" id="L232">            return false;</span>
+        }
+    }
+
+    /**
+     * Writes a fan around corner 0.
+     *
+     * @param corners number of corners.
+     * @param result  array where triangles are written.
+     */
+    private static void fan(final int corners, final int[] result) {
+<span class="fc" id="L243">        var pos = 0;</span>
+<span class="fc bfc" id="L244" title="All 2 branches covered.">        for (var i = 1; i &lt; corners - 1; i++) {</span>
+<span class="fc" id="L245">            result[pos++] = 0;</span>
+<span class="fc" id="L246">            result[pos++] = i;</span>
+<span class="fc" id="L247">            result[pos++] = i + 1;</span>
+        }
+<span class="fc" id="L249">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,216 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ChunkRestager.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">ChunkRestager.java</span></div><h1>ChunkRestager.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.MorphTarget;
+import com.irurueta.geometry.io.VertexAttribute;
+import java.io.IOException;
+import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Writes the arrays of a chunk held in the heap to a {@link ChunkStaging}, so that a {@link ChunkSplitter} can divide
+ * it. It is needed for a chunk that fits in the limit of vertices but uses more joints than the limit, when the
+ * document it comes from cannot be read again cheaply.
+ */
+public final class ChunkRestager {
+
+    /**
+     * Number of coordinates of a vertex.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * Number of texture coordinates of a vertex.
+     */
+    private static final int UV = 2;
+
+    /**
+     * Constructor.
+     * Prevents instantiation.
+     */
+    private ChunkRestager() {
+    }
+
+    /**
+     * Writes a chunk to the staging file, replacing its contents, and describes it. The chunk is not modified. Its
+     * bounding box is not stored, so that it is computed from the vertices of each piece. The arrays of the result
+     * are in little-endian and can be read once a file access of the staging is opened.
+     *
+     * @param chunk   chunk to be written, whose arrays must be consistent with each other.
+     * @param node    index of the node of the chunk.
+     * @param skin    index of the skin of the chunk.
+     * @param staging staging file.
+     * @return description of the staged chunk and of its animation data.
+     * @throws IOException if an I/O error occurs.
+     */
+    public static Restaged restage(final DataChunk chunk, final int node, final int skin,
+                                   final ChunkStaging staging) throws IOException {
+<span class="fc" id="L64">        staging.begin();</span>
+<span class="fc" id="L65">        final var positions = chunk.getVerticesCoordinatesData();</span>
+<span class="fc" id="L66">        final var indices = chunk.getIndicesData();</span>
+<span class="fc" id="L67">        final var colorComponents = chunk.getColorComponents();</span>
+<span class="fc" id="L68">        final var stored = new ChunkSplitter.StoredChunk(chunk.getMaterial(), null, chunk.getPrimitiveType(),</span>
+<span class="fc bfc" id="L69" title="All 4 branches covered.">                positions == null ? 0 : positions.length / XYZ, indices == null ? 0 : indices.length,</span>
+<span class="fc" id="L70">                ByteOrder.LITTLE_ENDIAN, floats(staging, positions, XYZ),</span>
+<span class="fc" id="L71">                bytes(staging, chunk.getColorData(), colorComponents), ints(staging, indices),</span>
+<span class="fc" id="L72">                floats(staging, chunk.getTextureCoordinatesData(), UV),</span>
+<span class="fc" id="L73">                floats(staging, chunk.getNormalsData(), XYZ), chunk.getName(), chunk.getTransform(),</span>
+<span class="fc" id="L74">                floats(staging, chunk.getSecondTextureCoordinatesData(), UV),</span>
+<span class="fc" id="L75">                floats(staging, chunk.getFloatColorData(), colorComponents),</span>
+<span class="fc" id="L76">                attributes(staging, chunk.getVertexAttributes()));</span>
+
+<span class="fc" id="L78">        final var influences = chunk.getInfluencesPerVertex();</span>
+<span class="fc" id="L79">        final var joints = chunk.getJointIndicesData();</span>
+<span class="fc" id="L80">        final var weights = chunk.getJointWeightsData();</span>
+<span class="fc bfc" id="L81" title="All 4 branches covered.">        final var skinned = joints != null &amp;&amp; weights != null;</span>
+<span class="fc" id="L82">        final var animation = new StoredAnimation(node, skin, chunk.getJointPalette(),</span>
+<span class="fc bfc" id="L83" title="All 2 branches covered.">                skinned ? shorts(staging, joints, influences) : null,</span>
+<span class="fc bfc" id="L84" title="All 2 branches covered.">                skinned ? floats(staging, weights, influences) : null,</span>
+<span class="fc" id="L85">                morphTargets(staging, chunk.getMorphTargets()));</span>
+<span class="fc" id="L86">        staging.end();</span>
+<span class="fc" id="L87">        return new Restaged(stored, animation);</span>
+    }
+
+    /**
+     * Writes an array of floats.
+     *
+     * @param staging    staging file.
+     * @param values     values, or null.
+     * @param components values of each element.
+     * @return location of the array, or null if there are no values.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static ChunkSplitter.StoredArray floats(final ChunkStaging staging, final float[] values,
+                                                    final int components) throws IOException {
+<span class="fc bfc" id="L101" title="All 2 branches covered.">        if (values == null) {</span>
+<span class="fc" id="L102">            return null;</span>
+        }
+<span class="fc" id="L104">        final var offset = staging.position();</span>
+<span class="fc bfc" id="L105" title="All 2 branches covered.">        for (final var value : values) {</span>
+<span class="fc" id="L106">            staging.putFloat(value);</span>
+        }
+<span class="fc" id="L108">        return new ChunkSplitter.StoredArray(offset, Float.BYTES, components, values.length);</span>
+    }
+
+    /**
+     * Writes the indices.
+     *
+     * @param staging staging file.
+     * @param values  indices, or null.
+     * @return location of the array, or null if there are no indices.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static ChunkSplitter.StoredArray ints(final ChunkStaging staging, final int[] values)
+            throws IOException {
+<span class="fc bfc" id="L121" title="All 2 branches covered.">        if (values == null) {</span>
+<span class="fc" id="L122">            return null;</span>
+        }
+<span class="fc" id="L124">        final var offset = staging.position();</span>
+<span class="fc bfc" id="L125" title="All 2 branches covered.">        for (final var value : values) {</span>
+<span class="fc" id="L126">            staging.putInt(value);</span>
+        }
+<span class="fc" id="L128">        return new ChunkSplitter.StoredArray(offset, Integer.BYTES, 1, values.length);</span>
+    }
+
+    /**
+     * Writes an array of unsigned shorts.
+     *
+     * @param staging    staging file.
+     * @param values     values.
+     * @param components values of each element.
+     * @return location of the array.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static ChunkSplitter.StoredArray shorts(final ChunkStaging staging, final short[] values,
+                                                    final int components) throws IOException {
+<span class="fc" id="L142">        final var offset = staging.position();</span>
+<span class="fc bfc" id="L143" title="All 2 branches covered.">        for (final var value : values) {</span>
+<span class="fc" id="L144">            staging.putShort(value);</span>
+        }
+<span class="fc" id="L146">        return new ChunkSplitter.StoredArray(offset, Short.BYTES, components, values.length);</span>
+    }
+
+    /**
+     * Writes an array of unsigned bytes.
+     *
+     * @param staging    staging file.
+     * @param values     values from 0 to 255, or null.
+     * @param components values of each element.
+     * @return location of the array, or null if there are no values.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static ChunkSplitter.StoredArray bytes(final ChunkStaging staging, final short[] values,
+                                                   final int components) throws IOException {
+<span class="fc bfc" id="L160" title="All 2 branches covered.">        if (values == null) {</span>
+<span class="fc" id="L161">            return null;</span>
+        }
+<span class="fc" id="L163">        final var offset = staging.position();</span>
+<span class="fc bfc" id="L164" title="All 2 branches covered.">        for (final var value : values) {</span>
+<span class="fc" id="L165">            staging.putByte(value);</span>
+        }
+<span class="fc" id="L167">        return new ChunkSplitter.StoredArray(offset, Byte.BYTES, components, values.length);</span>
+    }
+
+    /**
+     * Writes the extra attributes.
+     *
+     * @param staging    staging file.
+     * @param attributes attributes of the chunk.
+     * @return locations of the attributes, in the same order.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static List&lt;ChunkSplitter.StoredAttribute&gt; attributes(
+            final ChunkStaging staging, final List&lt;VertexAttribute&gt; attributes) throws IOException {
+<span class="fc" id="L180">        final var result = new ArrayList&lt;ChunkSplitter.StoredAttribute&gt;(attributes.size());</span>
+<span class="fc bfc" id="L181" title="All 2 branches covered.">        for (final var attribute : attributes) {</span>
+<span class="fc" id="L182">            result.add(new ChunkSplitter.StoredAttribute(attribute.getName(),</span>
+<span class="fc" id="L183">                    floats(staging, attribute.getValues(), attribute.getComponents())));</span>
+<span class="fc" id="L184">        }</span>
+<span class="fc" id="L185">        return result;</span>
+    }
+
+    /**
+     * Writes the morph targets.
+     *
+     * @param staging staging file.
+     * @param targets morph targets of the chunk.
+     * @return locations of the morph targets, in the same order.
+     * @throws IOException if an I/O error occurs.
+     */
+    private static List&lt;ChunkSplitter.StoredMorphTarget&gt; morphTargets(
+            final ChunkStaging staging, final List&lt;MorphTarget&gt; targets) throws IOException {
+<span class="fc" id="L198">        final var result = new ArrayList&lt;ChunkSplitter.StoredMorphTarget&gt;(targets.size());</span>
+<span class="fc bfc" id="L199" title="All 2 branches covered.">        for (final var target : targets) {</span>
+<span class="fc" id="L200">            result.add(new ChunkSplitter.StoredMorphTarget(target.getName(), target.getDefaultWeight(),</span>
+<span class="fc" id="L201">                    floats(staging, target.getPositionDeltas(), XYZ),</span>
+<span class="fc" id="L202">                    floats(staging, target.getNormalDeltas(), XYZ)));</span>
+<span class="fc" id="L203">        }</span>
+<span class="fc" id="L204">        return result;</span>
+    }
+
+    /**
+     * Description of a chunk written to a staging file.
+     *
+     * @param chunk     description of the chunk.
+     * @param animation description of its animation data.
+     */
+<span class="fc" id="L213">    public record Restaged(ChunkSplitter.StoredChunk chunk, StoredAnimation animation) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

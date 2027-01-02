@@ -1,0 +1,230 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>BinaryV3ChunkAnimationWriter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.binary</a> &gt; <span class="el_source">BinaryV3ChunkAnimationWriter.java</span></div><h1>BinaryV3ChunkAnimationWriter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.binary;
+
+import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.MorphTarget;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Builds the arrays that store the animation data of a chunk in a binary v3 file: its node and skin, joint palette,
+ * influences and morph targets. {@link BinaryV3Writer} lays them out and writes them with the other arrays of the
+ * chunk.
+ */
+final class BinaryV3ChunkAnimationWriter {
+
+    /**
+     * Number of coordinates of a delta of a morph target.
+     */
+    private static final int XYZ = 3;
+
+    /**
+     * Number of references of a chunk: node and skin.
+     */
+    private static final int REFERENCES = 2;
+
+    /**
+     * Maximum value of an unsigned short.
+     */
+    private static final int MAX_UNSIGNED_SHORT = 0xffff;
+
+    /**
+     * Constructor.
+     * Prevents instantiation.
+     */
+    private BinaryV3ChunkAnimationWriter() {
+    }
+
+    /**
+     * Gets the arrays of the animation data of a chunk, in the order of their semantics.
+     *
+     * @param writer      writer used by the content of the arrays.
+     * @param chunk       chunk, whose arrays must be consistent with each other.
+     * @param node        index of the node of the chunk, or -1.
+     * @param skin        index of the skin of the chunk, or -1.
+     * @param vertexCount number of vertices of the chunk.
+     * @param order       byte order of the file.
+     * @return arrays to write, which is empty for a chunk without animation data.
+     * @throws GeometryDataException if a value of the joint palette does not fit in an unsigned short.
+     */
+    static List&lt;Array&gt; arraysOf(
+            final BinaryV3Writer writer, final DataChunk chunk, final int node, final int skin,
+            final int vertexCount, final ByteOrder order) throws GeometryDataException {
+<span class="fc" id="L72">        final var result = new ArrayList&lt;Array&gt;();</span>
+<span class="fc bfc" id="L73" title="All 4 branches covered.">        if (node &gt;= 0 || skin &gt;= 0) {</span>
+<span class="fc" id="L74">            result.add(new Array(BinaryV3Format.SEMANTIC_SCENE_REFERENCES, BinaryV3Format.TYPE_INT, REFERENCES, 1,</span>
+                    (long) REFERENCES * Integer.BYTES, () -&gt; {
+<span class="fc" id="L76">                        writer.putInt(node);</span>
+<span class="fc" id="L77">                        writer.putInt(skin);</span>
+<span class="fc" id="L78">                    }));</span>
+        }
+<span class="fc" id="L80">        final var palette = chunk.getJointPalette();</span>
+<span class="fc bfc" id="L81" title="All 2 branches covered.">        if (palette != null) {</span>
+<span class="fc" id="L82">            checkPalette(palette);</span>
+<span class="fc" id="L83">            result.add(new Array(BinaryV3Format.SEMANTIC_JOINT_PALETTE, BinaryV3Format.TYPE_UNSIGNED_SHORT, 1,</span>
+                    palette.length, (long) palette.length * Short.BYTES, () -&gt; {
+<span class="fc bfc" id="L85" title="All 2 branches covered.">                        for (final var joint : palette) {</span>
+<span class="fc" id="L86">                            writer.putShort((short) joint);</span>
+                        }
+<span class="fc" id="L88">                    }));</span>
+        }
+<span class="fc" id="L90">        final var joints = chunk.getJointIndicesData();</span>
+<span class="fc" id="L91">        final var weights = chunk.getJointWeightsData();</span>
+<span class="pc bpc" id="L92" title="1 of 4 branches missed.">        if (joints != null &amp;&amp; weights != null) {</span>
+<span class="fc" id="L93">            final var influences = chunk.getInfluencesPerVertex();</span>
+<span class="fc" id="L94">            result.add(new Array(BinaryV3Format.SEMANTIC_JOINT_INDICES, BinaryV3Format.TYPE_UNSIGNED_SHORT,</span>
+                    influences, vertexCount, (long) joints.length * Short.BYTES, () -&gt; {
+<span class="fc bfc" id="L96" title="All 2 branches covered.">                        for (final var joint : joints) {</span>
+<span class="fc" id="L97">                            writer.putShort(joint);</span>
+                        }
+<span class="fc" id="L99">                    }));</span>
+<span class="fc" id="L100">            result.add(new Array(BinaryV3Format.SEMANTIC_JOINT_WEIGHTS, BinaryV3Format.TYPE_FLOAT, influences,</span>
+<span class="fc" id="L101">                    vertexCount, (long) weights.length * Float.BYTES, () -&gt; writer.writeFloats(weights)));</span>
+        }
+<span class="fc" id="L103">        addMorphTargets(result, writer, chunk.getMorphTargets(), vertexCount, order);</span>
+<span class="fc" id="L104">        return result;</span>
+    }
+
+    /**
+     * Adds the description of the morph targets, followed by the deltas of the positions of those that have them and
+     * the deltas of the normals of those that have them.
+     *
+     * @param result      list where the arrays are added.
+     * @param writer      writer used by the content of the arrays.
+     * @param targets     morph targets.
+     * @param vertexCount number of vertices of the chunk.
+     * @param order       byte order of the file.
+     */
+    private static void addMorphTargets(
+            final List&lt;Array&gt; result, final BinaryV3Writer writer, final List&lt;MorphTarget&gt; targets,
+            final int vertexCount, final ByteOrder order) {
+<span class="fc bfc" id="L120" title="All 2 branches covered.">        if (targets.isEmpty()) {</span>
+<span class="fc" id="L121">            return;</span>
+        }
+<span class="fc" id="L123">        final var description = describe(targets, order);</span>
+<span class="fc" id="L124">        result.add(new Array(BinaryV3Format.SEMANTIC_MORPH_TARGETS, BinaryV3Format.TYPE_UNSIGNED_BYTE, 1,</span>
+<span class="fc" id="L125">                description.length, description.length, () -&gt; writer.writeBytes(description)));</span>
+<span class="fc bfc" id="L126" title="All 2 branches covered.">        for (final var target : targets) {</span>
+<span class="fc" id="L127">            addDeltas(result, writer, BinaryV3Format.SEMANTIC_MORPH_POSITIONS, target.getPositionDeltas(),</span>
+                    vertexCount);
+<span class="fc" id="L129">        }</span>
+<span class="fc bfc" id="L130" title="All 2 branches covered.">        for (final var target : targets) {</span>
+<span class="fc" id="L131">            addDeltas(result, writer, BinaryV3Format.SEMANTIC_MORPH_NORMALS, target.getNormalDeltas(), vertexCount);</span>
+<span class="fc" id="L132">        }</span>
+<span class="fc" id="L133">    }</span>
+
+    /**
+     * Adds an array of deltas of a morph target, if the target has it.
+     *
+     * @param result      list where the array is added.
+     * @param writer      writer used by the content of the array.
+     * @param semantic    semantic of the array.
+     * @param deltas      deltas, or null.
+     * @param vertexCount number of vertices of the chunk.
+     */
+    private static void addDeltas(
+            final List&lt;Array&gt; result, final BinaryV3Writer writer, final int semantic, final float[] deltas,
+            final int vertexCount) {
+<span class="fc bfc" id="L147" title="All 2 branches covered.">        if (deltas != null) {</span>
+<span class="fc" id="L148">            result.add(new Array(semantic, BinaryV3Format.TYPE_FLOAT, XYZ, vertexCount,</span>
+<span class="fc" id="L149">                    (long) deltas.length * Float.BYTES, () -&gt; writer.writeFloats(deltas)));</span>
+        }
+<span class="fc" id="L151">    }</span>
+
+    /**
+     * Encodes the description of the morph targets: their number and a reserved 32-bit value, and then for each one
+     * its default weight, its flags and its name, padded to the alignment of the format.
+     *
+     * @param targets morph targets.
+     * @param order   byte order of the file.
+     * @return bytes of the description.
+     */
+    private static byte[] describe(final List&lt;MorphTarget&gt; targets, final ByteOrder order) {
+<span class="fc" id="L162">        final var names = new ArrayList&lt;byte[]&gt;(targets.size());</span>
+<span class="fc" id="L163">        var size = BinaryV3Format.MORPH_DESCRIPTION_HEADER_SIZE;</span>
+<span class="fc bfc" id="L164" title="All 2 branches covered.">        for (final var target : targets) {</span>
+<span class="fc bfc" id="L165" title="All 2 branches covered.">            final var name = target.getName() != null ? target.getName().getBytes(StandardCharsets.UTF_8) : null;</span>
+<span class="fc" id="L166">            names.add(name);</span>
+<span class="fc" id="L167">            size += (int) BinaryV3Format.align(BinaryV3Format.MORPH_TARGET_HEADER_SIZE</span>
+<span class="fc bfc" id="L168" title="All 2 branches covered.">                    + (long) (name != null ? name.length : 0));</span>
+<span class="fc" id="L169">        }</span>
+<span class="fc" id="L170">        final var buffer = ByteBuffer.allocate(size).order(order);</span>
+<span class="fc" id="L171">        buffer.putInt(targets.size());</span>
+<span class="fc" id="L172">        buffer.putInt(0);</span>
+<span class="fc bfc" id="L173" title="All 2 branches covered.">        for (var i = 0; i &lt; targets.size(); i++) {</span>
+<span class="fc" id="L174">            final var target = targets.get(i);</span>
+<span class="fc" id="L175">            final var name = names.get(i);</span>
+<span class="fc" id="L176">            buffer.putDouble(target.getDefaultWeight());</span>
+<span class="fc bfc" id="L177" title="All 2 branches covered.">            buffer.putInt((target.getPositionDeltas() != null ? BinaryV3Format.MORPH_FLAG_POSITIONS : 0)</span>
+<span class="fc bfc" id="L178" title="All 2 branches covered.">                    | (target.getNormalDeltas() != null ? BinaryV3Format.MORPH_FLAG_NORMALS : 0));</span>
+<span class="fc bfc" id="L179" title="All 2 branches covered.">            buffer.putInt(name != null ? name.length : BinaryV3Format.NULL_STRING_LENGTH);</span>
+<span class="fc bfc" id="L180" title="All 2 branches covered.">            if (name != null) {</span>
+<span class="fc" id="L181">                buffer.put(name);</span>
+<span class="fc" id="L182">                buffer.position((int) BinaryV3Format.align(buffer.position()));</span>
+            }
+        }
+<span class="fc" id="L185">        return buffer.array();</span>
+    }
+
+    /**
+     * Checks that every value of a joint palette can be stored as an unsigned short.
+     *
+     * @param palette joint palette.
+     * @throws GeometryDataException if a value is negative or greater than 65535.
+     */
+    private static void checkPalette(final int[] palette) throws GeometryDataException {
+<span class="fc bfc" id="L195" title="All 2 branches covered.">        for (final var joint : palette) {</span>
+<span class="fc bfc" id="L196" title="All 4 branches covered.">            if (joint &lt; 0 || joint &gt; MAX_UNSIGNED_SHORT) {</span>
+<span class="fc" id="L197">                throw new GeometryDataException(&quot;The joint &quot; + joint + &quot; of a joint palette does not fit in an &quot;</span>
+                        + &quot;unsigned short&quot;);
+            }
+        }
+<span class="fc" id="L201">    }</span>
+
+    /**
+     * Writes the values of an array.
+     */
+    @FunctionalInterface
+    interface Content {
+
+        /**
+         * Writes the values.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        void write() throws IOException;
+    }
+
+    /**
+     * Array of the animation data of a chunk.
+     *
+     * @param semantic   semantic of the array.
+     * @param type       component type.
+     * @param components components per element.
+     * @param count      number of elements.
+     * @param size       size of the array in bytes.
+     * @param content    writer of the values.
+     */
+<span class="fc" id="L227">    record Array(int semantic, int type, int components, int count, long size, Content content) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

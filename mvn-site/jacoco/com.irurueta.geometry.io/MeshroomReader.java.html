@@ -1,0 +1,1868 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>MeshroomReader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">MeshroomReader.java</span></div><h1>MeshroomReader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.algebra.Matrix;
+import com.irurueta.algebra.WrongSizeException;
+import com.irurueta.geometry.InhomogeneousPoint3D;
+import com.irurueta.geometry.InvalidRotationMatrixException;
+import com.irurueta.geometry.MatrixRotation3D;
+import com.irurueta.geometry.PinholeCameraIntrinsicParameters;
+import com.irurueta.geometry.Quaternion;
+import com.irurueta.geometry.distortion.BrownConradyDistortion;
+import com.irurueta.geometry.distortion.Distortion;
+import com.irurueta.geometry.distortion.KannalaBrandtDistortion;
+import com.irurueta.geometry.distortion.RadialDistortion;
+import com.irurueta.geometry.io.internal.json.JsonParser;
+import com.irurueta.geometry.io.internal.sfm.SfMFormat;
+import java.io.Closeable;
+import java.io.File;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Reads the Meshroom / AliceVision structure-from-motion files ({@code cameras.sfm}, {@code sfm.json} and other
+ * {@code .sfm} or {@code .json} files of the same layout), built on {@link JsonParser}.
+ * &lt;p&gt;
+ * The document is a JSON object with the members {@code version}, {@code views}, {@code intrinsics}, {@code poses}
+ * and {@code structure}, in any order (and others that are ignored). Numbers are often written as JSON strings
+ * by AliceVision, and both forms are accepted. A first pass over the top-level object, which also validates the
+ * whole document, stores the {@code long} position of each of the four arrays; cameras, images and points are then
+ * read from those positions with their own file access, so memory does not depend on the number of landmarks nor of
+ * observations. Only the poses are kept in a map while images are read (one small entry per image).
+ * &lt;p&gt;
+ * Mapping to the API:
+ * &lt;ul&gt;
+ * &lt;li&gt;Cameras come from {@code intrinsics} (the camera id is {@code intrinsicId}; the size from {@code width} and
+ * {@code height}). The focal length is {@code pxFocalLength} (pixels; a scalar or {@code [fx, fy]}) when present,
+ * otherwise {@code focalLength} (millimetres) times {@code width / sensorWidth}; {@code fy} is {@code fx} divided
+ * by {@code pixelRatio} (1 if absent) when only one focal length is given. The principal point
+ * ({@code principalPoint}, in pixels) is an offset from the center of the image when {@code version} is 1.2 or
+ * later or absent, and an absolute position before that (a value of more than a quarter of the image is always
+ * taken as an absolute position); without it, it is the center of the image. Types
+ * {@code pinhole} (no distortion), {@code radial1} ({@link RadialDistortion} with {@code k1}), {@code radial3}
+ * ({@link BrownConradyDistortion} with {@code k1, k2, k3} and no tangential terms, because {@link RadialDistortion}
+ * only has two terms), {@code brown} ({@link BrownConradyDistortion}; AliceVision orders its parameters
+ * {@code k1, k2, k3, t1, t2}) and {@code fisheye4} ({@link KannalaBrandtDistortion}) are representable when a focal
+ * length is known. Any other type ({@code equidistant}, {@code equidistant_r3}, {@code 3deanamorphic4}...) keeps
+ * its name and is not representable. The raw parameters of every camera are the {@code distortionParams}.&lt;/li&gt;
+ * &lt;li&gt;Images come from {@code views} (the image id is {@code viewId}, the name is {@code path} as stored)
+ * joined with {@code poses} by {@code poseId} (the {@code viewId} when the view has no {@code poseId}). Views whose
+ * pose is not in {@code poses} are left out. The pose of AliceVision is a world-to-camera rotation
+ * (stored column-major, 9 values) and the camera center, with the camera looking along +z and y down, as the
+ * API.&lt;/li&gt;
+ * &lt;li&gt;Points come from {@code structure}: {@code landmarkId}, {@code color}, {@code X} and the observations
+ * ({@code observationId}, the id of the view, {@code featureId} and {@code x}). Pixels are used as stored.&lt;/li&gt;
+ * &lt;/ul&gt;
+ * &lt;p&gt;
+ * {@link #read()} returns the sparse points as points chunks with colours and the attribute
+ * {@link #TRACK_LENGTH_ATTRIBUTE} (Meshroom stores no reprojection error). {@link #tracks()} returns the same
+ * landmarks with their observations. A file without {@code structure} (such as {@code cameras.sfm}) has no points.
+ * Meshroom stores observations per landmark, so {@link #images()} returns images without observations
+ * ({@link #hasImageObservations()} is false). A far origin is subtracted from the coordinates of {@link #read()}.
+ * A malformed document is a {@link GeometryDataException} with the byte position of the error.
+ * &lt;p&gt;
+ * This class is needed because neither {@code irurueta-geometry} nor the JDK read these files.
+ */
+public class MeshroomReader extends SfMReader {
+
+    /**
+     * Progress that must be made between notifications to the listener.
+     */
+    public static final float PROGRESS_DELTA = 0.01f;
+
+    /**
+     * Name of the member with the version of the document.
+     */
+    static final String KEY_VERSION = &quot;version&quot;;
+
+    /**
+     * Name of the camera of an intrinsic without type.
+     */
+    static final String UNKNOWN_TYPE = &quot;unknown&quot;;
+
+    /**
+     * Name of the member with the identifier of a pose.
+     */
+    private static final String KEY_POSE_ID = &quot;poseId&quot;;
+
+    /**
+     * Name of the member with the rotation of a pose.
+     */
+    private static final String KEY_ROTATION = &quot;rotation&quot;;
+
+    /**
+     * Name of the member with the center of a pose.
+     */
+    private static final String KEY_CENTER = &quot;center&quot;;
+
+    /**
+     * Name of the member with the identifier of an intrinsic.
+     */
+    private static final String KEY_INTRINSIC_ID = &quot;intrinsicId&quot;;
+
+    /**
+     * Name of the member with the principal point of an intrinsic.
+     */
+    private static final String KEY_PRINCIPAL_POINT = &quot;principalPoint&quot;;
+
+    /**
+     * An offset of the principal point larger than the size of the image divided by this value is not taken as an
+     * offset.
+     */
+    private static final double MAX_OFFSET_DIVISOR = 4.0;
+
+    /**
+     * Name of the member with the position of a landmark.
+     */
+    private static final String KEY_POSITION = &quot;X&quot;;
+
+    /**
+     * Name of the member with the colour of a landmark.
+     */
+    private static final String KEY_COLOR = &quot;color&quot;;
+
+    /**
+     * Name of the member with the pixel coordinates of an observation.
+     */
+    private static final String KEY_PIXEL = &quot;x&quot;;
+
+    /**
+     * Number of coordinates and colour components of a point.
+     */
+    private static final int AXES = 3;
+
+    /**
+     * Maximum number of values of an array of numbers.
+     */
+    private static final int MAX_VALUES = 4096;
+
+    /**
+     * Maximum value of a colour component.
+     */
+    private static final int MAX_COLOR = 255;
+
+    /**
+     * Largest error of the rows of a rotation matrix that is accepted.
+     */
+    private static final double ROTATION_THRESHOLD = 1e-3;
+
+    /**
+     * Number of terms of the radial distortion {@code radial1}.
+     */
+    private static final int RADIAL1_TERMS = 1;
+
+    /**
+     * Number of terms of the radial distortion {@code radial3}.
+     */
+    private static final int RADIAL3_TERMS = 3;
+
+    /**
+     * Number of terms of the distortion {@code brown}.
+     */
+    private static final int BROWN_TERMS = 5;
+
+    /**
+     * Number of terms of the distortion {@code fisheye4}.
+     */
+    private static final int FISHEYE4_TERMS = 4;
+
+    /**
+     * Index of the vertical principal point offset or second value of a pair.
+     */
+    private static final int SECOND = 1;
+
+    /**
+     * Number of values of a pair.
+     */
+    private static final int PAIR = 2;
+
+    /**
+     * Index of the first tangential term in the parameters of the distortion {@code brown}.
+     */
+    private static final int BROWN_T1 = 3;
+
+    /**
+     * Index of the second tangential term in the parameters of the distortion {@code brown}.
+     */
+    private static final int BROWN_T2 = 4;
+
+    /**
+     * First version whose principal point is an offset from the center of the image: major.
+     */
+    private static final int OFFSET_MAJOR = 1;
+
+    /**
+     * First version whose principal point is an offset from the center of the image: minor.
+     */
+    private static final int OFFSET_MINOR = 2;
+
+    /**
+     * Number of bytes of the head of the file inspected to validate it.
+     */
+    private static final long VALIDATION_LIMIT = 1_048_576L;
+
+    /**
+     * Number of points between checks of the progress.
+     */
+    private static final int PROGRESS_CHECK_POINTS = 8192;
+
+    /**
+     * Layout of the document, null until scanned.
+     */
+    private Layout layout;
+
+    /**
+     * Number of images, negative until counted.
+     */
+<span class="fc" id="L235">    private long imageCount = -1L;</span>
+
+    /**
+     * Number of points, negative until counted.
+     */
+<span class="fc" id="L240">    private long pointCount = -1L;</span>
+
+    /**
+     * Default constructor.
+     */
+    public MeshroomReader() {
+<span class="fc" id="L246">        super();</span>
+<span class="fc" id="L247">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param maxVerticesInChunk maximum number of points in each chunk.
+     * @throws IllegalArgumentException if the value is less than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
+     */
+    public MeshroomReader(final int maxVerticesInChunk) {
+<span class="fc" id="L256">        super();</span>
+<span class="fc" id="L257">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L258">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f file to be read.
+     * @throws IOException raised if the file does not exist or an I/O exception occurs.
+     */
+    public MeshroomReader(final File f) throws IOException {
+<span class="fc" id="L267">        super(f);</span>
+<span class="fc" id="L268">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                  file to be read.
+     * @param maxVerticesInChunk maximum number of points in each chunk.
+     * @throws IOException              raised if the file does not exist or an I/O exception occurs.
+     * @throws IllegalArgumentException if the value is less than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
+     */
+    public MeshroomReader(final File f, final int maxVerticesInChunk) throws IOException {
+<span class="fc" id="L279">        super(f);</span>
+<span class="fc" id="L280">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L281">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener listener to notify start, end and progress events.
+     */
+    public MeshroomReader(final GeometryReaderListener listener) {
+<span class="fc" id="L289">        super(listener);</span>
+<span class="fc" id="L290">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param listener           listener to notify start, end and progress events.
+     * @param maxVerticesInChunk maximum number of points in each chunk.
+     * @throws IllegalArgumentException if the value is less than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
+     */
+    public MeshroomReader(final GeometryReaderListener listener, final int maxVerticesInChunk) {
+<span class="fc" id="L300">        super(listener);</span>
+<span class="fc" id="L301">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L302">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f        file to be read.
+     * @param listener listener to notify start, end and progress events.
+     * @throws IOException raised if the file does not exist or an I/O exception occurs.
+     */
+    public MeshroomReader(final File f, final GeometryReaderListener listener) throws IOException {
+<span class="fc" id="L312">        super(f, listener);</span>
+<span class="fc" id="L313">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param f                  file to be read.
+     * @param listener           listener to notify start, end and progress events.
+     * @param maxVerticesInChunk maximum number of points in each chunk.
+     * @throws IOException              raised if the file does not exist or an I/O exception occurs.
+     * @throws IllegalArgumentException if the value is less than {@link #MIN_MAX_VERTICES_IN_CHUNK}.
+     */
+    public MeshroomReader(final File f, final GeometryReaderListener listener, final int maxVerticesInChunk)
+            throws IOException {
+<span class="fc" id="L326">        super(f, listener);</span>
+<span class="fc" id="L327">        internalSetMaxVerticesInChunk(maxVerticesInChunk);</span>
+<span class="fc" id="L328">    }</span>
+
+    /**
+     * Sets the file to be read and discards what was read from the previous one.
+     *
+     * @param f file to be read.
+     * @throws LockedException raised if this instance is locked.
+     * @throws IOException     raised if the file does not exist or an I/O exception occurs.
+     */
+    @Override
+    public synchronized void setFile(final File f) throws LockedException, IOException {
+<span class="fc" id="L339">        super.setFile(f);</span>
+<span class="fc" id="L340">        layout = null;</span>
+<span class="fc" id="L341">        imageCount = -1L;</span>
+<span class="fc" id="L342">        pointCount = -1L;</span>
+<span class="fc" id="L343">    }</span>
+
+    /**
+     * Indicates whether this instance has a file to read.
+     *
+     * @return true if a file has been set.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc" id="L352">        return hasFile();</span>
+    }
+
+    /**
+     * Gets the format of the files read by this reader.
+     *
+     * @return {@link GeometryFormat#MESHROOM}.
+     */
+    @Override
+    public GeometryFormat getGeometryFormat() {
+<span class="fc" id="L362">        return GeometryFormat.MESHROOM;</span>
+    }
+
+    /**
+     * Checks that the file is a JSON object with an array member named {@code views}, {@code intrinsics},
+     * {@code poses} or {@code structure}, found within the first mebibyte of the document. The rest of the document
+     * is not validated until it is read.
+     *
+     * @return true if the file looks like a Meshroom SfM file.
+     * @throws LockedException raised if this instance is locked.
+     * @throws IOException     raised if no file has been set.
+     */
+    @Override
+    public boolean isValidFile() throws LockedException, IOException {
+<span class="fc" id="L376">        checkCanValidateFile();</span>
+<span class="fc" id="L377">        try (var session = new Session()) {</span>
+<span class="fc" id="L378">            final var parser = session.parser;</span>
+<span class="fc" id="L379">            parser.beginObject();</span>
+<span class="fc bfc" id="L380" title="All 4 branches covered.">            while (parser.hasNext() &amp;&amp; parser.getPosition() &lt; VALIDATION_LIMIT) {</span>
+<span class="fc" id="L381">                final var name = parser.nextName();</span>
+<span class="fc bfc" id="L382" title="All 2 branches covered.">                if (isArrayKey(name)) {</span>
+<span class="fc bfc" id="L383" title="All 2 branches covered.">                    return parser.peek() == JsonParser.Token.BEGIN_ARRAY;</span>
+                }
+<span class="fc" id="L385">                parser.skipValue();</span>
+<span class="fc" id="L386">            }</span>
+<span class="fc" id="L387">            return false;</span>
+<span class="fc" id="L388">        } catch (final IOException | GeometryDataException e) {</span>
+<span class="fc" id="L389">            return false;</span>
+        }
+    }
+
+    /**
+     * Gets the number of images, which are the views that have a pose.
+     *
+     * @return number of images.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    @Override
+    public synchronized long getImageCount()
+            throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc" id="L405">        checkIdle();</span>
+<span class="pc bpc" id="L406" title="1 of 2 branches missed.">        if (imageCount &lt; 0) {</span>
+<span class="fc" id="L407">            final var found = layout();</span>
+<span class="fc" id="L408">            var count = 0L;</span>
+<span class="fc" id="L409">            try (var session = new Session()) {</span>
+<span class="fc" id="L410">                final var source = new ImageSource(session.parser, readPoses(found), found.views());</span>
+<span class="fc bfc" id="L411" title="All 2 branches covered.">                while (source.next() != null) {</span>
+<span class="fc" id="L412">                    count++;</span>
+                }
+            }
+<span class="fc" id="L415">            imageCount = count;</span>
+        }
+<span class="fc" id="L417">        return imageCount;</span>
+    }
+
+    /**
+     * Gets the number of sparse points, which are the landmarks of {@code structure}.
+     *
+     * @return number of points.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    @Override
+    public synchronized long getPointCount()
+            throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc" id="L432">        checkIdle();</span>
+<span class="fc bfc" id="L433" title="All 2 branches covered.">        if (pointCount &lt; 0) {</span>
+<span class="fc" id="L434">            final var found = layout();</span>
+<span class="fc" id="L435">            var count = 0L;</span>
+<span class="fc bfc" id="L436" title="All 2 branches covered.">            if (found.structure() &gt;= 0) {</span>
+<span class="fc" id="L437">                try (var session = new Session()) {</span>
+<span class="fc" id="L438">                    session.openArray(found.structure());</span>
+<span class="fc bfc" id="L439" title="All 2 branches covered.">                    while (session.parser.hasNext()) {</span>
+<span class="fc" id="L440">                        session.parser.skipValue();</span>
+<span class="fc" id="L441">                        count++;</span>
+                    }
+                }
+            }
+<span class="fc" id="L445">            pointCount = count;</span>
+        }
+<span class="fc" id="L447">        return pointCount;</span>
+    }
+
+    /**
+     * Indicates that images have no observations, because Meshroom stores them per landmark.
+     *
+     * @return false.
+     */
+    @Override
+    public boolean hasImageObservations() {
+<span class="fc" id="L457">        return false;</span>
+    }
+
+    /**
+     * Indicates that the format has tracks. A file without {@code structure} returns none.
+     *
+     * @return true.
+     */
+    @Override
+    public boolean hasTracks() {
+<span class="fc" id="L467">        return true;</span>
+    }
+
+    /**
+     * Starts reading the sparse points.
+     *
+     * @return iterator over chunks of points, with colours and the attribute {@link #TRACK_LENGTH_ATTRIBUTE}.
+     * @throws LockedException       raised if this instance is locked.
+     * @throws NotReadyException     raised if no file has been set.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    @Override
+    public DataChunkIterator read() throws LockedException, NotReadyException, IOException, GeometryDataException {
+<span class="fc" id="L481">        prepareReading();</span>
+
+<span class="fc" id="L483">        final var iterator = readReleasingLockOnFailure(MeshroomReaderIterator::new);</span>
+<span class="fc" id="L484">        final var restarting = createRestartingIteratorListener();</span>
+<span class="fc" id="L485">        iterator.setListener(restarting);</span>
+<span class="fc bfc" id="L486" title="All 2 branches covered.">        if (!iterator.hasNext()) {</span>
+            // a document without landmarks never calls next
+<span class="fc" id="L488">            iterator.release();</span>
+<span class="fc" id="L489">            restarting.onIteratorFinished(iterator);</span>
+        }
+<span class="fc" id="L491">        return iterator;</span>
+    }
+
+    /**
+     * Reads the cameras from {@code intrinsics}.
+     *
+     * @return cameras.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    @Override
+    protected List&lt;SfMCamera&gt; readCameras() throws IOException, GeometryDataException {
+<span class="fc" id="L503">        final var found = layout();</span>
+<span class="fc" id="L504">        final var result = new ArrayList&lt;SfMCamera&gt;();</span>
+<span class="fc bfc" id="L505" title="All 2 branches covered.">        if (found.intrinsics() &gt;= 0) {</span>
+<span class="fc" id="L506">            try (var session = new Session()) {</span>
+<span class="fc" id="L507">                final var parser = session.parser;</span>
+<span class="fc" id="L508">                session.openArray(found.intrinsics());</span>
+<span class="fc" id="L509">                final var offset = found.isPrincipalPointOffset();</span>
+<span class="fc bfc" id="L510" title="All 2 branches covered.">                while (parser.hasNext()) {</span>
+<span class="fc" id="L511">                    result.add(Intrinsic.parse(parser).toCamera(offset));</span>
+                }
+            }
+        }
+<span class="fc" id="L515">        return result;</span>
+    }
+
+    /**
+     * Opens an iterator over the images.
+     *
+     * @return iterator.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    @Override
+    protected SfMImageIterator openImages() throws IOException, GeometryDataException {
+<span class="fc" id="L527">        final var found = layout();</span>
+<span class="fc" id="L528">        final var poses = readPoses(found);</span>
+<span class="fc" id="L529">        final var session = new Session();</span>
+        try {
+<span class="fc" id="L531">            return new ImageIterator(new Lookahead&lt;&gt;(new ImageSource(session.parser, poses, found.views()), session));</span>
+<span class="fc" id="L532">        } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L533">            session.close();</span>
+<span class="fc" id="L534">            throw e;</span>
+        }
+    }
+
+    /**
+     * Opens an iterator over the tracks.
+     *
+     * @return iterator.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is malformed.
+     */
+    @Override
+    protected SfMTrackIterator openTracks() throws IOException, GeometryDataException {
+<span class="fc" id="L547">        final var found = layout();</span>
+<span class="fc" id="L548">        final var session = new Session();</span>
+        try {
+<span class="fc" id="L550">            return new TrackIterator(new Lookahead&lt;&gt;(new TrackSource(session.parser, found.structure()), session));</span>
+<span class="fc" id="L551">        } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L552">            session.close();</span>
+<span class="fc" id="L553">            throw e;</span>
+        }
+    }
+
+    /**
+     * Indicates whether a name is one of the arrays that identify the format.
+     *
+     * @param name name of a member.
+     * @return true if it is {@code views}, {@code intrinsics}, {@code poses} or {@code structure}.
+     */
+    private static boolean isArrayKey(final String name) {
+<span class="pc bpc" id="L564" title="1 of 4 branches missed.">        return SfMFormat.KEY_VIEWS.equals(name) || SfMFormat.KEY_INTRINSICS.equals(name)</span>
+<span class="pc bpc" id="L565" title="1 of 4 branches missed.">                || SfMFormat.KEY_POSES.equals(name) || SfMFormat.KEY_STRUCTURE.equals(name);</span>
+    }
+
+    /**
+     * Creates the error of a document that has an unexpected value.
+     *
+     * @param parser  parser.
+     * @param message description of the error.
+     * @return exception that includes the position.
+     */
+    private static GeometryDataException errorAt(final JsonParser parser, final String message) {
+<span class="fc" id="L576">        return new GeometryDataException(message + &quot; at byte position &quot; + parser.getPosition());</span>
+    }
+
+    /**
+     * Reads a number that can be written as a JSON number or as a string.
+     *
+     * @param parser parser, positioned at the number.
+     * @return the number, which is finite.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not a finite number.
+     */
+    private static double nextNumber(final JsonParser parser) throws IOException, GeometryDataException {
+        final double value;
+<span class="fc bfc" id="L589" title="All 3 branches covered.">        switch (parser.peek()) {</span>
+<span class="fc" id="L590">            case NUMBER -&gt; value = parser.nextDouble();</span>
+<span class="fc" id="L591">            case STRING -&gt; value = parseNumber(parser, parser.nextString().trim());</span>
+<span class="fc" id="L592">            default -&gt; throw errorAt(parser, &quot;Expected a number&quot;);</span>
+        }
+<span class="fc bfc" id="L594" title="All 2 branches covered.">        if (!Double.isFinite(value)) {</span>
+<span class="fc" id="L595">            throw errorAt(parser, &quot;Expected a finite number&quot;);</span>
+        }
+<span class="fc" id="L597">        return value;</span>
+    }
+
+    /**
+     * Parses the text of a number.
+     *
+     * @param parser parser, for the position of errors.
+     * @param text   text.
+     * @return the number.
+     * @throws GeometryDataException if the text is not a number.
+     */
+    private static double parseNumber(final JsonParser parser, final String text) throws GeometryDataException {
+        try {
+<span class="fc" id="L610">            return Double.parseDouble(text);</span>
+<span class="nc" id="L611">        } catch (final NumberFormatException e) {</span>
+<span class="nc" id="L612">            throw errorAt(parser, &quot;Invalid number: &quot; + text);</span>
+        }
+    }
+
+    /**
+     * Reads an integer that can be written as a JSON number or as a string.
+     *
+     * @param parser parser, positioned at the integer.
+     * @return the integer.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not an integer.
+     */
+    private static long nextInteger(final JsonParser parser) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L625" title="All 3 branches covered.">        switch (parser.peek()) {</span>
+            case NUMBER -&gt; {
+<span class="fc" id="L627">                return parser.nextLong();</span>
+            }
+            case STRING -&gt; {
+<span class="fc" id="L630">                final var text = parser.nextString().trim();</span>
+                try {
+<span class="fc" id="L632">                    return Long.parseLong(text);</span>
+<span class="fc" id="L633">                } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L634">                    throw errorAt(parser, &quot;Invalid integer: &quot; + text);</span>
+                }
+            }
+<span class="fc" id="L637">            default -&gt; throw errorAt(parser, &quot;Expected an integer&quot;);</span>
+        }
+    }
+
+    /**
+     * Reads an integer that must fit an {@code int}.
+     *
+     * @param parser parser, positioned at the integer.
+     * @return the integer.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is not an integer or is out of range.
+     */
+    private static int nextInt(final JsonParser parser) throws IOException, GeometryDataException {
+<span class="fc" id="L650">        final var value = nextInteger(parser);</span>
+<span class="pc bpc" id="L651" title="1 of 4 branches missed.">        if (value &lt; Integer.MIN_VALUE || value &gt; Integer.MAX_VALUE) {</span>
+<span class="fc" id="L652">            throw errorAt(parser, &quot;Integer out of range&quot;);</span>
+        }
+<span class="fc" id="L654">        return (int) value;</span>
+    }
+
+    /**
+     * Reads a number or an array of numbers.
+     *
+     * @param parser parser, positioned at the value.
+     * @return values, one if the value is a number.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a value is not a number or the array is too long.
+     */
+    private static double[] nextNumbers(final JsonParser parser) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L666" title="All 2 branches covered.">        if (parser.peek() == JsonParser.Token.STRING) {</span>
+            // AliceVision writes an empty string where there are no values (e.g. the distortion of a pinhole)
+<span class="fc" id="L668">            final var text = parser.nextString().trim();</span>
+<span class="fc bfc" id="L669" title="All 2 branches covered.">            if (text.isEmpty()) {</span>
+<span class="fc" id="L670">                return new double[0];</span>
+            }
+<span class="fc" id="L672">            return new double[]{parseNumber(parser, text)};</span>
+        }
+<span class="fc bfc" id="L674" title="All 2 branches covered.">        if (parser.peek() != JsonParser.Token.BEGIN_ARRAY) {</span>
+<span class="fc" id="L675">            return new double[]{nextNumber(parser)};</span>
+        }
+<span class="fc" id="L677">        parser.beginArray();</span>
+<span class="fc" id="L678">        var values = new double[PAIR];</span>
+<span class="fc" id="L679">        var count = 0;</span>
+<span class="fc bfc" id="L680" title="All 2 branches covered.">        while (parser.hasNext()) {</span>
+<span class="fc bfc" id="L681" title="All 2 branches covered.">            if (count == MAX_VALUES) {</span>
+<span class="fc" id="L682">                throw errorAt(parser, &quot;Too many values&quot;);</span>
+            }
+<span class="fc bfc" id="L684" title="All 2 branches covered.">            if (count == values.length) {</span>
+<span class="fc" id="L685">                values = Arrays.copyOf(values, 2 * count);</span>
+            }
+<span class="fc" id="L687">            values[count++] = nextNumber(parser);</span>
+        }
+<span class="fc" id="L689">        parser.endArray();</span>
+<span class="fc" id="L690">        return Arrays.copyOf(values, count);</span>
+    }
+
+    /**
+     * Reads an array of exactly some numbers.
+     *
+     * @param parser parser, positioned at the array.
+     * @param count  expected number of values.
+     * @param what   description of the values, for errors.
+     * @return the values.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the array has another length.
+     */
+    private static double[] nextExactNumbers(final JsonParser parser, final int count, final String what)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L705">        final var values = nextNumbers(parser);</span>
+<span class="fc bfc" id="L706" title="All 2 branches covered.">        if (values.length != count) {</span>
+<span class="fc" id="L707">            throw errorAt(parser, &quot;Expected &quot; + count + &quot; values in &quot; + what);</span>
+        }
+<span class="fc" id="L709">        return values;</span>
+    }
+
+    /**
+     * Converts a colour component to an integer between 0 and 255.
+     *
+     * @param value component.
+     * @return component, clamped.
+     */
+    private static int toColor(final double value) {
+<span class="fc" id="L719">        return (int) Math.max(0L, Math.min(MAX_COLOR, Math.round(value)));</span>
+    }
+
+    /**
+     * Converts the rotation of AliceVision to a quaternion. The 9 values are the world-to-camera rotation in
+     * column-major order (Eigen's), that is, read row by row they form the camera-to-world rotation: its third
+     * column is the viewing direction of the camera. Checked with real Meshroom files, whose viewing rays meet at the
+     * scene only when read this way.
+     *
+     * @param parser   parser, for the position of errors.
+     * @param rotation 9 values.
+     * @return normalised quaternion.
+     * @throws GeometryDataException if it is not a rotation.
+     */
+    private static Quaternion toQuaternion(final JsonParser parser, final double[] rotation)
+            throws GeometryDataException {
+        try {
+<span class="fc" id="L736">            final var matrix = new Matrix(AXES, AXES);</span>
+<span class="fc bfc" id="L737" title="All 2 branches covered.">            for (var i = 0; i &lt; AXES; i++) {</span>
+<span class="fc bfc" id="L738" title="All 2 branches covered.">                for (var j = 0; j &lt; AXES; j++) {</span>
+<span class="fc" id="L739">                    matrix.setElementAt(i, j, rotation[AXES * j + i]);</span>
+                }
+            }
+<span class="fc" id="L742">            final var q = new Quaternion(new MatrixRotation3D(matrix, ROTATION_THRESHOLD));</span>
+<span class="fc" id="L743">            q.normalize();</span>
+<span class="fc" id="L744">            return q;</span>
+<span class="fc" id="L745">        } catch (final InvalidRotationMatrixException | WrongSizeException e) {</span>
+<span class="fc" id="L746">            throw new GeometryDataException(&quot;Invalid rotation at byte position &quot; + parser.getPosition(), e);</span>
+        }
+    }
+
+    /**
+     * Checks that this instance has a file and is not locked.
+     *
+     * @throws LockedException   if this instance is locked.
+     * @throws NotReadyException if no file has been set.
+     */
+    private void checkIdle() throws LockedException, NotReadyException {
+<span class="fc bfc" id="L757" title="All 2 branches covered.">        if (isLocked()) {</span>
+<span class="fc" id="L758">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L760" title="All 2 branches covered.">        if (!isReady()) {</span>
+<span class="fc" id="L761">            throw new NotReadyException();</span>
+        }
+<span class="fc" id="L763">    }</span>
+
+    /**
+     * Gets the layout of the document. The first call makes one pass over the top-level object, which validates the
+     * document and stores the positions of the arrays and the version.
+     *
+     * @return layout.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
+     */
+    private synchronized Layout layout() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L774" title="All 2 branches covered.">        if (layout == null) {</span>
+<span class="fc" id="L775">            layout = scan();</span>
+        }
+<span class="fc" id="L777">        return layout;</span>
+    }
+
+    /**
+     * Makes one pass over the top-level object.
+     *
+     * @return layout of the document.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the document is malformed.
+     */
+    private Layout scan() throws IOException, GeometryDataException {
+<span class="fc" id="L788">        var version = new int[0];</span>
+<span class="fc" id="L789">        var views = -1L;</span>
+<span class="fc" id="L790">        var intrinsics = -1L;</span>
+<span class="fc" id="L791">        var poses = -1L;</span>
+<span class="fc" id="L792">        var structure = -1L;</span>
+<span class="fc" id="L793">        try (var session = new Session()) {</span>
+<span class="fc" id="L794">            final var parser = session.parser;</span>
+<span class="fc" id="L795">            parser.beginObject();</span>
+<span class="fc bfc" id="L796" title="All 2 branches covered.">            while (parser.hasNext()) {</span>
+<span class="fc" id="L797">                final var name = parser.nextName();</span>
+<span class="fc bfc" id="L798" title="All 6 branches covered.">                switch (name) {</span>
+<span class="fc" id="L799">                    case KEY_VERSION -&gt; version = readVersion(parser);</span>
+<span class="fc" id="L800">                    case SfMFormat.KEY_VIEWS -&gt; views = arrayPosition(parser);</span>
+<span class="fc" id="L801">                    case SfMFormat.KEY_INTRINSICS -&gt; intrinsics = arrayPosition(parser);</span>
+<span class="fc" id="L802">                    case SfMFormat.KEY_POSES -&gt; poses = arrayPosition(parser);</span>
+<span class="fc" id="L803">                    case SfMFormat.KEY_STRUCTURE -&gt; structure = arrayPosition(parser);</span>
+<span class="fc" id="L804">                    default -&gt; parser.skipValue();</span>
+                }
+<span class="fc" id="L806">            }</span>
+<span class="fc" id="L807">            parser.endObject();</span>
+<span class="fc" id="L808">            parser.endDocument();</span>
+        }
+<span class="fc" id="L810">        return new Layout(version, views, intrinsics, poses, structure);</span>
+    }
+
+    /**
+     * Gets the position of an array and skips it.
+     *
+     * @param parser parser, positioned at the value.
+     * @return position of the array, or -1 if the value is null.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is neither an array nor null.
+     */
+    private static long arrayPosition(final JsonParser parser) throws IOException, GeometryDataException {
+<span class="fc" id="L822">        final var token = parser.peek();</span>
+<span class="fc bfc" id="L823" title="All 2 branches covered.">        if (token == JsonParser.Token.NULL) {</span>
+<span class="fc" id="L824">            parser.nextNull();</span>
+<span class="fc" id="L825">            return -1L;</span>
+        }
+<span class="fc bfc" id="L827" title="All 2 branches covered.">        if (token != JsonParser.Token.BEGIN_ARRAY) {</span>
+<span class="fc" id="L828">            throw errorAt(parser, &quot;Expected an array&quot;);</span>
+        }
+<span class="fc" id="L830">        final var position = parser.getPosition();</span>
+<span class="fc" id="L831">        parser.skipValue();</span>
+<span class="fc" id="L832">        return position;</span>
+    }
+
+    /**
+     * Reads the version, which is an array of numbers (as strings or numbers) or a dotted string. A version that
+     * cannot be interpreted is left unknown.
+     *
+     * @param parser parser, positioned at the value.
+     * @return major and minor numbers, or an empty array if the version is unknown.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the value is malformed.
+     */
+    private static int[] readVersion(final JsonParser parser) throws IOException, GeometryDataException {
+<span class="fc" id="L845">        final var token = parser.peek();</span>
+<span class="fc bfc" id="L846" title="All 2 branches covered.">        if (token == JsonParser.Token.STRING) {</span>
+<span class="fc" id="L847">            final var parts = parser.nextString().trim().split(&quot;\\.&quot;);</span>
+            try {
+<span class="fc bfc" id="L849" title="All 2 branches covered.">                final var minor = parts.length &gt; 1 ? Integer.parseInt(parts[1].trim()) : 0;</span>
+<span class="fc" id="L850">                return new int[]{Integer.parseInt(parts[0].trim()), minor};</span>
+<span class="fc" id="L851">            } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L852">                return new int[0];</span>
+            }
+        }
+<span class="fc bfc" id="L855" title="All 2 branches covered.">        if (token == JsonParser.Token.BEGIN_ARRAY) {</span>
+<span class="fc" id="L856">            final var values = nextNumbers(parser);</span>
+<span class="fc bfc" id="L857" title="All 2 branches covered.">            if (values.length &gt;= 1) {</span>
+<span class="fc bfc" id="L858" title="All 2 branches covered.">                return new int[]{(int) values[0], values.length &gt; 1 ? (int) values[1] : 0};</span>
+            }
+<span class="fc" id="L860">            return new int[0];</span>
+        }
+<span class="fc" id="L862">        parser.skipValue();</span>
+<span class="fc" id="L863">        return new int[0];</span>
+    }
+
+    /**
+     * Reads the poses by pose id, which are kept in memory.
+     *
+     * @param found layout of the document.
+     * @return map of poses.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the poses are malformed.
+     */
+    private Map&lt;Long, Pose&gt; readPoses(final Layout found) throws IOException, GeometryDataException {
+<span class="fc" id="L875">        final var poses = new HashMap&lt;Long, Pose&gt;();</span>
+<span class="fc bfc" id="L876" title="All 2 branches covered.">        if (found.poses() &gt;= 0) {</span>
+<span class="fc" id="L877">            try (var session = new Session()) {</span>
+<span class="fc" id="L878">                final var parser = session.parser;</span>
+<span class="fc" id="L879">                session.openArray(found.poses());</span>
+<span class="fc bfc" id="L880" title="All 2 branches covered.">                while (parser.hasNext()) {</span>
+<span class="fc" id="L881">                    Pose.parse(parser, poses);</span>
+                }
+            }
+        }
+<span class="fc" id="L885">        return poses;</span>
+    }
+
+    /**
+     * Layout of the document: version and positions of the arrays.
+     *
+     * @param version    major and minor numbers of the version, empty if unknown.
+     * @param views      position of the array of views, negative if absent.
+     * @param intrinsics position of the array of intrinsics, negative if absent.
+     * @param poses      position of the array of poses, negative if absent.
+     * @param structure  position of the array of landmarks, negative if absent.
+     */
+<span class="fc" id="L897">    private record Layout(int[] version, long views, long intrinsics, long poses, long structure) {</span>
+
+        /**
+         * Indicates whether the principal point is an offset from the center of the image.
+         *
+         * @return true if the version is 1.2 or later, or not known.
+         */
+        private boolean isPrincipalPointOffset() {
+<span class="pc bpc" id="L905" title="1 of 8 branches missed.">            return version.length &lt; PAIR || version[0] &gt; OFFSET_MAJOR</span>
+                    || version[0] == OFFSET_MAJOR &amp;&amp; version[SECOND] &gt;= OFFSET_MINOR;
+        }
+    }
+
+    /**
+     * Pose of an image: world-to-camera rotation and camera center.
+     *
+     * @param rotation rotation, looking along +z with y down.
+     * @param center   camera center.
+     */
+<span class="fc" id="L916">    private record Pose(Quaternion rotation, InhomogeneousPoint3D center) {</span>
+
+        /**
+         * Reads an element of {@code poses} and adds it to a map when it has a transform.
+         *
+         * @param parser parser, positioned at the element.
+         * @param poses  map where the pose is added.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the element is malformed.
+         */
+        private static void parse(final JsonParser parser, final Map&lt;Long, Pose&gt; poses)
+                throws IOException, GeometryDataException {
+<span class="fc" id="L928">            parser.beginObject();</span>
+<span class="fc" id="L929">            var id = 0L;</span>
+<span class="fc" id="L930">            var hasId = false;</span>
+<span class="fc" id="L931">            double[] rotation = null;</span>
+<span class="fc" id="L932">            double[] center = null;</span>
+<span class="fc bfc" id="L933" title="All 2 branches covered.">            while (parser.hasNext()) {</span>
+<span class="fc" id="L934">                final var name = parser.nextName();</span>
+<span class="fc bfc" id="L935" title="All 2 branches covered.">                if (KEY_POSE_ID.equals(name)) {</span>
+<span class="fc" id="L936">                    id = nextInteger(parser);</span>
+<span class="fc" id="L937">                    hasId = true;</span>
+<span class="pc bpc" id="L938" title="1 of 4 branches missed.">                } else if (&quot;pose&quot;.equals(name) &amp;&amp; parser.peek() == JsonParser.Token.BEGIN_OBJECT) {</span>
+<span class="fc" id="L939">                    parser.beginObject();</span>
+<span class="fc bfc" id="L940" title="All 2 branches covered.">                    while (parser.hasNext()) {</span>
+<span class="pc bpc" id="L941" title="1 of 4 branches missed.">                        if (&quot;transform&quot;.equals(parser.nextName()) &amp;&amp; parser.peek() == JsonParser.Token.BEGIN_OBJECT) {</span>
+<span class="fc" id="L942">                            parser.beginObject();</span>
+<span class="fc bfc" id="L943" title="All 2 branches covered.">                            while (parser.hasNext()) {</span>
+<span class="fc" id="L944">                                final var key = parser.nextName();</span>
+<span class="fc bfc" id="L945" title="All 2 branches covered.">                                if (KEY_ROTATION.equals(key)) {</span>
+<span class="fc" id="L946">                                    rotation = nextExactNumbers(parser, AXES * AXES, KEY_ROTATION);</span>
+<span class="fc bfc" id="L947" title="All 2 branches covered.">                                } else if (KEY_CENTER.equals(key)) {</span>
+<span class="fc" id="L948">                                    center = nextExactNumbers(parser, AXES, KEY_CENTER);</span>
+                                } else {
+<span class="fc" id="L950">                                    parser.skipValue();</span>
+                                }
+<span class="fc" id="L952">                            }</span>
+<span class="fc" id="L953">                            parser.endObject();</span>
+                        } else {
+<span class="fc" id="L955">                            parser.skipValue();</span>
+                        }
+                    }
+<span class="fc" id="L958">                    parser.endObject();</span>
+                } else {
+<span class="fc" id="L960">                    parser.skipValue();</span>
+                }
+<span class="fc" id="L962">            }</span>
+<span class="fc" id="L963">            parser.endObject();</span>
+<span class="fc bfc" id="L964" title="All 2 branches covered.">            if (!hasId) {</span>
+<span class="fc" id="L965">                throw errorAt(parser, &quot;Pose without poseId&quot;);</span>
+            }
+<span class="fc bfc" id="L967" title="All 4 branches covered.">            if (rotation != null &amp;&amp; center != null) {</span>
+<span class="fc" id="L968">                poses.put(id, new Pose(toQuaternion(parser, rotation),</span>
+                        new InhomogeneousPoint3D(center[0], center[1], center[PAIR])));
+            }
+<span class="fc" id="L971">        }</span>
+    }
+
+    /**
+     * Values of an element of {@code intrinsics}.
+     */
+<span class="fc" id="L977">    private static final class Intrinsic {</span>
+
+        /**
+         * Identifier.
+         */
+        private long id;
+
+        /**
+         * Type of the camera, null if absent.
+         */
+        private String type;
+
+        /**
+         * Width in pixels.
+         */
+        private int width;
+
+        /**
+         * Height in pixels.
+         */
+        private int height;
+
+        /**
+         * Width of the sensor in millimetres, NaN if absent.
+         */
+<span class="fc" id="L1002">        private double sensorWidth = Double.NaN;</span>
+
+        /**
+         * Pixel aspect ratio.
+         */
+<span class="fc" id="L1007">        private double pixelRatio = 1.0;</span>
+
+        /**
+         * Focal length in pixels, null if absent.
+         */
+        private double[] pxFocalLength;
+
+        /**
+         * Focal length in millimetres, null if absent.
+         */
+        private double[] focalLength;
+
+        /**
+         * Principal point, null if absent.
+         */
+        private double[] principalPoint;
+
+        /**
+         * Parameters of the distortion.
+         */
+<span class="fc" id="L1027">        private double[] distortionParams = new double[0];</span>
+
+        /**
+         * Reads an element of {@code intrinsics}.
+         *
+         * @param parser parser, positioned at the element.
+         * @return the values.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the element is malformed.
+         */
+        private static Intrinsic parse(final JsonParser parser) throws IOException, GeometryDataException {
+<span class="fc" id="L1038">            final var result = new Intrinsic();</span>
+<span class="fc" id="L1039">            var hasId = false;</span>
+<span class="fc" id="L1040">            parser.beginObject();</span>
+<span class="fc bfc" id="L1041" title="All 2 branches covered.">            while (parser.hasNext()) {</span>
+<span class="fc" id="L1042">                final var name = parser.nextName();</span>
+<span class="pc bpc" id="L1043" title="1 of 11 branches missed.">                switch (name) {</span>
+                    case KEY_INTRINSIC_ID -&gt; {
+<span class="fc" id="L1045">                        result.id = nextInteger(parser);</span>
+<span class="fc" id="L1046">                        hasId = true;</span>
+<span class="fc" id="L1047">                    }</span>
+<span class="fc bfc" id="L1048" title="All 2 branches covered.">                    case &quot;type&quot; -&gt; result.type = parser.peek() == JsonParser.Token.STRING</span>
+<span class="fc" id="L1049">                            ? parser.nextString() : skipped(parser);</span>
+<span class="fc" id="L1050">                    case &quot;width&quot; -&gt; result.width = nextInt(parser);</span>
+<span class="fc" id="L1051">                    case &quot;height&quot; -&gt; result.height = nextInt(parser);</span>
+<span class="fc" id="L1052">                    case &quot;sensorWidth&quot; -&gt; result.sensorWidth = nextNumber(parser);</span>
+<span class="fc" id="L1053">                    case &quot;pixelRatio&quot; -&gt; result.pixelRatio = nextNumber(parser);</span>
+<span class="fc" id="L1054">                    case &quot;pxFocalLength&quot; -&gt; result.pxFocalLength = nextNumbers(parser);</span>
+<span class="fc" id="L1055">                    case &quot;focalLength&quot; -&gt; result.focalLength = nextNumbers(parser);</span>
+<span class="fc" id="L1056">                    case KEY_PRINCIPAL_POINT -&gt; result.principalPoint =</span>
+<span class="fc" id="L1057">                            nextExactNumbers(parser, PAIR, KEY_PRINCIPAL_POINT);</span>
+<span class="fc" id="L1058">                    case &quot;distortionParams&quot; -&gt; result.distortionParams = nextNumbers(parser);</span>
+<span class="nc" id="L1059">                    default -&gt; parser.skipValue();</span>
+                }
+<span class="fc" id="L1061">            }</span>
+<span class="fc" id="L1062">            parser.endObject();</span>
+<span class="pc bpc" id="L1063" title="1 of 6 branches missed.">            if (!hasId || result.width &lt; 0 || result.height &lt; 0) {</span>
+<span class="fc" id="L1064">                throw errorAt(parser, &quot;Invalid intrinsic&quot;);</span>
+            }
+<span class="fc" id="L1066">            return result;</span>
+        }
+
+        /**
+         * Skips a value.
+         *
+         * @param parser parser, positioned at the value.
+         * @return null.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the value is malformed.
+         */
+        private static String skipped(final JsonParser parser) throws IOException, GeometryDataException {
+<span class="fc" id="L1078">            parser.skipValue();</span>
+<span class="fc" id="L1079">            return null;</span>
+        }
+
+        /**
+         * Creates the camera.
+         *
+         * @param offset true if the principal point is an offset from the center of the image.
+         * @return camera.
+         */
+        private SfMCamera toCamera(final boolean offset) {
+<span class="fc bfc" id="L1089" title="All 2 branches covered.">            final var typeName = type == null ? UNKNOWN_TYPE : type;</span>
+<span class="fc" id="L1090">            final var d = distortionParams;</span>
+            final Distortion distortion;
+<span class="fc bfc" id="L1092" title="All 6 branches covered.">            switch (typeName) {</span>
+<span class="fc" id="L1093">                case &quot;pinhole&quot; -&gt; distortion = null;</span>
+<span class="fc" id="L1094">                case &quot;radial1&quot; -&gt; distortion = new RadialDistortion(Arrays.copyOf(d, RADIAL1_TERMS));</span>
+                case &quot;radial3&quot; -&gt; {
+<span class="fc" id="L1096">                    final var k = Arrays.copyOf(d, RADIAL3_TERMS);</span>
+<span class="fc" id="L1097">                    distortion = new BrownConradyDistortion(k[0], k[SECOND], 0.0, 0.0, k[PAIR]);</span>
+<span class="fc" id="L1098">                }</span>
+                case &quot;brown&quot; -&gt; {
+<span class="fc" id="L1100">                    final var k = Arrays.copyOf(d, BROWN_TERMS);</span>
+<span class="fc" id="L1101">                    distortion = new BrownConradyDistortion(k[0], k[SECOND], k[BROWN_T1], k[BROWN_T2], k[PAIR]);</span>
+<span class="fc" id="L1102">                }</span>
+<span class="fc" id="L1103">                case &quot;fisheye4&quot; -&gt; distortion = new KannalaBrandtDistortion(Arrays.copyOf(d, FISHEYE4_TERMS));</span>
+                default -&gt; {
+<span class="fc" id="L1105">                    return new SfMCamera(id, typeName, width, height, null, null, d);</span>
+                }
+            }
+<span class="fc" id="L1108">            final var focals = focalLengths();</span>
+<span class="fc bfc" id="L1109" title="All 2 branches covered.">            if (focals == null) {</span>
+<span class="fc" id="L1110">                return new SfMCamera(id, typeName, width, height, null, distortion, d);</span>
+            }
+            // an offset larger than a quarter of the image cannot be one (a file of version 1.2.12 written by a script
+            // of a third party has absolute pixels): the value is then taken as an absolute position
+<span class="fc bfc" id="L1114" title="All 4 branches covered.">            final var asOffset = offset &amp;&amp; principalPoint != null</span>
+<span class="fc bfc" id="L1115" title="All 2 branches covered.">                    &amp;&amp; Math.abs(principalPoint[0]) &lt;= width / MAX_OFFSET_DIVISOR</span>
+<span class="pc bpc" id="L1116" title="1 of 2 branches missed.">                    &amp;&amp; Math.abs(principalPoint[SECOND]) &lt;= height / MAX_OFFSET_DIVISOR;</span>
+<span class="fc bfc" id="L1117" title="All 2 branches covered.">            final var cx = principalPoint == null ? width / 2.0</span>
+<span class="fc bfc" id="L1118" title="All 2 branches covered.">                    : principalPoint[0] + (asOffset ? width / 2.0 : 0.0);</span>
+<span class="fc bfc" id="L1119" title="All 2 branches covered.">            final var cy = principalPoint == null ? height / 2.0</span>
+<span class="fc bfc" id="L1120" title="All 2 branches covered.">                    : principalPoint[SECOND] + (asOffset ? height / 2.0 : 0.0);</span>
+<span class="fc" id="L1121">            final var intrinsics = new PinholeCameraIntrinsicParameters(focals[0], focals[SECOND], cx, cy, 0.0);</span>
+<span class="fc" id="L1122">            return new SfMCamera(id, typeName, width, height, intrinsics, distortion, d);</span>
+        }
+
+        /**
+         * Gets the focal lengths in pixels.
+         *
+         * @return horizontal and vertical focal lengths, or null if they are not known or not positive.
+         */
+        private double[] focalLengths() {
+            final double fx;
+            final double fy;
+<span class="pc bpc" id="L1133" title="1 of 4 branches missed.">            if (pxFocalLength != null &amp;&amp; pxFocalLength.length &gt; 0) {</span>
+<span class="fc" id="L1134">                fx = pxFocalLength[0];</span>
+<span class="fc bfc" id="L1135" title="All 2 branches covered.">                fy = pxFocalLength.length &gt; 1 ? pxFocalLength[SECOND] : fx / pixelRatio;</span>
+<span class="pc bpc" id="L1136" title="2 of 8 branches missed.">            } else if (focalLength != null &amp;&amp; focalLength.length &gt; 0 &amp;&amp; width &gt; 0 &amp;&amp; sensorWidth &gt; 0.0) {</span>
+<span class="fc" id="L1137">                final var scale = width / sensorWidth;</span>
+<span class="fc" id="L1138">                fx = focalLength[0] * scale;</span>
+<span class="fc bfc" id="L1139" title="All 2 branches covered.">                fy = (focalLength.length &gt; 1 ? focalLength[SECOND] : focalLength[0] / pixelRatio) * scale;</span>
+<span class="fc" id="L1140">            } else {</span>
+<span class="fc" id="L1141">                return null;</span>
+            }
+<span class="pc bpc" id="L1143" title="3 of 8 branches missed.">            return fx &gt; 0.0 &amp;&amp; fy &gt; 0.0 &amp;&amp; Double.isFinite(fx) &amp;&amp; Double.isFinite(fy) ? new double[]{fx, fy} : null;</span>
+        }
+    }
+
+    /**
+     * Landmark: a sparse point with its observations.
+     */
+<span class="fc" id="L1150">    private static final class Landmark {</span>
+
+        /**
+         * Identifier.
+         */
+        private long id;
+
+        /**
+         * Coordinates.
+         */
+        private double[] position;
+
+        /**
+         * Colour components.
+         */
+<span class="fc" id="L1165">        private int[] color = new int[AXES];</span>
+
+        /**
+         * Number of observations.
+         */
+        private int length;
+
+        /**
+         * Identifiers of the views of the observations, kept only when requested.
+         */
+<span class="fc" id="L1175">        private long[] imageIds = new long[0];</span>
+
+        /**
+         * Identifiers of the features of the observations.
+         */
+<span class="fc" id="L1180">        private int[] features = new int[0];</span>
+
+        /**
+         * Horizontal pixel coordinates of the observations.
+         */
+<span class="fc" id="L1185">        private double[] xs = new double[0];</span>
+
+        /**
+         * Vertical pixel coordinates of the observations.
+         */
+<span class="fc" id="L1190">        private double[] ys = new double[0];</span>
+
+        /**
+         * Reads an element of {@code structure}.
+         *
+         * @param parser       parser, positioned at the element.
+         * @param observations true to keep the observations, false to only count them.
+         * @return the landmark.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the element is malformed or has no position.
+         */
+        private static Landmark parse(final JsonParser parser, final boolean observations)
+                throws IOException, GeometryDataException {
+<span class="fc" id="L1203">            final var result = new Landmark();</span>
+<span class="fc" id="L1204">            parser.beginObject();</span>
+<span class="fc bfc" id="L1205" title="All 2 branches covered.">            while (parser.hasNext()) {</span>
+<span class="fc" id="L1206">                final var name = parser.nextName();</span>
+<span class="fc bfc" id="L1207" title="All 5 branches covered.">                switch (name) {</span>
+<span class="fc" id="L1208">                    case &quot;landmarkId&quot; -&gt; result.id = nextInteger(parser);</span>
+<span class="fc" id="L1209">                    case KEY_POSITION -&gt; result.position = nextExactNumbers(parser, AXES, KEY_POSITION);</span>
+                    case KEY_COLOR -&gt; {
+<span class="fc" id="L1211">                        final var values = nextExactNumbers(parser, AXES, KEY_COLOR);</span>
+<span class="fc bfc" id="L1212" title="All 2 branches covered.">                        for (var i = 0; i &lt; AXES; i++) {</span>
+<span class="fc" id="L1213">                            result.color[i] = toColor(values[i]);</span>
+                        }
+<span class="fc" id="L1215">                    }</span>
+<span class="fc" id="L1216">                    case &quot;observations&quot; -&gt; result.parseObservations(parser, observations);</span>
+<span class="fc" id="L1217">                    default -&gt; parser.skipValue();</span>
+                }
+<span class="fc" id="L1219">            }</span>
+<span class="fc" id="L1220">            parser.endObject();</span>
+<span class="fc bfc" id="L1221" title="All 2 branches covered.">            if (result.position == null) {</span>
+<span class="fc" id="L1222">                throw errorAt(parser, &quot;Landmark without position&quot;);</span>
+            }
+<span class="fc" id="L1224">            return result;</span>
+        }
+
+        /**
+         * Reads the array of observations.
+         *
+         * @param parser parser, positioned at the array.
+         * @param keep   true to keep the observations, false to only count them.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the array is malformed.
+         */
+        private void parseObservations(final JsonParser parser, final boolean keep)
+                throws IOException, GeometryDataException {
+<span class="fc" id="L1237">            parser.beginArray();</span>
+<span class="fc bfc" id="L1238" title="All 2 branches covered.">            while (parser.hasNext()) {</span>
+<span class="fc bfc" id="L1239" title="All 2 branches covered.">                if (keep) {</span>
+<span class="fc" id="L1240">                    parseObservation(parser);</span>
+                } else {
+<span class="fc" id="L1242">                    parser.skipValue();</span>
+<span class="fc" id="L1243">                    length++;</span>
+                }
+            }
+<span class="fc" id="L1246">            parser.endArray();</span>
+<span class="fc" id="L1247">        }</span>
+
+        /**
+         * Reads and stores an observation.
+         *
+         * @param parser parser, positioned at the observation.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the observation is malformed.
+         */
+        private void parseObservation(final JsonParser parser) throws IOException, GeometryDataException {
+<span class="fc" id="L1257">            var image = 0L;</span>
+<span class="fc" id="L1258">            var feature = -1;</span>
+<span class="fc" id="L1259">            var x = Double.NaN;</span>
+<span class="fc" id="L1260">            var y = Double.NaN;</span>
+<span class="fc" id="L1261">            parser.beginObject();</span>
+<span class="fc bfc" id="L1262" title="All 2 branches covered.">            while (parser.hasNext()) {</span>
+<span class="fc" id="L1263">                final var name = parser.nextName();</span>
+<span class="fc bfc" id="L1264" title="All 4 branches covered.">                switch (name) {</span>
+<span class="fc" id="L1265">                    case &quot;observationId&quot; -&gt; image = nextInteger(parser);</span>
+<span class="fc" id="L1266">                    case &quot;featureId&quot; -&gt; feature = nextInt(parser);</span>
+                    case KEY_PIXEL -&gt; {
+<span class="fc" id="L1268">                        final var xy = nextExactNumbers(parser, PAIR, KEY_PIXEL);</span>
+<span class="fc" id="L1269">                        x = xy[0];</span>
+<span class="fc" id="L1270">                        y = xy[SECOND];</span>
+<span class="fc" id="L1271">                    }</span>
+<span class="fc" id="L1272">                    default -&gt; parser.skipValue();</span>
+                }
+<span class="fc" id="L1274">            }</span>
+<span class="fc" id="L1275">            parser.endObject();</span>
+<span class="fc bfc" id="L1276" title="All 2 branches covered.">            if (length == imageIds.length) {</span>
+<span class="fc" id="L1277">                final var capacity = Math.max(PAIR, 2 * length);</span>
+<span class="fc" id="L1278">                imageIds = Arrays.copyOf(imageIds, capacity);</span>
+<span class="fc" id="L1279">                features = Arrays.copyOf(features, capacity);</span>
+<span class="fc" id="L1280">                xs = Arrays.copyOf(xs, capacity);</span>
+<span class="fc" id="L1281">                ys = Arrays.copyOf(ys, capacity);</span>
+            }
+<span class="fc" id="L1283">            imageIds[length] = image;</span>
+<span class="fc" id="L1284">            features[length] = feature;</span>
+<span class="fc" id="L1285">            xs[length] = x;</span>
+<span class="fc" id="L1286">            ys[length] = y;</span>
+<span class="fc" id="L1287">            length++;</span>
+<span class="fc" id="L1288">        }</span>
+
+        /**
+         * Creates the track of the landmark.
+         *
+         * @return track.
+         */
+        private SfMTrack toTrack() {
+<span class="fc" id="L1296">            return new SfMTrack.Builder()</span>
+<span class="fc" id="L1297">                    .pointId(id)</span>
+<span class="fc" id="L1298">                    .coordinates(position[0], position[SECOND], position[PAIR])</span>
+<span class="fc" id="L1299">                    .color(color[0], color[SECOND], color[PAIR])</span>
+<span class="fc" id="L1300">                    .observations(Arrays.copyOf(imageIds, length), Arrays.copyOf(features, length),</span>
+<span class="fc" id="L1301">                            Arrays.copyOf(xs, length), Arrays.copyOf(ys, length))</span>
+<span class="fc" id="L1302">                    .build();</span>
+        }
+    }
+
+    /**
+     * Reader of the file, with its own parser over the whole document.
+     */
+    private final class Session implements Closeable {
+
+        /**
+         * File access to the file.
+         */
+        private final AbstractFileAccess fileAccess;
+
+        /**
+         * Parser.
+         */
+        private final JsonParser parser;
+
+        /**
+         * Constructor.
+         *
+         * @throws IOException if the file cannot be opened.
+         */
+<span class="fc" id="L1326">        private Session() throws IOException {</span>
+<span class="fc" id="L1327">            fileAccess = createFileAccess(file);</span>
+<span class="fc" id="L1328">            parser = new JsonParser(fileAccess, 0L, file.length());</span>
+<span class="fc" id="L1329">        }</span>
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void close() throws IOException {
+<span class="fc" id="L1336">            fileAccess.close();</span>
+<span class="fc" id="L1337">        }</span>
+
+        /**
+         * Positions the parser at the first element of an array that is a member of the top-level object.
+         *
+         * @param position position of the array.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the value is not an array.
+         */
+        private void openArray(final long position) throws IOException, GeometryDataException {
+<span class="fc" id="L1347">            parser.seek(position, 1);</span>
+<span class="fc" id="L1348">            parser.beginArray();</span>
+<span class="fc" id="L1349">        }</span>
+    }
+
+    /**
+     * Source of elements that are read one at a time.
+     *
+     * @param &lt;T&gt; type of the elements.
+     */
+    @FunctionalInterface
+    private interface Source&lt;T&gt; {
+
+        /**
+         * Reads the next element.
+         *
+         * @return the element, or null at the end.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the document is malformed.
+         */
+        T next() throws IOException, GeometryDataException;
+    }
+
+    /**
+     * Source of the images: views with a pose.
+     */
+    private static final class ImageSource implements Source&lt;SfMImage&gt; {
+
+        /**
+         * Parser, positioned in the array of views.
+         */
+        private final JsonParser parser;
+
+        /**
+         * Poses by pose id.
+         */
+        private final Map&lt;Long, Pose&gt; poses;
+
+        /**
+         * Whether there is an array of views.
+         */
+        private final boolean present;
+
+        /**
+         * Constructor. It positions the parser at the first view.
+         *
+         * @param parser   parser.
+         * @param poses    poses by pose id.
+         * @param position position of the array of views, negative if absent.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the value is not an array.
+         */
+        private ImageSource(final JsonParser parser, final Map&lt;Long, Pose&gt; poses, final long position)
+<span class="fc" id="L1400">                throws IOException, GeometryDataException {</span>
+<span class="fc" id="L1401">            this.parser = parser;</span>
+<span class="fc" id="L1402">            this.poses = poses;</span>
+<span class="fc bfc" id="L1403" title="All 2 branches covered.">            this.present = position &gt;= 0;</span>
+<span class="fc bfc" id="L1404" title="All 2 branches covered.">            if (present) {</span>
+<span class="fc" id="L1405">                parser.seek(position, 1);</span>
+<span class="fc" id="L1406">                parser.beginArray();</span>
+            }
+<span class="fc" id="L1408">        }</span>
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public SfMImage next() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1415" title="All 4 branches covered.">            while (present &amp;&amp; parser.hasNext()) {</span>
+<span class="fc" id="L1416">                parser.beginObject();</span>
+<span class="fc" id="L1417">                var viewId = 0L;</span>
+<span class="fc" id="L1418">                var poseId = 0L;</span>
+<span class="fc" id="L1419">                var hasPose = false;</span>
+<span class="fc" id="L1420">                var hasView = false;</span>
+<span class="fc" id="L1421">                var intrinsicId = 0L;</span>
+<span class="fc" id="L1422">                var hasIntrinsic = false;</span>
+<span class="fc" id="L1423">                var path = &quot;&quot;;</span>
+<span class="fc bfc" id="L1424" title="All 2 branches covered.">                while (parser.hasNext()) {</span>
+<span class="fc" id="L1425">                    final var name = parser.nextName();</span>
+<span class="fc bfc" id="L1426" title="All 5 branches covered.">                    switch (name) {</span>
+                        case &quot;viewId&quot; -&gt; {
+<span class="fc" id="L1428">                            viewId = nextInteger(parser);</span>
+<span class="fc" id="L1429">                            hasView = true;</span>
+<span class="fc" id="L1430">                        }</span>
+                        case KEY_POSE_ID -&gt; {
+<span class="fc" id="L1432">                            poseId = nextInteger(parser);</span>
+<span class="fc" id="L1433">                            hasPose = true;</span>
+<span class="fc" id="L1434">                        }</span>
+                        case KEY_INTRINSIC_ID -&gt; {
+<span class="fc" id="L1436">                            intrinsicId = nextInteger(parser);</span>
+<span class="fc" id="L1437">                            hasIntrinsic = true;</span>
+<span class="fc" id="L1438">                        }</span>
+                        case &quot;path&quot; -&gt; {
+<span class="fc bfc" id="L1440" title="All 2 branches covered.">                            if (parser.peek() == JsonParser.Token.STRING) {</span>
+<span class="fc" id="L1441">                                path = parser.nextString();</span>
+                            } else {
+<span class="fc" id="L1443">                                parser.skipValue();</span>
+                            }
+<span class="fc" id="L1445">                        }</span>
+<span class="fc" id="L1446">                        default -&gt; parser.skipValue();</span>
+                    }
+<span class="fc" id="L1448">                }</span>
+<span class="fc" id="L1449">                parser.endObject();</span>
+<span class="fc bfc" id="L1450" title="All 4 branches covered.">                if (!hasView || !hasIntrinsic) {</span>
+<span class="fc" id="L1451">                    throw errorAt(parser, &quot;View without viewId or intrinsicId&quot;);</span>
+                }
+<span class="fc bfc" id="L1453" title="All 2 branches covered.">                final var pose = poses.get(hasPose ? poseId : viewId);</span>
+<span class="fc bfc" id="L1454" title="All 2 branches covered.">                if (pose != null) {</span>
+<span class="fc" id="L1455">                    return new SfMImage.Builder()</span>
+<span class="fc" id="L1456">                            .id(viewId)</span>
+<span class="fc" id="L1457">                            .name(path)</span>
+<span class="fc" id="L1458">                            .cameraId(intrinsicId)</span>
+<span class="fc" id="L1459">                            .pose(pose.rotation(), pose.center())</span>
+<span class="fc" id="L1460">                            .build();</span>
+                }
+<span class="fc" id="L1462">            }</span>
+<span class="fc" id="L1463">            return null;</span>
+        }
+    }
+
+    /**
+     * Source of the tracks: landmarks with their observations.
+     */
+    private static final class TrackSource implements Source&lt;SfMTrack&gt; {
+
+        /**
+         * Parser, positioned in the array of landmarks.
+         */
+        private final JsonParser parser;
+
+        /**
+         * Whether there is an array of landmarks.
+         */
+        private final boolean present;
+
+        /**
+         * Constructor. It positions the parser at the first landmark.
+         *
+         * @param parser   parser.
+         * @param position position of the array of landmarks, negative if absent.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the value is not an array.
+         */
+<span class="fc" id="L1490">        private TrackSource(final JsonParser parser, final long position) throws IOException, GeometryDataException {</span>
+<span class="fc" id="L1491">            this.parser = parser;</span>
+<span class="fc bfc" id="L1492" title="All 2 branches covered.">            this.present = position &gt;= 0;</span>
+<span class="fc bfc" id="L1493" title="All 2 branches covered.">            if (present) {</span>
+<span class="fc" id="L1494">                parser.seek(position, 1);</span>
+<span class="fc" id="L1495">                parser.beginArray();</span>
+            }
+<span class="fc" id="L1497">        }</span>
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public SfMTrack next() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L1504" title="All 4 branches covered.">            if (present &amp;&amp; parser.hasNext()) {</span>
+<span class="fc" id="L1505">                return Landmark.parse(parser, true).toTrack();</span>
+            }
+<span class="fc" id="L1507">            return null;</span>
+        }
+    }
+
+    /**
+     * Reads one element ahead of the caller, because iterators must know whether there is another element without
+     * throwing. A failure of the element ahead is reported by the call that would return it.
+     *
+     * @param &lt;T&gt; type of the elements.
+     */
+    private static final class Lookahead&lt;T&gt; {
+
+        /**
+         * Source of elements.
+         */
+        private final Source&lt;T&gt; source;
+
+        /**
+         * Resource released when closed.
+         */
+        private final Closeable resource;
+
+        /**
+         * Element ahead, null if none.
+         */
+        private T pending;
+
+        /**
+         * Failure of reading the element ahead, null if none.
+         */
+        private Exception failure;
+
+        /**
+         * Constructor. It reads the first element.
+         *
+         * @param source   source of elements.
+         * @param resource resource released when closed.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the document is malformed.
+         */
+<span class="fc" id="L1547">        private Lookahead(final Source&lt;T&gt; source, final Closeable resource) throws IOException, GeometryDataException {</span>
+<span class="fc" id="L1548">            this.source = source;</span>
+<span class="fc" id="L1549">            this.resource = resource;</span>
+<span class="fc" id="L1550">            this.pending = source.next();</span>
+<span class="fc" id="L1551">        }</span>
+
+        /**
+         * Indicates whether {@link #next()} returns an element or reports a failure.
+         *
+         * @return true if there is more.
+         */
+        private boolean hasNext() {
+<span class="fc bfc" id="L1559" title="All 4 branches covered.">            return pending != null || failure != null;</span>
+        }
+
+        /**
+         * Returns the next element and reads the following one.
+         *
+         * @return next element.
+         * @throws GeometryDataException if there is no more or the document is malformed.
+         * @throws IOException           if an I/O error occurs.
+         */
+        private T next() throws GeometryDataException, IOException {
+<span class="fc bfc" id="L1570" title="All 2 branches covered.">            if (failure != null) {</span>
+<span class="fc" id="L1571">                final var error = failure;</span>
+<span class="fc" id="L1572">                failure = null;</span>
+<span class="pc bpc" id="L1573" title="1 of 2 branches missed.">                if (error instanceof IOException io) {</span>
+<span class="nc" id="L1574">                    throw io;</span>
+                }
+<span class="fc" id="L1576">                throw (GeometryDataException) error;</span>
+            }
+<span class="fc bfc" id="L1578" title="All 2 branches covered.">            if (pending == null) {</span>
+<span class="fc" id="L1579">                throw new GeometryDataException(&quot;No more elements&quot;);</span>
+            }
+<span class="fc" id="L1581">            final var result = pending;</span>
+            try {
+<span class="fc" id="L1583">                pending = source.next();</span>
+<span class="fc" id="L1584">            } catch (final IOException | GeometryDataException e) {</span>
+<span class="fc" id="L1585">                pending = null;</span>
+<span class="fc" id="L1586">                failure = e;</span>
+<span class="fc" id="L1587">            }</span>
+<span class="fc" id="L1588">            return result;</span>
+        }
+
+        /**
+         * Releases the resource.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        private void close() throws IOException {
+<span class="fc" id="L1597">            resource.close();</span>
+<span class="fc" id="L1598">        }</span>
+    }
+
+    // CPD-OFF: the two iterators differ only in their element type.
+
+    /**
+     * Iterator over the images.
+     */
+    private static final class ImageIterator implements SfMImageIterator {
+
+        /**
+         * Elements.
+         */
+        private final Lookahead&lt;SfMImage&gt; elements;
+
+        /**
+         * Constructor.
+         *
+         * @param elements elements.
+         */
+<span class="fc" id="L1618">        private ImageIterator(final Lookahead&lt;SfMImage&gt; elements) {</span>
+<span class="fc" id="L1619">            this.elements = elements;</span>
+<span class="fc" id="L1620">        }</span>
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public boolean hasNext() {
+<span class="fc" id="L1627">            return elements.hasNext();</span>
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public SfMImage next() throws GeometryDataException, IOException {
+<span class="fc" id="L1635">            return elements.next();</span>
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void close() throws IOException {
+<span class="fc" id="L1643">            elements.close();</span>
+<span class="fc" id="L1644">        }</span>
+    }
+
+    /**
+     * Iterator over the tracks.
+     */
+    private static final class TrackIterator implements SfMTrackIterator {
+
+        /**
+         * Elements.
+         */
+        private final Lookahead&lt;SfMTrack&gt; elements;
+
+        /**
+         * Constructor.
+         *
+         * @param elements elements.
+         */
+<span class="fc" id="L1662">        private TrackIterator(final Lookahead&lt;SfMTrack&gt; elements) {</span>
+<span class="fc" id="L1663">            this.elements = elements;</span>
+<span class="fc" id="L1664">        }</span>
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public boolean hasNext() {
+<span class="fc" id="L1671">            return elements.hasNext();</span>
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public SfMTrack next() throws GeometryDataException, IOException {
+<span class="fc" id="L1679">            return elements.next();</span>
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public void close() throws IOException {
+<span class="fc" id="L1687">            elements.close();</span>
+<span class="fc" id="L1688">        }</span>
+    }
+
+    // CPD-ON
+
+    /**
+     * Iterator over the chunks of points.
+     */
+    private final class MeshroomReaderIterator implements DataChunkIterator {
+
+        /**
+         * Session, null once released.
+         */
+        private Session session;
+
+        /**
+         * Length of the file.
+         */
+        private final long fileLength;
+
+        /**
+         * Origin subtracted from coordinates.
+         */
+<span class="fc" id="L1711">        private final double[] origin = new double[AXES];</span>
+
+        /**
+         * Whether there are more landmarks.
+         */
+        private boolean more;
+
+        /**
+         * True once the origin has been resolved with the first point.
+         */
+        private boolean originResolved;
+
+        /**
+         * Last notified progress.
+         */
+        private float lastProgress;
+
+        /**
+         * Listener notified when the iterator finishes.
+         */
+        private DataChunkIteratorListener iteratorListener;
+
+        /**
+         * Constructor. It positions the parser at the first landmark.
+         *
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is malformed.
+         */
+<span class="fc" id="L1739">        private MeshroomReaderIterator() throws IOException, GeometryDataException {</span>
+<span class="fc" id="L1740">            final var found = layout();</span>
+<span class="fc" id="L1741">            fileLength = file.length();</span>
+<span class="fc" id="L1742">            session = new Session();</span>
+            try {
+<span class="fc bfc" id="L1744" title="All 2 branches covered.">                if (found.structure() &gt;= 0) {</span>
+<span class="fc" id="L1745">                    session.openArray(found.structure());</span>
+<span class="fc" id="L1746">                    more = session.parser.hasNext();</span>
+                }
+<span class="nc" id="L1748">            } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="nc" id="L1749">                release();</span>
+<span class="nc" id="L1750">                throw e;</span>
+<span class="fc" id="L1751">            }</span>
+<span class="fc" id="L1752">        }</span>
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public boolean hasNext() {
+<span class="fc" id="L1759">            return more;</span>
+        }
+
+        /**
+         * {@inheritDoc}
+         */
+        @Override
+        public DataChunk next() throws NotAvailableException, GeometryDataException, IOException {
+<span class="fc bfc" id="L1767" title="All 2 branches covered.">            if (!more) {</span>
+<span class="fc" id="L1768">                throw new NotAvailableException();</span>
+            }
+<span class="fc" id="L1770">            return readChunkReleasingLockOnFailure(this::readNextChunk);</span>
+        }
+
+        /**
+         * Sets the listener notified when the iterator finishes.
+         *
+         * @param newListener listener.
+         */
+        private void setListener(final DataChunkIteratorListener newListener) {
+<span class="fc" id="L1779">            this.iteratorListener = newListener;</span>
+<span class="fc" id="L1780">        }</span>
+
+        /**
+         * Closes the file.
+         *
+         * @throws IOException if an I/O error occurs.
+         */
+        private void release() throws IOException {
+<span class="pc bpc" id="L1788" title="1 of 2 branches missed.">            if (session != null) {</span>
+<span class="fc" id="L1789">                final var closing = session;</span>
+<span class="fc" id="L1790">                session = null;</span>
+<span class="fc" id="L1791">                closing.close();</span>
+            }
+<span class="fc" id="L1793">        }</span>
+
+        /**
+         * Reads a chunk.
+         *
+         * @return chunk.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if the file is malformed.
+         */
+        private DataChunk readNextChunk() throws IOException, GeometryDataException {
+            try {
+<span class="fc" id="L1804">                final var parser = session.parser;</span>
+<span class="fc" id="L1805">                final var max = getEffectiveMaxVerticesInChunk();</span>
+<span class="fc" id="L1806">                var coordinates = new float[AXES * Math.min(max, PROGRESS_CHECK_POINTS)];</span>
+<span class="fc" id="L1807">                var colors = new short[coordinates.length];</span>
+<span class="fc" id="L1808">                var trackLengths = new float[coordinates.length / AXES];</span>
+<span class="fc" id="L1809">                var count = 0;</span>
+<span class="fc bfc" id="L1810" title="All 4 branches covered.">                while (count &lt; max &amp;&amp; parser.hasNext()) {</span>
+<span class="fc bfc" id="L1811" title="All 2 branches covered.">                    if (count == trackLengths.length) {</span>
+<span class="fc" id="L1812">                        final var capacity = Math.min(max, 2 * count);</span>
+<span class="fc" id="L1813">                        coordinates = Arrays.copyOf(coordinates, AXES * capacity);</span>
+<span class="fc" id="L1814">                        colors = Arrays.copyOf(colors, AXES * capacity);</span>
+<span class="fc" id="L1815">                        trackLengths = Arrays.copyOf(trackLengths, capacity);</span>
+                    }
+<span class="fc" id="L1817">                    final var landmark = Landmark.parse(parser, false);</span>
+<span class="fc bfc" id="L1818" title="All 2 branches covered.">                    if (!originResolved) {</span>
+<span class="fc" id="L1819">                        resolveOrigin(landmark.position[0], landmark.position[SECOND], landmark.position[PAIR]);</span>
+<span class="fc" id="L1820">                        origin[0] = originX();</span>
+<span class="fc" id="L1821">                        origin[SECOND] = originY();</span>
+<span class="fc" id="L1822">                        origin[PAIR] = originZ();</span>
+<span class="fc" id="L1823">                        originResolved = true;</span>
+                    }
+<span class="fc bfc" id="L1825" title="All 2 branches covered.">                    for (var axis = 0; axis &lt; AXES; axis++) {</span>
+<span class="fc" id="L1826">                        coordinates[AXES * count + axis] = (float) (landmark.position[axis] - origin[axis]);</span>
+<span class="fc" id="L1827">                        colors[AXES * count + axis] = (short) landmark.color[axis];</span>
+                    }
+<span class="fc" id="L1829">                    trackLengths[count] = landmark.length;</span>
+<span class="fc" id="L1830">                    count++;</span>
+<span class="fc bfc" id="L1831" title="All 2 branches covered.">                    if (count % PROGRESS_CHECK_POINTS == 0) {</span>
+<span class="fc" id="L1832">                        notifyProgress();</span>
+                    }
+<span class="fc" id="L1834">                }</span>
+<span class="fc" id="L1835">                more = parser.hasNext();</span>
+<span class="fc" id="L1836">                notifyProgress();</span>
+<span class="fc" id="L1837">                final var chunk = toPointsChunk(Arrays.copyOf(coordinates, AXES * count),</span>
+<span class="fc" id="L1838">                        Arrays.copyOf(colors, AXES * count), Arrays.copyOf(trackLengths, count));</span>
+<span class="fc bfc" id="L1839" title="All 2 branches covered.">                if (!more) {</span>
+<span class="fc" id="L1840">                    release();</span>
+<span class="pc bpc" id="L1841" title="1 of 2 branches missed.">                    if (iteratorListener != null) {</span>
+<span class="fc" id="L1842">                        iteratorListener.onIteratorFinished(this);</span>
+                    }
+                }
+<span class="fc" id="L1845">                return chunk;</span>
+<span class="fc" id="L1846">            } catch (final IOException | GeometryDataException | RuntimeException e) {</span>
+<span class="fc" id="L1847">                more = false;</span>
+<span class="fc" id="L1848">                release();</span>
+<span class="fc" id="L1849">                throw e;</span>
+            }
+        }
+
+        /**
+         * Notifies the progress when it has advanced enough.
+         */
+        private void notifyProgress() {
+<span class="pc bpc" id="L1857" title="2 of 6 branches missed.">            if (listener == null || fileLength &lt;= 0 || session == null) {</span>
+<span class="fc" id="L1858">                return;</span>
+            }
+<span class="fc" id="L1860">            final var progress = (float) session.parser.getPosition() / fileLength;</span>
+<span class="pc bpc" id="L1861" title="1 of 2 branches missed.">            if (progress - lastProgress &gt;= PROGRESS_DELTA) {</span>
+<span class="fc" id="L1862">                lastProgress = progress;</span>
+<span class="fc" id="L1863">                listener.onReadProgressChange(MeshroomReader.this, progress);</span>
+            }
+<span class="fc" id="L1865">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

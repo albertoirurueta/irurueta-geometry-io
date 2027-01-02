@@ -1,0 +1,757 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>COLLADASources.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.collada</a> &gt; <span class="el_source">COLLADASources.java</span></div><h1>COLLADASources.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.collada;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.internal.core.ChunkStaging;
+import com.irurueta.geometry.io.internal.core.NumberTokenizer;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import javax.xml.stream.XMLStreamConstants;
+import javax.xml.stream.XMLStreamException;
+import javax.xml.stream.XMLStreamReader;
+
+/**
+ * Reads the sources and inputs of a COLLADA document with StAX.
+ * &lt;p&gt;
+ * The {@code float_array} of a source is staged in a temporary file as it is read, so that no text of numbers is held,
+ * and its accessor is applied when the values are copied. {@code Name_array} and {@code IDREF_array} are read as a
+ * stream of names. A declared {@code count} never reserves memory: accessors are checked against what has been read.
+ * &lt;p&gt;
+ * The methods that read expect the reader of the document at the start tag of the element. Instances of this class are
+ * not thread safe.
+ */
+final class COLLADASources {
+
+    /**
+     * Maximum offset of an input in the indices of a primitive.
+     */
+    static final int MAX_INPUT_OFFSET = 255;
+
+    /**
+     * Maximum stride of an accessor.
+     */
+    static final int MAX_STRIDE = 65_536;
+
+    /**
+     * Number of floats read at once from a staged source.
+     */
+    private static final int WINDOW_FLOATS = 16_384;
+
+    /**
+     * Initial number of values of a source read into memory.
+     */
+    private static final int INITIAL_CAPACITY = 16;
+
+    /**
+     * Maximum length of an array.
+     */
+    private static final int MAX_ARRAY_LENGTH = Integer.MAX_VALUE - 8;
+
+    /**
+     * Name of the attribute with the identifier.
+     */
+    private static final String ID = &quot;id&quot;;
+
+    /**
+     * Name of the attribute with the offset.
+     */
+    private static final String OFFSET = &quot;offset&quot;;
+
+    /**
+     * Start of the messages about a source.
+     */
+    private static final String THE_SOURCE = &quot;The source &quot;;
+
+    /**
+     * Reader of the document.
+     */
+    private final XMLStreamReader xml;
+
+    /**
+     * Helpers to read elements.
+     */
+    private final COLLADAXml parser;
+
+    /**
+     * Constructor.
+     *
+     * @param xml    reader of the document.
+     * @param parser helpers that use the same reader.
+     */
+<span class="fc" id="L98">    COLLADASources(final XMLStreamReader xml, final COLLADAXml parser) {</span>
+<span class="fc" id="L99">        this.xml = xml;</span>
+<span class="fc" id="L100">        this.parser = parser;</span>
+<span class="fc" id="L101">    }</span>
+
+    /**
+     * Copies the elements of a source.
+     *
+     * @param source     source.
+     * @param components number of components that are used from each element.
+     * @param sink       receiver of the elements.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the source has no {@code float_array} or the accessor does not fit in it.
+     */
+    static void copy(final SourceData source, final int components, final ElementSink sink)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L114">        checkNumbers(source, components);</span>
+<span class="fc" id="L115">        final var perWindow = Math.max(1, WINDOW_FLOATS / source.stride);</span>
+<span class="fc" id="L116">        source.staging.openFileAccess();</span>
+        try {
+<span class="fc" id="L118">            var done = 0;</span>
+<span class="fc bfc" id="L119" title="All 2 branches covered.">            while (done &lt; source.count) {</span>
+<span class="fc" id="L120">                final var n = Math.min(perWindow, source.count - done);</span>
+<span class="fc" id="L121">                final var length = (n - 1) * source.stride + components;</span>
+<span class="fc" id="L122">                final var values = source.staging.readFloats(</span>
+                        ((long) source.offset + (long) done * source.stride) * Float.BYTES, length);
+<span class="fc bfc" id="L124" title="All 2 branches covered.">                for (var i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L125">                    sink.accept(values, i * source.stride);</span>
+                }
+<span class="fc" id="L127">                done += n;</span>
+<span class="fc" id="L128">            }</span>
+        } finally {
+<span class="fc" id="L130">            source.staging.closeFileAccess();</span>
+        }
+<span class="fc" id="L132">    }</span>
+
+    /**
+     * Checks whether a source has numbers and its accessor fits in them, without failing.
+     *
+     * @param source     source.
+     * @param components number of components that are used from each element.
+     * @return true if {@link #copy(SourceData, int, ElementSink)} can read it.
+     */
+    static boolean hasNumbers(final SourceData source, final int components) {
+<span class="pc bpc" id="L142" title="1 of 4 branches missed.">        return source.staging != null &amp;&amp; fits(source, components, source.floatCount);</span>
+    }
+
+    /**
+     * Checks that a source has numbers and that its accessor fits in them.
+     *
+     * @param source     source.
+     * @param components number of values that are used from each element.
+     * @throws GeometryDataException if the source has no {@code float_array} or the accessor does not fit in it.
+     */
+    static void checkNumbers(final SourceData source, final int components) throws GeometryDataException {
+<span class="fc bfc" id="L153" title="All 2 branches covered.">        if (source.staging == null) {</span>
+<span class="fc" id="L154">            throw new GeometryDataException(THE_SOURCE + source.id + &quot; has no float_array&quot;);</span>
+        }
+<span class="fc" id="L156">        check(source, components, source.floatCount);</span>
+<span class="fc" id="L157">    }</span>
+
+    /**
+     * Reads the values of a small source into memory. The array grows with what is read.
+     *
+     * @param source     source.
+     * @param components number of values of each element, for example 16 for matrices.
+     * @return the values, {@code components} for each element of the accessor.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the source has no {@code float_array}, the accessor does not fit in it or there
+     *                               are too many values.
+     */
+    static double[] readDoubles(final SourceData source, final int components)
+            throws IOException, GeometryDataException {
+<span class="fc bfc" id="L171" title="All 2 branches covered.">        if ((long) source.count * components &gt; MAX_ARRAY_LENGTH) {</span>
+<span class="fc" id="L172">            throw new GeometryDataException(THE_SOURCE + source.id + &quot; has too many values&quot;);</span>
+        }
+<span class="fc" id="L174">        final var values = new DoubleValues(components);</span>
+<span class="fc" id="L175">        copy(source, components, values);</span>
+<span class="fc" id="L176">        return Arrays.copyOf(values.values, values.size);</span>
+    }
+
+    /**
+     * Gets the names that the accessor of a source reads, one for each element.
+     *
+     * @param source source read with {@link #readControllerSource(SourceData)}.
+     * @return the names.
+     * @throws GeometryDataException if the source has no array of names or the accessor does not fit in it.
+     */
+    static List&lt;String&gt; names(final SourceData source) throws GeometryDataException {
+<span class="fc bfc" id="L187" title="All 2 branches covered.">        if (source.names == null) {</span>
+<span class="fc" id="L188">            throw new GeometryDataException(THE_SOURCE + source.id + &quot; has no Name_array or IDREF_array&quot;);</span>
+        }
+<span class="fc" id="L190">        check(source, 1, source.names.size());</span>
+<span class="fc" id="L191">        final var result = new ArrayList&lt;String&gt;();</span>
+<span class="fc bfc" id="L192" title="All 2 branches covered.">        for (var i = 0; i &lt; source.count; i++) {</span>
+<span class="fc" id="L193">            result.add(source.names.get(source.offset + i * source.stride));</span>
+        }
+<span class="fc" id="L195">        return result;</span>
+    }
+
+    /**
+     * Reads the attributes of an {@code input}. The reader stays at its start.
+     *
+     * @return input.
+     * @throws GeometryDataException if it is not valid.
+     */
+    Input readInput() throws GeometryDataException {
+<span class="fc" id="L205">        final var semantic = xml.getAttributeValue(null, &quot;semantic&quot;);</span>
+<span class="fc" id="L206">        final var source = COLLADAXml.reference(xml.getAttributeValue(null, &quot;source&quot;));</span>
+<span class="fc bfc" id="L207" title="All 4 branches covered.">        if (semantic == null || source == null) {</span>
+<span class="fc" id="L208">            throw new GeometryDataException(&quot;An input needs semantic and source&quot;);</span>
+        }
+<span class="fc" id="L210">        final var offset = parser.intAttribute(OFFSET, 0);</span>
+<span class="fc bfc" id="L211" title="All 2 branches covered.">        if (offset &gt; MAX_INPUT_OFFSET) {</span>
+<span class="fc" id="L212">            throw new GeometryDataException(&quot;Input offset &quot; + offset + &quot; is greater than &quot; + MAX_INPUT_OFFSET);</span>
+        }
+<span class="fc" id="L214">        return new Input(semantic, source, offset, parser.intAttribute(&quot;set&quot;, 0));</span>
+    }
+
+    /**
+     * Reads a source of numbers, staging its {@code float_array}. Arrays of names are skipped.
+     *
+     * @param data source to fill, which the caller must close even if reading fails.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the source cannot be interpreted.
+     */
+    void readSource(final SourceData data) throws XMLStreamException, IOException, GeometryDataException {
+<span class="fc" id="L226">        readChildren(data, false);</span>
+<span class="fc" id="L227">    }</span>
+
+    /**
+     * Reads a source of a controller, which can have numbers or names: its {@code float_array} is staged and the names
+     * of its {@code Name_array} or {@code IDREF_array} are kept.
+     *
+     * @param data source to fill, which the caller must close even if reading fails.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the source cannot be interpreted.
+     */
+    void readControllerSource(final SourceData data)
+            throws XMLStreamException, IOException, GeometryDataException {
+<span class="fc" id="L240">        readChildren(data, true);</span>
+<span class="fc" id="L241">    }</span>
+
+    /**
+     * Reads the names of the current {@code Name_array} or {@code IDREF_array}, up to its end, without holding its
+     * whole text. Child elements are skipped.
+     *
+     * @param sink receiver of the names, in order.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if a name is longer than {@link COLLADAAnimationParser#MAX_NAME_LENGTH} characters,
+     *                               or the sink fails.
+     */
+    void readNames(final NameSink sink) throws XMLStreamException, GeometryDataException {
+<span class="fc" id="L253">        final var token = new StringBuilder();</span>
+<span class="pc bpc" id="L254" title="1 of 2 branches missed.">        while (xml.hasNext()) {</span>
+<span class="fc" id="L255">            final var event = xml.next();</span>
+<span class="fc bfc" id="L256" title="All 2 branches covered.">            if (event == XMLStreamConstants.END_ELEMENT) {</span>
+<span class="fc" id="L257">                break;</span>
+            }
+<span class="fc bfc" id="L259" title="All 2 branches covered.">            if (event == XMLStreamConstants.START_ELEMENT) {</span>
+<span class="fc" id="L260">                parser.skip();</span>
+<span class="fc bfc" id="L261" title="All 2 branches covered.">            } else if (COLLADAXml.isText(event)) {</span>
+<span class="fc" id="L262">                splitNames(token, sink);</span>
+            }
+<span class="fc" id="L264">        }</span>
+<span class="fc" id="L265">        addName(token, sink);</span>
+<span class="fc" id="L266">    }</span>
+
+    /**
+     * Checks that an accessor fits in its array.
+     *
+     * @param source     source.
+     * @param components number of values that are used from each element.
+     * @param length     length of the array.
+     * @throws GeometryDataException if it does not fit.
+     */
+    private static void check(final SourceData source, final int components, final long length)
+            throws GeometryDataException {
+<span class="fc bfc" id="L278" title="All 2 branches covered.">        if (!fits(source, components, length)) {</span>
+<span class="fc" id="L279">            throw new GeometryDataException(&quot;The accessor of &quot; + source.id + &quot; exceeds its array&quot;);</span>
+        }
+<span class="fc" id="L281">    }</span>
+
+    /**
+     * Checks whether the accessor of a source fits in its array.
+     *
+     * @param source     source.
+     * @param components number of components that are used from each element.
+     * @param length     number of values of the array.
+     * @return true if every element is inside the array.
+     */
+    private static boolean fits(final SourceData source, final int components, final long length) {
+<span class="fc bfc" id="L292" title="All 4 branches covered.">        return source.count &lt;= 0 || source.offset + (long) (source.count - 1) * source.stride + components &lt;= length;</span>
+    }
+
+    /**
+     * Reads the arrays and the accessor of a source.
+     *
+     * @param data      source to fill.
+     * @param withNames true to keep the arrays of names.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the source cannot be interpreted.
+     */
+    private void readChildren(final SourceData data, final boolean withNames)
+            throws XMLStreamException, IOException, GeometryDataException {
+<span class="fc bfc" id="L306" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L307" title="All 5 branches covered.">            switch (xml.getLocalName()) {</span>
+<span class="fc" id="L308">                case &quot;float_array&quot; -&gt; readFloatArray(data);</span>
+<span class="fc" id="L309">                case &quot;Name_array&quot; -&gt; readNameArray(data, withNames, false);</span>
+<span class="fc" id="L310">                case &quot;IDREF_array&quot; -&gt; readNameArray(data, withNames, true);</span>
+<span class="fc" id="L311">                case &quot;technique_common&quot; -&gt; readAccessor(data);</span>
+<span class="fc" id="L312">                default -&gt; parser.skip();</span>
+<span class="fc" id="L313">            }</span>
+        }
+<span class="fc" id="L315">    }</span>
+
+    /**
+     * Stages a {@code float_array}.
+     *
+     * @param data source.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a number is malformed.
+     */
+    private void readFloatArray(final SourceData data)
+            throws XMLStreamException, IOException, GeometryDataException {
+<span class="fc" id="L327">        data.close();</span>
+<span class="fc" id="L328">        data.arrayId = xml.getAttributeValue(null, ID);</span>
+<span class="fc" id="L329">        data.staging = new ChunkStaging();</span>
+<span class="fc" id="L330">        data.staging.begin();</span>
+<span class="fc" id="L331">        final var sink = new FloatSink(data.staging);</span>
+<span class="fc" id="L332">        parser.readText(new NumberTokenizer(sink, false));</span>
+<span class="fc" id="L333">        data.staging.end();</span>
+<span class="fc" id="L334">        data.floatCount = sink.count;</span>
+<span class="fc" id="L335">    }</span>
+
+    /**
+     * Reads or skips an array of names.
+     *
+     * @param data   source.
+     * @param keep   true to keep the names, false to skip the array.
+     * @param idRefs true if the names are identifiers of elements.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if a name is too long.
+     */
+    private void readNameArray(final SourceData data, final boolean keep, final boolean idRefs)
+            throws XMLStreamException, GeometryDataException {
+<span class="fc bfc" id="L348" title="All 2 branches covered.">        if (keep) {</span>
+<span class="fc" id="L349">            final var names = new ArrayList&lt;String&gt;();</span>
+<span class="fc" id="L350">            readNames(names::add);</span>
+<span class="fc" id="L351">            data.names = names;</span>
+<span class="fc" id="L352">            data.idReferences = idRefs;</span>
+<span class="fc" id="L353">        } else {</span>
+<span class="fc" id="L354">            parser.skip();</span>
+        }
+<span class="fc" id="L356">    }</span>
+
+    /**
+     * Reads the accessor of a source.
+     *
+     * @param data source.
+     * @throws XMLStreamException    if the XML is not valid.
+     * @throws GeometryDataException if the accessor is not valid.
+     */
+    private void readAccessor(final SourceData data) throws XMLStreamException, GeometryDataException {
+<span class="fc bfc" id="L366" title="All 2 branches covered.">        while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L367" title="All 2 branches covered.">            if (&quot;accessor&quot;.equals(xml.getLocalName())) {</span>
+<span class="fc" id="L368">                data.count = parser.intAttribute(&quot;count&quot;, 0);</span>
+<span class="fc" id="L369">                data.offset = parser.intAttribute(OFFSET, 0);</span>
+<span class="fc" id="L370">                data.stride = parser.intAttribute(&quot;stride&quot;, 1);</span>
+<span class="pc bpc" id="L371" title="1 of 4 branches missed.">                if (data.stride &lt; 1 || data.stride &gt; MAX_STRIDE) {</span>
+<span class="fc" id="L372">                    throw new GeometryDataException(&quot;Invalid stride: &quot; + data.stride);</span>
+                }
+<span class="fc" id="L374">                var params = 0;</span>
+<span class="fc bfc" id="L375" title="All 2 branches covered.">                while (parser.nextChild()) {</span>
+<span class="fc bfc" id="L376" title="All 2 branches covered.">                    if (&quot;param&quot;.equals(xml.getLocalName())) {</span>
+<span class="fc" id="L377">                        params++;</span>
+                    }
+<span class="fc" id="L379">                    parser.skip();</span>
+                }
+<span class="fc bfc" id="L381" title="All 2 branches covered.">                data.components = params &gt; 0 ? params : data.stride;</span>
+<span class="fc" id="L382">            } else {</span>
+<span class="fc" id="L383">                parser.skip();</span>
+            }
+        }
+<span class="fc" id="L386">    }</span>
+
+    /**
+     * Splits the text of the current event into names. A name can continue in the next event.
+     *
+     * @param token characters of the name being read.
+     * @param sink  receiver of the names.
+     * @throws GeometryDataException if a name is too long, or the sink fails.
+     */
+    private void splitNames(final StringBuilder token, final NameSink sink) throws GeometryDataException {
+<span class="fc" id="L396">        final var chars = xml.getTextCharacters();</span>
+<span class="fc" id="L397">        final var start = xml.getTextStart();</span>
+<span class="fc" id="L398">        final var end = start + xml.getTextLength();</span>
+<span class="fc bfc" id="L399" title="All 2 branches covered.">        for (var i = start; i &lt; end; i++) {</span>
+<span class="fc bfc" id="L400" title="All 2 branches covered.">            if (chars[i] &lt;= ' ') {</span>
+<span class="fc" id="L401">                addName(token, sink);</span>
+            } else {
+<span class="fc bfc" id="L403" title="All 2 branches covered.">                if (token.length() == COLLADAAnimationParser.MAX_NAME_LENGTH) {</span>
+<span class="fc" id="L404">                    throw new GeometryDataException(</span>
+                            &quot;A name is longer than &quot; + COLLADAAnimationParser.MAX_NAME_LENGTH + &quot; characters&quot;);
+                }
+<span class="fc" id="L407">                token.append(chars[i]);</span>
+            }
+        }
+<span class="fc" id="L410">    }</span>
+
+    /**
+     * Gives the name being read, if any.
+     *
+     * @param token characters of the name, which are removed.
+     * @param sink  receiver of the names.
+     * @throws GeometryDataException if the sink fails.
+     */
+    private static void addName(final StringBuilder token, final NameSink sink) throws GeometryDataException {
+<span class="fc bfc" id="L420" title="All 2 branches covered.">        if (!token.isEmpty()) {</span>
+<span class="fc" id="L421">            sink.accept(token.toString());</span>
+<span class="fc" id="L422">            token.setLength(0);</span>
+        }
+<span class="fc" id="L424">    }</span>
+
+    /**
+     * Receives the elements of a source.
+     */
+    @FunctionalInterface
+    interface ElementSink {
+
+        /**
+         * Receives an element.
+         *
+         * @param values values.
+         * @param base   index of the first component of the element.
+         * @throws IOException if an I/O error occurs.
+         */
+        void accept(float[] values, int base) throws IOException;
+    }
+
+    /**
+     * Receives the names of an array.
+     */
+    @FunctionalInterface
+    interface NameSink {
+
+        /**
+         * Receives a name.
+         *
+         * @param name name.
+         * @throws GeometryDataException if it is not valid.
+         */
+        void accept(String name) throws GeometryDataException;
+    }
+
+    /**
+     * Receives an index.
+     */
+    @FunctionalInterface
+    interface IntReceiver {
+
+        /**
+         * Receives an index.
+         *
+         * @param value index.
+         * @throws IOException           if an I/O error occurs.
+         * @throws GeometryDataException if it is not valid.
+         */
+        void accept(int value) throws IOException, GeometryDataException;
+    }
+
+    /**
+     * Input of a primitive, of {@code vertices} or of a controller.
+     *
+     * @param semantic semantic.
+     * @param source   identifier of the source.
+     * @param offset   offset in the indices of a vertex.
+     * @param set      set, 0 if not given.
+     */
+<span class="fc" id="L481">    record Input(String semantic, String source, int offset, int set) {</span>
+    }
+
+    /**
+     * Source: an array staged in a file or a list of names, and its accessor. Closing it deletes the file.
+     */
+    static final class SourceData implements AutoCloseable {
+
+        /**
+         * Identifier of the source, or null.
+         */
+        private final String id;
+
+        /**
+         * Identifier of the {@code float_array}, or null.
+         */
+        private String arrayId;
+
+        /**
+         * Staged floats, or null if the source has no {@code float_array}.
+         */
+        private ChunkStaging staging;
+
+        /**
+         * Number of floats.
+         */
+        private long floatCount;
+
+        /**
+         * Names of the array of names, or null.
+         */
+        private List&lt;String&gt; names;
+
+        /**
+         * True if the names are identifiers of elements ({@code IDREF_array}).
+         */
+        private boolean idReferences;
+
+        /**
+         * Number of elements of the accessor.
+         */
+        private int count;
+
+        /**
+         * Offset of the accessor, in values of the array.
+         */
+        private int offset;
+
+        /**
+         * Stride of the accessor, in values of the array.
+         */
+<span class="fc" id="L532">        private int stride = 1;</span>
+
+        /**
+         * Number of components of an element.
+         */
+        private int components;
+
+        /**
+         * Constructor.
+         *
+         * @param id identifier of the source, or null.
+         */
+<span class="fc" id="L544">        SourceData(final String id) {</span>
+<span class="fc" id="L545">            this.id = id;</span>
+<span class="fc" id="L546">        }</span>
+
+        @Override
+        public void close() {
+<span class="fc bfc" id="L550" title="All 2 branches covered.">            if (staging != null) {</span>
+<span class="fc" id="L551">                staging.close();</span>
+            }
+<span class="fc" id="L553">        }</span>
+
+        /**
+         * Gets the identifier of the source.
+         *
+         * @return identifier, or null.
+         */
+        String id() {
+<span class="fc" id="L561">            return id;</span>
+        }
+
+        /**
+         * Gets the identifier of the {@code float_array}.
+         *
+         * @return identifier, or null.
+         */
+        String arrayId() {
+<span class="fc" id="L570">            return arrayId;</span>
+        }
+
+        /**
+         * Gets the staged numbers.
+         *
+         * @return staging, or null if the source has no {@code float_array}.
+         */
+        ChunkStaging staging() {
+<span class="fc" id="L579">            return staging;</span>
+        }
+
+        /**
+         * Checks whether the names are identifiers of elements.
+         *
+         * @return true if they come from an {@code IDREF_array}.
+         */
+        boolean idReferences() {
+<span class="fc" id="L588">            return idReferences;</span>
+        }
+
+        /**
+         * Gets the number of elements of the accessor, which has not been checked against the array.
+         *
+         * @return count.
+         */
+        int count() {
+<span class="fc" id="L597">            return count;</span>
+        }
+
+        /**
+         * Gets the offset of the accessor.
+         *
+         * @return offset, in values of the array.
+         */
+        int offset() {
+<span class="fc" id="L606">            return offset;</span>
+        }
+
+        /**
+         * Gets the stride of the accessor.
+         *
+         * @return stride, in values of the array.
+         */
+        int stride() {
+<span class="fc" id="L615">            return stride;</span>
+        }
+
+        /**
+         * Gets the number of components of an element: the number of params of the accessor, or its stride without
+         * params.
+         *
+         * @return number of components.
+         */
+        int components() {
+<span class="fc" id="L625">            return components;</span>
+        }
+    }
+
+    /**
+     * Receives the indices of a list of integers, which cannot be negative.
+     */
+    static final class IndexSink implements NumberTokenizer.Sink {
+
+        /**
+         * Receiver of the indices.
+         */
+        private final IntReceiver receiver;
+
+        /**
+         * Constructor.
+         *
+         * @param receiver receiver of the indices.
+         */
+<span class="fc" id="L644">        IndexSink(final IntReceiver receiver) {</span>
+<span class="fc" id="L645">            this.receiver = receiver;</span>
+<span class="fc" id="L646">        }</span>
+
+        @Override
+        public void onLong(final long value) throws GeometryDataException {
+<span class="fc bfc" id="L650" title="All 4 branches covered.">            if (value &lt; 0 || value &gt; Integer.MAX_VALUE) {</span>
+<span class="fc" id="L651">                throw new GeometryDataException(&quot;Index out of range: &quot; + value);</span>
+            }
+            try {
+<span class="fc" id="L654">                receiver.accept((int) value);</span>
+<span class="nc" id="L655">            } catch (final IOException e) {</span>
+<span class="nc" id="L656">                throw new UncheckedIOException(e);</span>
+<span class="fc" id="L657">            }</span>
+<span class="fc" id="L658">        }</span>
+
+        @Override
+        public void onDouble(final double value) throws GeometryDataException {
+<span class="fc" id="L662">            throw new GeometryDataException(&quot;An index is not an integer: &quot; + value);</span>
+        }
+    }
+
+    /**
+     * Stages the numbers of a text in a file, as floats.
+     */
+    private static final class FloatSink implements NumberTokenizer.Sink {
+
+        /**
+         * Staging.
+         */
+        private final ChunkStaging staging;
+
+        /**
+         * Number of floats written.
+         */
+        private long count;
+
+        /**
+         * Constructor.
+         *
+         * @param staging staging, started.
+         */
+<span class="fc" id="L686">        FloatSink(final ChunkStaging staging) {</span>
+<span class="fc" id="L687">            this.staging = staging;</span>
+<span class="fc" id="L688">        }</span>
+
+        @Override
+        public void onLong(final long value) {
+<span class="fc" id="L692">            put((float) value);</span>
+<span class="fc" id="L693">        }</span>
+
+        @Override
+        public void onDouble(final double value) {
+<span class="fc" id="L697">            put((float) value);</span>
+<span class="fc" id="L698">        }</span>
+
+        /**
+         * Writes a float.
+         *
+         * @param value value.
+         */
+        private void put(final float value) {
+            try {
+<span class="fc" id="L707">                staging.putFloat(value);</span>
+<span class="fc" id="L708">                count++;</span>
+<span class="nc" id="L709">            } catch (final IOException e) {</span>
+<span class="nc" id="L710">                throw new UncheckedIOException(e);</span>
+<span class="fc" id="L711">            }</span>
+<span class="fc" id="L712">        }</span>
+    }
+
+    /**
+     * Collects the values of a source in an array that grows with them.
+     */
+    private static final class DoubleValues implements ElementSink {
+
+        /**
+         * Number of values of each element.
+         */
+        private final int components;
+
+        /**
+         * Values.
+         */
+<span class="fc" id="L728">        private double[] values = new double[INITIAL_CAPACITY];</span>
+
+        /**
+         * Number of values received.
+         */
+        private int size;
+
+        /**
+         * Constructor.
+         *
+         * @param components number of values of each element.
+         */
+<span class="fc" id="L740">        DoubleValues(final int components) {</span>
+<span class="fc" id="L741">            this.components = components;</span>
+<span class="fc" id="L742">        }</span>
+
+        @Override
+        public void accept(final float[] source, final int base) {
+<span class="fc" id="L746">            final var needed = size + components;</span>
+<span class="fc bfc" id="L747" title="All 2 branches covered.">            if (needed &gt; values.length) {</span>
+<span class="fc" id="L748">                values = Arrays.copyOf(values,</span>
+<span class="fc" id="L749">                        (int) Math.min(MAX_ARRAY_LENGTH, Math.max(needed, 2L * values.length)));</span>
+            }
+<span class="fc bfc" id="L751" title="All 2 branches covered.">            for (var i = 0; i &lt; components; i++) {</span>
+<span class="fc" id="L752">                values[size++] = source[base + i];</span>
+            }
+<span class="fc" id="L754">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

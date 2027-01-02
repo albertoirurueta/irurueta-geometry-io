@@ -1,0 +1,726 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>JsonV2Format.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.json</a> &gt; <span class="el_source">JsonV2Format.java</span></div><h1>JsonV2Format.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.json;
+
+import com.irurueta.geometry.io.AnimationChannel;
+import com.irurueta.geometry.io.SceneCamera;
+import com.irurueta.geometry.io.TransformOperation;
+
+/**
+ * Names, version and keys of the JSON v2 document, shared by the writer and the reader of the format.
+ */
+final class JsonV2Format {
+
+    /**
+     * Value of the {@code format} key.
+     */
+    static final String FORMAT_NAME = &quot;irurueta-geometry-io&quot;;
+
+    /**
+     * Value of the {@code version} key.
+     */
+    static final int VERSION = 2;
+
+    /**
+     * Component type tag of unsigned byte values, as in binary v3.
+     */
+    static final int COMPONENT_TYPE_UNSIGNED_BYTE = 5121;
+
+    /**
+     * Component type tag of unsigned short values, as in binary v3.
+     */
+    static final int COMPONENT_TYPE_UNSIGNED_SHORT = 5123;
+
+    /**
+     * Component type tag of unsigned int values, as in binary v3.
+     */
+    static final int COMPONENT_TYPE_UNSIGNED_INT = 5125;
+
+    /**
+     * Component type tag of float values, as in binary v3.
+     */
+    static final int COMPONENT_TYPE_FLOAT = 5126;
+
+    /**
+     * Key of the name of the format.
+     */
+    static final String KEY_FORMAT = &quot;format&quot;;
+
+    /**
+     * Key of the version of the format.
+     */
+    static final String KEY_VERSION = &quot;version&quot;;
+
+    /**
+     * Key of the array of textures.
+     */
+    static final String KEY_TEXTURES = &quot;textures&quot;;
+
+    /**
+     * Key of the array of chunks.
+     */
+    static final String KEY_CHUNKS = &quot;chunks&quot;;
+
+    /**
+     * Key of the array of materials.
+     */
+    static final String KEY_MATERIALS = &quot;materials&quot;;
+
+    /**
+     * Key of the number of chunks.
+     */
+    static final String KEY_CHUNK_COUNT = &quot;chunkCount&quot;;
+
+    /**
+     * Key of the number of materials.
+     */
+    static final String KEY_MATERIAL_COUNT = &quot;materialCount&quot;;
+
+    /**
+     * Key of the number of textures.
+     */
+    static final String KEY_TEXTURE_COUNT = &quot;textureCount&quot;;
+
+    /**
+     * Key of the minimum corner of a bounding box.
+     */
+    static final String KEY_MIN_CORNER = &quot;minCorner&quot;;
+
+    /**
+     * Key of the maximum corner of a bounding box.
+     */
+    static final String KEY_MAX_CORNER = &quot;maxCorner&quot;;
+
+    /**
+     * Key of the byte position of the quote that opens the key of the materials.
+     */
+    static final String KEY_FOOTER_OFFSET = &quot;footerOffset&quot;;
+
+    /**
+     * Key of the id of a texture or a material.
+     */
+    static final String KEY_ID = &quot;id&quot;;
+
+    /**
+     * Key of the width of a texture.
+     */
+    static final String KEY_WIDTH = &quot;width&quot;;
+
+    /**
+     * Key of the height of a texture.
+     */
+    static final String KEY_HEIGHT = &quot;height&quot;;
+
+    /**
+     * Key of the remote URL of a texture.
+     */
+    static final String KEY_REMOTE_URL = &quot;remoteUrl&quot;;
+
+    /**
+     * Key of the remote id of a texture.
+     */
+    static final String KEY_REMOTE_ID = &quot;remoteId&quot;;
+
+    /**
+     * Key of the base64 image of a texture.
+     */
+    static final String KEY_DATA = &quot;data&quot;;
+
+    /**
+     * Key of the primitive type of a chunk.
+     */
+    static final String KEY_PRIMITIVE_TYPE = &quot;primitiveType&quot;;
+
+    /**
+     * Key of the name of a chunk or of an extra attribute.
+     */
+    static final String KEY_NAME = &quot;name&quot;;
+
+    /**
+     * Key of the position of the material of a chunk in the materials array.
+     */
+    static final String KEY_MATERIAL_INDEX = &quot;materialIndex&quot;;
+
+    /**
+     * Key of the number of vertices of a chunk.
+     */
+    static final String KEY_VERTEX_COUNT = &quot;vertexCount&quot;;
+
+    /**
+     * Key of the number of indices of a chunk.
+     */
+    static final String KEY_INDEX_COUNT = &quot;indexCount&quot;;
+
+    /**
+     * Key of the transform of a chunk (16 numbers, column-major).
+     */
+    static final String KEY_TRANSFORM = &quot;transform&quot;;
+
+    /**
+     * Key of the component type of base64 indices.
+     */
+    static final String KEY_INDEX_COMPONENT_TYPE = &quot;indexComponentType&quot;;
+
+    /**
+     * Key of the indices of a chunk.
+     */
+    static final String KEY_INDICES = &quot;indices&quot;;
+
+    /**
+     * Key of the coordinates of the vertices of a chunk.
+     */
+    static final String KEY_POSITIONS = &quot;positions&quot;;
+
+    /**
+     * Key of the normals of a chunk.
+     */
+    static final String KEY_NORMALS = &quot;normals&quot;;
+
+    /**
+     * Key of the texture coordinates of a chunk.
+     */
+    static final String KEY_TEXTURE_COORDS = &quot;textureCoords&quot;;
+
+    /**
+     * Key of the number of components of the colours of a chunk.
+     */
+    static final String KEY_COLOR_COMPONENTS = &quot;colorComponents&quot;;
+
+    /**
+     * Key of the colours of a chunk, as bytes.
+     */
+    static final String KEY_COLORS = &quot;colors&quot;;
+
+    /**
+     * Key of the second texture coordinates of a chunk.
+     */
+    static final String KEY_TEXTURE_COORDS_2 = &quot;textureCoords2&quot;;
+
+    /**
+     * Key of the colours of a chunk, as floats.
+     */
+    static final String KEY_FLOAT_COLORS = &quot;floatColors&quot;;
+
+    /**
+     * Key of the extra vertex attributes of a chunk.
+     */
+    static final String KEY_ATTRIBUTES = &quot;attributes&quot;;
+
+    /**
+     * Key of the component type of an extra attribute.
+     */
+    static final String KEY_COMPONENT_TYPE = &quot;componentType&quot;;
+
+    /**
+     * Key of the number of components of an extra attribute.
+     */
+    static final String KEY_COMPONENTS = &quot;components&quot;;
+
+    /**
+     * Key of the values of an extra attribute.
+     */
+    static final String KEY_VALUES = &quot;values&quot;;
+
+    /**
+     * Key of the ambient colour of a material.
+     */
+    static final String KEY_AMBIENT_COLOR = &quot;ambientColor&quot;;
+
+    /**
+     * Key of the diffuse colour of a material.
+     */
+    static final String KEY_DIFFUSE_COLOR = &quot;diffuseColor&quot;;
+
+    /**
+     * Key of the specular colour of a material.
+     */
+    static final String KEY_SPECULAR_COLOR = &quot;specularColor&quot;;
+
+    /**
+     * Key of the specular coefficient of a material.
+     */
+    static final String KEY_SPECULAR_COEFFICIENT = &quot;specularCoefficient&quot;;
+
+    /**
+     * Key of the transparency of a material.
+     */
+    static final String KEY_TRANSPARENCY = &quot;transparency&quot;;
+
+    /**
+     * Key of the illumination model of a material.
+     */
+    static final String KEY_ILLUMINATION = &quot;illumination&quot;;
+
+    /**
+     * Key of the PBR base colour of a material.
+     */
+    static final String KEY_BASE_COLOR = &quot;baseColor&quot;;
+
+    /**
+     * Key of the PBR metallic factor of a material.
+     */
+    static final String KEY_METALLIC = &quot;metallic&quot;;
+
+    /**
+     * Key of the PBR roughness factor of a material.
+     */
+    static final String KEY_ROUGHNESS = &quot;roughness&quot;;
+
+    /**
+     * Key of the emissive colour of a material.
+     */
+    static final String KEY_EMISSIVE_COLOR = &quot;emissiveColor&quot;;
+
+    /**
+     * Key of the alpha mode of a material.
+     */
+    static final String KEY_ALPHA_MODE = &quot;alphaMode&quot;;
+
+    /**
+     * Key of the alpha cutoff of a material.
+     */
+    static final String KEY_ALPHA_CUTOFF = &quot;alphaCutoff&quot;;
+
+    /**
+     * Key of the double sided flag of a material.
+     */
+    static final String KEY_DOUBLE_SIDED = &quot;doubleSided&quot;;
+
+    /**
+     * Key of the texture references of a material.
+     */
+    static final String KEY_MATERIAL_TEXTURES = KEY_TEXTURES;
+
+    /**
+     * Key of the scale of a texture reference.
+     */
+    static final String KEY_SCALE = &quot;scale&quot;;
+
+    /**
+     * Key of the offset of a texture reference.
+     */
+    static final String KEY_OFFSET = &quot;offset&quot;;
+
+    /**
+     * Key of the wrap modes of a texture reference.
+     */
+    static final String KEY_WRAP = &quot;wrap&quot;;
+
+    /**
+     * Key of the texture coordinates set of a texture reference.
+     */
+    static final String KEY_TEXTURE_COORDINATES_SET = &quot;textureCoordinatesSet&quot;;
+
+    /**
+     * Key of the ambient texture reference of a material.
+     */
+    static final String MAP_AMBIENT = &quot;ambient&quot;;
+
+    /**
+     * Key of the diffuse texture reference of a material.
+     */
+    static final String MAP_DIFFUSE = &quot;diffuse&quot;;
+
+    /**
+     * Key of the specular texture reference of a material.
+     */
+    static final String MAP_SPECULAR = &quot;specular&quot;;
+
+    /**
+     * Key of the alpha texture reference of a material.
+     */
+    static final String MAP_ALPHA = &quot;alpha&quot;;
+
+    /**
+     * Key of the bump texture reference of a material.
+     */
+    static final String MAP_BUMP = &quot;bump&quot;;
+
+    /**
+     * Key of the baseColor texture reference of a material.
+     */
+    static final String MAP_BASE_COLOR = KEY_BASE_COLOR;
+
+    /**
+     * Key of the metallic texture reference of a material.
+     */
+    static final String MAP_METALLIC = KEY_METALLIC;
+
+    /**
+     * Key of the roughness texture reference of a material.
+     */
+    static final String MAP_ROUGHNESS = KEY_ROUGHNESS;
+
+    /**
+     * Key of the emissive texture reference of a material.
+     */
+    static final String MAP_EMISSIVE = &quot;emissive&quot;;
+
+    /**
+     * Key of the normal texture reference of a material.
+     */
+    static final String MAP_NORMAL = &quot;normal&quot;;
+
+    /**
+     * Key of the occlusion texture reference of a material.
+     */
+    static final String MAP_OCCLUSION = &quot;occlusion&quot;;
+
+    /**
+     * Key of the scene.
+     */
+    static final String KEY_SCENE = &quot;scene&quot;;
+
+    /**
+     * Key of the cameras of the scene.
+     */
+    static final String KEY_CAMERAS = &quot;cameras&quot;;
+
+    /**
+     * Key of the nodes of the scene.
+     */
+    static final String KEY_NODES = &quot;nodes&quot;;
+
+    /**
+     * Key of the skins of the scene.
+     */
+    static final String KEY_SKINS = &quot;skins&quot;;
+
+    /**
+     * Key of the animations of the scene.
+     */
+    static final String KEY_ANIMATIONS = &quot;animations&quot;;
+
+    /**
+     * Key of the type of a camera or of a transform operation.
+     */
+    static final String KEY_TYPE = &quot;type&quot;;
+
+    /**
+     * Key of the vertical field of view of a camera.
+     */
+    static final String KEY_VERTICAL_FIELD_OF_VIEW = &quot;verticalFieldOfView&quot;;
+
+    /**
+     * Key of the horizontal field of view of a camera.
+     */
+    static final String KEY_HORIZONTAL_FIELD_OF_VIEW = &quot;horizontalFieldOfView&quot;;
+
+    /**
+     * Key of the aspect ratio of a camera.
+     */
+    static final String KEY_ASPECT_RATIO = &quot;aspectRatio&quot;;
+
+    /**
+     * Key of the half width of an orthographic camera.
+     */
+    static final String KEY_HALF_WIDTH = &quot;halfWidth&quot;;
+
+    /**
+     * Key of the half height of an orthographic camera.
+     */
+    static final String KEY_HALF_HEIGHT = &quot;halfHeight&quot;;
+
+    /**
+     * Key of the near plane of a camera.
+     */
+    static final String KEY_NEAR = &quot;near&quot;;
+
+    /**
+     * Key of the far plane of a camera.
+     */
+    static final String KEY_FAR = &quot;far&quot;;
+
+    /**
+     * Key of the parent of a node.
+     */
+    static final String KEY_PARENT = &quot;parent&quot;;
+
+    /**
+     * Key of the camera of a node.
+     */
+    static final String KEY_CAMERA = &quot;camera&quot;;
+
+    /**
+     * Key of the visibility of a node.
+     */
+    static final String KEY_VISIBLE = &quot;visible&quot;;
+
+    /**
+     * Key of the translation of a node.
+     */
+    static final String KEY_TRANSLATION = &quot;translation&quot;;
+
+    /**
+     * Key of the rotation of a node.
+     */
+    static final String KEY_ROTATION = &quot;rotation&quot;;
+
+    /**
+     * Key of the matrix of a node.
+     */
+    static final String KEY_MATRIX = &quot;matrix&quot;;
+
+    /**
+     * Key of the transform operations of a node.
+     */
+    static final String KEY_OPERATIONS = &quot;operations&quot;;
+
+    /**
+     * Key of the morph weights of a node.
+     */
+    static final String KEY_MORPH_WEIGHTS = &quot;morphWeights&quot;;
+
+    /**
+     * Key of the joints of a skin.
+     */
+    static final String KEY_JOINTS = &quot;joints&quot;;
+
+    /**
+     * Key of the inverse bind matrices of a skin.
+     */
+    static final String KEY_INVERSE_BIND_MATRICES = &quot;inverseBindMatrices&quot;;
+
+    /**
+     * Key of the skeleton root of a skin.
+     */
+    static final String KEY_SKELETON_ROOT = &quot;skeletonRoot&quot;;
+
+    /**
+     * Key of the duration of an animation.
+     */
+    static final String KEY_DURATION = &quot;duration&quot;;
+
+    /**
+     * Key of the channels of an animation.
+     */
+    static final String KEY_CHANNELS = &quot;channels&quot;;
+
+    /**
+     * Key of the property of a channel.
+     */
+    static final String KEY_PROPERTY = &quot;property&quot;;
+
+    /**
+     * Key of the index of the target of a channel.
+     */
+    static final String KEY_INDEX = &quot;index&quot;;
+
+    /**
+     * Key of the operation of the target of a channel.
+     */
+    static final String KEY_OPERATION = &quot;operation&quot;;
+
+    /**
+     * Key of the first component of a channel.
+     */
+    static final String KEY_FIRST_COMPONENT = &quot;firstComponent&quot;;
+
+    /**
+     * Key of the number of components of a channel.
+     */
+    static final String KEY_COMPONENT_COUNT = &quot;componentCount&quot;;
+
+    /**
+     * Key of the interpolation of a channel.
+     */
+    static final String KEY_INTERPOLATION = &quot;interpolation&quot;;
+
+    /**
+     * Key of the times of the keyframes.
+     */
+    static final String KEY_TIMES = &quot;times&quot;;
+
+    /**
+     * Key of the in tangents of the keyframes.
+     */
+    static final String KEY_IN_TANGENTS = &quot;inTangents&quot;;
+
+    /**
+     * Key of the out tangents of the keyframes.
+     */
+    static final String KEY_OUT_TANGENTS = &quot;outTangents&quot;;
+
+    /**
+     * Key of the start control times of the segments.
+     */
+    static final String KEY_START_CONTROL_TIMES = &quot;startControlTimes&quot;;
+
+    /**
+     * Key of the start control values of the segments.
+     */
+    static final String KEY_START_CONTROL_VALUES = &quot;startControlValues&quot;;
+
+    /**
+     * Key of the end control times of the segments.
+     */
+    static final String KEY_END_CONTROL_TIMES = &quot;endControlTimes&quot;;
+
+    /**
+     * Key of the end control values of the segments.
+     */
+    static final String KEY_END_CONTROL_VALUES = &quot;endControlValues&quot;;
+
+    /**
+     * Key of the node of a chunk.
+     */
+    static final String KEY_NODE = &quot;node&quot;;
+
+    /**
+     * Key of the skin of a chunk.
+     */
+    static final String KEY_SKIN = &quot;skin&quot;;
+
+    /**
+     * Key of the number of influences of each vertex of a chunk.
+     */
+    static final String KEY_INFLUENCES_PER_VERTEX = &quot;influencesPerVertex&quot;;
+
+    /**
+     * Key of the joint palette of a chunk.
+     */
+    static final String KEY_JOINT_PALETTE = &quot;jointPalette&quot;;
+
+    /**
+     * Key of the joint indices of a chunk.
+     */
+    static final String KEY_JOINT_INDICES = &quot;jointIndices&quot;;
+
+    /**
+     * Key of the joint weights of a chunk.
+     */
+    static final String KEY_JOINT_WEIGHTS = &quot;jointWeights&quot;;
+
+    /**
+     * Key of the morph targets of a chunk.
+     */
+    static final String KEY_MORPH_TARGETS = &quot;morphTargets&quot;;
+
+    /**
+     * Key of the default weight of a morph target.
+     */
+    static final String KEY_DEFAULT_WEIGHT = &quot;defaultWeight&quot;;
+
+    /**
+     * Text of a translation, both as a type of operation and as a property.
+     */
+    private static final String TEXT_TRANSLATION = &quot;TRANSLATION&quot;;
+
+    /**
+     * Text of a scale, both as a type of operation and as a property.
+     */
+    private static final String TEXT_SCALE = &quot;SCALE&quot;;
+
+    /**
+     * Constructor.
+     */
+    private JsonV2Format() {
+    }
+
+    /**
+     * Gets the text that represents a type of camera in the document.
+     *
+     * @param type value.
+     * @return text of the value.
+     */
+    static String text(final SceneCamera.Type type) {
+<span class="fc bfc" id="L640" title="All 2 branches covered.">        return switch (type) {</span>
+<span class="fc" id="L641">            case PERSPECTIVE -&gt; &quot;PERSPECTIVE&quot;;</span>
+<span class="fc" id="L642">            case ORTHOGRAPHIC -&gt; &quot;ORTHOGRAPHIC&quot;;</span>
+        };
+    }
+
+    /**
+     * Gets the text that represents a type of transform operation in the document.
+     *
+     * @param type value.
+     * @return text of the value.
+     */
+    static String text(final TransformOperation.Type type) {
+<span class="fc bfc" id="L653" title="All 7 branches covered.">        return switch (type) {</span>
+<span class="fc" id="L654">            case TRANSLATION -&gt; TEXT_TRANSLATION;</span>
+<span class="fc" id="L655">            case SCALE -&gt; TEXT_SCALE;</span>
+<span class="fc" id="L656">            case AXIS_ROTATION -&gt; &quot;AXIS_ROTATION&quot;;</span>
+<span class="fc" id="L657">            case QUATERNION_ROTATION -&gt; &quot;QUATERNION_ROTATION&quot;;</span>
+<span class="fc" id="L658">            case MATRIX -&gt; &quot;MATRIX&quot;;</span>
+<span class="fc" id="L659">            case SKEW -&gt; &quot;SKEW&quot;;</span>
+<span class="fc" id="L660">            case LOOK_AT -&gt; &quot;LOOK_AT&quot;;</span>
+        };
+    }
+
+    /**
+     * Gets the text that represents an animated property in the document.
+     *
+     * @param property value.
+     * @return text of the value.
+     */
+    static String text(final AnimationChannel.Property property) {
+<span class="fc bfc" id="L671" title="All 19 branches covered.">        return switch (property) {</span>
+<span class="fc" id="L672">            case TRANSLATION -&gt; TEXT_TRANSLATION;</span>
+<span class="fc" id="L673">            case ROTATION -&gt; &quot;ROTATION&quot;;</span>
+<span class="fc" id="L674">            case SCALE -&gt; TEXT_SCALE;</span>
+<span class="fc" id="L675">            case VISIBILITY -&gt; &quot;VISIBILITY&quot;;</span>
+<span class="fc" id="L676">            case BASE_COLOR -&gt; &quot;BASE_COLOR&quot;;</span>
+<span class="fc" id="L677">            case EMISSIVE_COLOR -&gt; &quot;EMISSIVE_COLOR&quot;;</span>
+<span class="fc" id="L678">            case AMBIENT_COLOR -&gt; &quot;AMBIENT_COLOR&quot;;</span>
+<span class="fc" id="L679">            case DIFFUSE_COLOR -&gt; &quot;DIFFUSE_COLOR&quot;;</span>
+<span class="fc" id="L680">            case SPECULAR_COLOR -&gt; &quot;SPECULAR_COLOR&quot;;</span>
+<span class="fc" id="L681">            case VERTICAL_FIELD_OF_VIEW -&gt; &quot;VERTICAL_FIELD_OF_VIEW&quot;;</span>
+<span class="fc" id="L682">            case ASPECT_RATIO -&gt; &quot;ASPECT_RATIO&quot;;</span>
+<span class="fc" id="L683">            case HALF_WIDTH -&gt; &quot;HALF_WIDTH&quot;;</span>
+<span class="fc" id="L684">            case HALF_HEIGHT -&gt; &quot;HALF_HEIGHT&quot;;</span>
+<span class="fc" id="L685">            case NEAR -&gt; &quot;NEAR&quot;;</span>
+<span class="fc" id="L686">            case FAR -&gt; &quot;FAR&quot;;</span>
+<span class="fc" id="L687">            case MORPH_WEIGHTS -&gt; &quot;MORPH_WEIGHTS&quot;;</span>
+<span class="fc" id="L688">            case OPERATION -&gt; &quot;OPERATION&quot;;</span>
+<span class="fc" id="L689">            case OPACITY -&gt; &quot;OPACITY&quot;;</span>
+<span class="fc" id="L690">            case HORIZONTAL_FIELD_OF_VIEW -&gt; &quot;HORIZONTAL_FIELD_OF_VIEW&quot;;</span>
+        };
+    }
+
+    /**
+     * Gets the text that represents an interpolation in the document.
+     *
+     * @param interpolation value.
+     * @return text of the value.
+     */
+    static String text(final AnimationChannel.Interpolation interpolation) {
+<span class="fc bfc" id="L701" title="All 5 branches covered.">        return switch (interpolation) {</span>
+<span class="fc" id="L702">            case STEP -&gt; &quot;STEP&quot;;</span>
+<span class="fc" id="L703">            case LINEAR -&gt; &quot;LINEAR&quot;;</span>
+<span class="fc" id="L704">            case CUBICSPLINE -&gt; &quot;CUBICSPLINE&quot;;</span>
+<span class="fc" id="L705">            case HERMITE -&gt; &quot;HERMITE&quot;;</span>
+<span class="fc" id="L706">            case BEZIER -&gt; &quot;BEZIER&quot;;</span>
+        };
+    }
+
+    /**
+     * Gets the keys of the arrays of the keyframes of a channel, in the order of
+     * {@code SceneParts.channelArrays}.
+     *
+     * @param interpolation interpolation of the channel.
+     * @return a new array with the keys.
+     */
+    static String[] arrayKeys(final AnimationChannel.Interpolation interpolation) {
+<span class="fc bfc" id="L718" title="All 3 branches covered.">        return switch (interpolation) {</span>
+<span class="fc" id="L719">            case STEP, LINEAR -&gt; new String[]{KEY_TIMES, KEY_VALUES};</span>
+<span class="fc" id="L720">            case CUBICSPLINE, HERMITE -&gt; new String[]{KEY_TIMES, KEY_VALUES, KEY_IN_TANGENTS, KEY_OUT_TANGENTS};</span>
+<span class="fc" id="L721">            case BEZIER -&gt; new String[]{KEY_TIMES, KEY_VALUES, KEY_START_CONTROL_TIMES, KEY_START_CONTROL_VALUES,</span>
+                KEY_END_CONTROL_TIMES, KEY_END_CONTROL_VALUES};
+        };
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,196 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SceneChunks.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">SceneChunks.java</span></div><h1>SceneChunks.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import com.irurueta.geometry.io.AnimatableReader;
+import com.irurueta.geometry.io.DataChunk;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.Scene;
+import com.irurueta.geometry.io.SceneNode;
+import com.irurueta.geometry.io.SceneSkin;
+
+/**
+ * Links the chunks that are read from a file to the scene stored in it, and applies the settings of animated reading to
+ * them. It is shared by the readers of the formats that store scenes.
+ */
+public final class SceneChunks {
+
+    /**
+     * Index of a node or a skin that a chunk does not have.
+     */
+    private static final int NONE = -1;
+
+    /**
+     * End of the message of a node or a skin that is not in the scene.
+     */
+    private static final String NOT_IN_SCENE = &quot; of a chunk is not in the scene&quot;;
+
+    /**
+     * Mask to read a joint as unsigned.
+     */
+    private static final int UNSIGNED_SHORT_MASK = 0xffff;
+
+    /**
+     * Constructor.
+     * Prevents instantiation.
+     */
+    private SceneChunks() {
+    }
+
+    /**
+     * Gets the node of a chunk.
+     *
+     * @param scene     scene of the file, or null if it has none.
+     * @param animation description of the animation data of the chunk, or null.
+     * @return node of the scene, or null if the chunk has none.
+     * @throws GeometryDataException if the node is not in the scene.
+     */
+    public static SceneNode nodeOf(final Scene scene, final StoredAnimation animation) throws GeometryDataException {
+<span class="fc bfc" id="L62" title="All 4 branches covered.">        if (animation == null || animation.node() == NONE) {</span>
+<span class="fc" id="L63">            return null;</span>
+        }
+<span class="fc" id="L65">        final var index = animation.node();</span>
+<span class="fc bfc" id="L66" title="All 4 branches covered.">        if (scene == null || index &gt;= scene.getNodeCount()) {</span>
+<span class="fc" id="L67">            throw new GeometryDataException(&quot;The node &quot; + index + NOT_IN_SCENE);</span>
+        }
+<span class="fc" id="L69">        return scene.getNode(index);</span>
+    }
+
+    /**
+     * Gets the skin of a chunk.
+     *
+     * @param scene     scene of the file, or null if it has none.
+     * @param animation description of the animation data of the chunk, or null.
+     * @return skin of the scene, or null if the chunk has none.
+     * @throws GeometryDataException if the skin is not in the scene, or the chunk has a skin but no node.
+     */
+    public static SceneSkin skinOf(final Scene scene, final StoredAnimation animation) throws GeometryDataException {
+<span class="fc bfc" id="L81" title="All 4 branches covered.">        if (animation == null || animation.skin() == NONE) {</span>
+<span class="fc" id="L82">            return null;</span>
+        }
+<span class="fc" id="L84">        final var index = animation.skin();</span>
+<span class="fc bfc" id="L85" title="All 2 branches covered.">        if (animation.node() == NONE) {</span>
+<span class="fc" id="L86">            throw new GeometryDataException(&quot;A chunk has a skin but no node&quot;);</span>
+        }
+<span class="fc bfc" id="L88" title="All 4 branches covered.">        if (scene == null || index &gt;= scene.getSkins().size()) {</span>
+<span class="fc" id="L89">            throw new GeometryDataException(&quot;The skin &quot; + index + NOT_IN_SCENE);</span>
+        }
+<span class="fc" id="L91">        return scene.getSkins().get(index);</span>
+    }
+
+    /**
+     * Sets the node and skin of a chunk.
+     *
+     * @param chunk chunk to be updated.
+     * @param node  node of the chunk, or null.
+     * @param skin  skin of the chunk, or null.
+     */
+    public static void place(final DataChunk chunk, final SceneNode node, final SceneSkin skin) {
+<span class="fc bfc" id="L102" title="All 2 branches covered.">        if (node != null) {</span>
+<span class="fc" id="L103">            chunk.setNode(node);</span>
+        }
+<span class="fc bfc" id="L105" title="All 2 branches covered.">        if (skin != null) {</span>
+<span class="fc" id="L106">            chunk.setSkin(skin);</span>
+        }
+<span class="fc" id="L108">    }</span>
+
+    /**
+     * Checks that the joints of a chunk are joints of its skin: those of its palette if it has one, and otherwise those
+     * of its joint indices that have a weight over 0.
+     *
+     * @param chunk chunk to be checked.
+     * @param skin  skin of the chunk, or null, and then nothing is checked.
+     * @throws GeometryDataException if a joint is not in the skin.
+     */
+    public static void checkJoints(final DataChunk chunk, final SceneSkin skin) throws GeometryDataException {
+<span class="fc bfc" id="L119" title="All 2 branches covered.">        if (skin == null) {</span>
+<span class="fc" id="L120">            return;</span>
+        }
+<span class="fc" id="L122">        final var jointCount = skin.getJointCount();</span>
+<span class="fc" id="L123">        final var palette = chunk.getJointPalette();</span>
+<span class="fc bfc" id="L124" title="All 2 branches covered.">        if (palette != null) {</span>
+<span class="fc bfc" id="L125" title="All 2 branches covered.">            for (final var joint : palette) {</span>
+<span class="fc bfc" id="L126" title="All 2 branches covered.">                if (joint &gt;= jointCount) {</span>
+<span class="fc" id="L127">                    throw jointNotInSkin(joint);</span>
+                }
+            }
+<span class="fc" id="L130">            return;</span>
+        }
+<span class="fc" id="L132">        final var joints = chunk.getJointIndicesData();</span>
+<span class="fc bfc" id="L133" title="All 2 branches covered.">        if (joints == null) {</span>
+<span class="fc" id="L134">            return;</span>
+        }
+<span class="fc" id="L136">        final var weights = chunk.getJointWeightsData();</span>
+<span class="fc bfc" id="L137" title="All 2 branches covered.">        for (var i = 0; i &lt; joints.length; i++) {</span>
+<span class="fc" id="L138">            final var joint = joints[i] &amp; UNSIGNED_SHORT_MASK;</span>
+<span class="fc bfc" id="L139" title="All 4 branches covered.">            if (joint &gt;= jointCount &amp;&amp; weights[i] &gt; 0.0f) {</span>
+<span class="fc" id="L140">                throw jointNotInSkin(joint);</span>
+            }
+        }
+<span class="fc" id="L143">    }</span>
+
+    /**
+     * Adapts a chunk held in the heap, which has its stored animation data, to the settings of animated reading: its
+     * joints are checked, its influences are converted to the number of the settings and, if there is a limit of joints,
+     * it gets a joint palette.
+     *
+     * @param chunk    chunk to be updated.
+     * @param skin     skin of the chunk, or null.
+     * @param settings settings of animated reading.
+     * @return false if the chunk uses more joints than the limit, so that it has to be divided, true otherwise.
+     * @throws GeometryDataException if the chunk has joints that its skin does not have, or its palette is not valid.
+     */
+    public static boolean adapt(final DataChunk chunk, final SceneSkin skin, final AnimationSettings settings)
+            throws GeometryDataException {
+<span class="fc" id="L158">        checkJoints(chunk, skin);</span>
+<span class="fc" id="L159">        ChunkInfluences.adapt(chunk, settings.getInfluencesPerVertex());</span>
+<span class="fc" id="L160">        final var maxJoints = settings.getMaxJointsInChunk();</span>
+<span class="fc bfc" id="L161" title="All 4 branches covered.">        return maxJoints == AnimatableReader.UNLIMITED_JOINTS || JointPalette.compact(chunk, maxJoints);</span>
+    }
+
+    /**
+     * Gives the splitter of a stored chunk its animation data and the settings of animated reading.
+     *
+     * @param splitter  splitter of the stored chunk.
+     * @param animation description of the animation data of the chunk.
+     * @param settings  settings of animated reading.
+     * @throws GeometryDataException if the chunk cannot be split.
+     */
+    public static void configure(final ChunkSplitter splitter, final StoredAnimation animation,
+                                 final AnimationSettings settings) throws GeometryDataException {
+<span class="fc bfc" id="L174" title="All 2 branches covered.">        if (animation.joints() != null) {</span>
+<span class="fc" id="L175">            splitter.setInfluences(animation.joints(), animation.weights());</span>
+<span class="fc" id="L176">            splitter.setStoredPalette(animation.palette());</span>
+<span class="fc" id="L177">            splitter.setInfluencesPerVertex(settings.getInfluencesPerVertex());</span>
+<span class="fc" id="L178">            final var maxJoints = settings.getMaxJointsInChunk();</span>
+<span class="fc bfc" id="L179" title="All 2 branches covered.">            if (maxJoints != AnimatableReader.UNLIMITED_JOINTS) {</span>
+<span class="fc" id="L180">                splitter.setMaxJoints(maxJoints);</span>
+            }
+        }
+<span class="fc" id="L183">        splitter.setMorphTargets(animation.morphTargets());</span>
+<span class="fc" id="L184">    }</span>
+
+    /**
+     * Creates the exception of a joint that is not in the skin of its chunk.
+     *
+     * @param joint joint.
+     * @return the exception.
+     */
+    private static GeometryDataException jointNotInSkin(final int joint) {
+<span class="fc" id="L193">        return new GeometryDataException(&quot;Joint &quot; + joint + &quot; of a chunk is not in its skin&quot;);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,225 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SceneSkin.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">SceneSkin.java</span></div><h1>SceneSkin.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+/**
+ * Skin of a {@link Scene}: the joints that deform a mesh and, for each of them, its inverse bind matrix. Instances
+ * are immutable.
+ * &lt;p&gt;
+ * A joint is a node of the scene, referred to by its index. The position of a joint inside the skin (from 0 to
+ * {@link #getJointCount()} - 1) is the value that the joint indices of the vertices refer to.
+ * &lt;p&gt;
+ * The inverse bind matrix of a joint is a 4 x 4 matrix, stored in column-major order, that goes from the space of the
+ * mesh to the space of that joint in the bind pose, which is the pose in which the mesh was bound to the joints.
+ * &lt;p&gt;
+ * The skeleton root is only information about the hierarchy of the joints: it does not change any matrix.
+ */
+public final class SceneSkin {
+
+    /**
+     * Value of the skeleton root of a skin that does not declare one.
+     */
+    public static final int NO_SKELETON_ROOT = -1;
+
+    /**
+     * Maximum number of joints of a skin, because joint indices are unsigned shorts.
+     */
+    public static final int MAX_JOINTS = 65536;
+
+    /**
+     * Number of values of a 4 x 4 matrix.
+     */
+    private static final int MATRIX_SIZE = 16;
+
+    /**
+     * Distance between two consecutive diagonal elements of a column-major 4 x 4 matrix.
+     */
+    private static final int DIAGONAL_STEP = 5;
+
+    /**
+     * Name of the skin, or {@code null} if it has none.
+     */
+    private final String name;
+
+    /**
+     * Index of the node of each joint.
+     */
+    private final int[] joints;
+
+    /**
+     * Inverse bind matrices of all joints, one after another, each with 16 values in column-major order.
+     */
+    private final double[] inverseBindMatrices;
+
+    /**
+     * Index of the node that is the root of the skeleton, or {@link #NO_SKELETON_ROOT}.
+     */
+    private final int skeletonRoot;
+
+    /**
+     * Constructor. Arrays are copied.
+     *
+     * @param name                name of the skin, or {@code null} if it has none.
+     * @param joints              index of the node of each joint in the scene; neither {@code null} nor empty, with
+     *                            at most {@link #MAX_JOINTS} non-negative values.
+     * @param inverseBindMatrices 16 values per joint, in column-major order, each matrix going from the space of the
+     *                            mesh to that of its joint in the bind pose; {@code null} if all of them are the
+     *                            identity.
+     * @param skeletonRoot        index of the node that is the root of the skeleton, or {@link #NO_SKELETON_ROOT}.
+     * @throws IllegalArgumentException if joints is {@code null} or empty, has more than {@link #MAX_JOINTS} values
+     *                                  or a negative one, the number of matrix values is not 16 per joint, a matrix
+     *                                  value is not finite, or the skeleton root is less than
+     *                                  {@link #NO_SKELETON_ROOT}.
+     */
+    public SceneSkin(final String name, final int[] joints, final double[] inverseBindMatrices,
+<span class="fc" id="L88">            final int skeletonRoot) {</span>
+<span class="fc" id="L89">        checkJoints(joints);</span>
+<span class="fc bfc" id="L90" title="All 2 branches covered.">        if (inverseBindMatrices != null) {</span>
+<span class="fc" id="L91">            checkMatrices(inverseBindMatrices, joints.length);</span>
+        }
+<span class="fc bfc" id="L93" title="All 2 branches covered.">        if (skeletonRoot &lt; NO_SKELETON_ROOT) {</span>
+<span class="fc" id="L94">            throw new IllegalArgumentException(&quot;invalid skeleton root: &quot; + skeletonRoot);</span>
+        }
+<span class="fc" id="L96">        this.name = name;</span>
+<span class="fc" id="L97">        this.joints = joints.clone();</span>
+<span class="fc bfc" id="L98" title="All 2 branches covered.">        this.inverseBindMatrices = inverseBindMatrices != null ? inverseBindMatrices.clone()</span>
+<span class="fc" id="L99">                : identities(joints.length);</span>
+<span class="fc" id="L100">        this.skeletonRoot = skeletonRoot;</span>
+<span class="fc" id="L101">    }</span>
+
+    /**
+     * Gets the name of this skin.
+     *
+     * @return name of the skin, or {@code null} if it has none.
+     */
+    public String getName() {
+<span class="fc" id="L109">        return name;</span>
+    }
+
+    /**
+     * Gets the number of joints of this skin.
+     *
+     * @return number of joints, at least 1.
+     */
+    public int getJointCount() {
+<span class="fc" id="L118">        return joints.length;</span>
+    }
+
+    /**
+     * Gets the node of a joint.
+     *
+     * @param joint index of the joint in this skin.
+     * @return index of the node of the joint in the scene.
+     * @throws IllegalArgumentException if the joint is out of range.
+     */
+    public int getJoint(final int joint) {
+<span class="fc" id="L129">        checkJointIndex(joint);</span>
+<span class="fc" id="L130">        return joints[joint];</span>
+    }
+
+    /**
+     * Copies the inverse bind matrix of a joint, which goes from the space of the mesh to that of the joint in the
+     * bind pose.
+     *
+     * @param joint  index of the joint in this skin.
+     * @param result array where the 16 values are stored, in column-major order.
+     * @param offset position of the array where the first value is stored.
+     * @throws IllegalArgumentException if the joint is out of range, or the 16 values do not fit in the array at the
+     *                                  given offset.
+     */
+    public void getInverseBindMatrix(final int joint, final double[] result, final int offset) {
+<span class="fc" id="L144">        checkJointIndex(joint);</span>
+<span class="fc bfc" id="L145" title="All 6 branches covered.">        if (result == null || offset &lt; 0 || offset &gt; result.length - MATRIX_SIZE) {</span>
+<span class="fc" id="L146">            throw new IllegalArgumentException(&quot;16 values do not fit in the result at offset &quot; + offset);</span>
+        }
+<span class="fc" id="L148">        System.arraycopy(inverseBindMatrices, joint * MATRIX_SIZE, result, offset, MATRIX_SIZE);</span>
+<span class="fc" id="L149">    }</span>
+
+    /**
+     * Gets the root of the skeleton, which is only information and does not change any matrix.
+     *
+     * @return index of the node that is the root of the skeleton, or {@link #NO_SKELETON_ROOT}.
+     */
+    public int getSkeletonRoot() {
+<span class="fc" id="L157">        return skeletonRoot;</span>
+    }
+
+    /**
+     * Checks that a joint belongs to this skin.
+     *
+     * @param joint index of the joint in this skin.
+     * @throws IllegalArgumentException if the joint is out of range.
+     */
+    private void checkJointIndex(final int joint) {
+<span class="fc bfc" id="L167" title="All 4 branches covered.">        if (joint &lt; 0 || joint &gt;= joints.length) {</span>
+<span class="fc" id="L168">            throw new IllegalArgumentException(&quot;joint out of range: &quot; + joint);</span>
+        }
+<span class="fc" id="L170">    }</span>
+
+    /**
+     * Checks the nodes of the joints.
+     *
+     * @param joints index of the node of each joint.
+     * @throws IllegalArgumentException if the array is {@code null} or empty, has more than {@link #MAX_JOINTS}
+     *                                  values or a negative one.
+     */
+    private static void checkJoints(final int[] joints) {
+<span class="fc bfc" id="L180" title="All 6 branches covered.">        if (joints == null || joints.length == 0 || joints.length &gt; MAX_JOINTS) {</span>
+<span class="fc" id="L181">            throw new IllegalArgumentException(&quot;a skin must have between 1 and &quot; + MAX_JOINTS + &quot; joints&quot;);</span>
+        }
+<span class="fc bfc" id="L183" title="All 2 branches covered.">        for (final var node : joints) {</span>
+<span class="fc bfc" id="L184" title="All 2 branches covered.">            if (node &lt; 0) {</span>
+<span class="fc" id="L185">                throw new IllegalArgumentException(&quot;node of a joint must not be negative: &quot; + node);</span>
+            }
+        }
+<span class="fc" id="L188">    }</span>
+
+    /**
+     * Checks the values of the inverse bind matrices.
+     *
+     * @param matrices   values of the matrices.
+     * @param jointCount number of joints.
+     * @throws IllegalArgumentException if there are not 16 values per joint or any value is not finite.
+     */
+    private static void checkMatrices(final double[] matrices, final int jointCount) {
+<span class="fc bfc" id="L198" title="All 2 branches covered.">        if (matrices.length != jointCount * MATRIX_SIZE) {</span>
+<span class="fc" id="L199">            throw new IllegalArgumentException(&quot;there must be 16 values per joint, but the joint count is &quot;</span>
+                    + jointCount + &quot; and the number of values is &quot; + matrices.length);
+        }
+<span class="fc bfc" id="L202" title="All 2 branches covered.">        for (final var value : matrices) {</span>
+<span class="fc bfc" id="L203" title="All 2 branches covered.">            if (!Double.isFinite(value)) {</span>
+<span class="fc" id="L204">                throw new IllegalArgumentException(&quot;values of the matrices must be finite: &quot; + value);</span>
+            }
+        }
+<span class="fc" id="L207">    }</span>
+
+    /**
+     * Creates the identity matrices of all joints.
+     *
+     * @param jointCount number of joints.
+     * @return values of one identity matrix per joint.
+     */
+    private static double[] identities(final int jointCount) {
+<span class="fc" id="L216">        final var result = new double[jointCount * MATRIX_SIZE];</span>
+<span class="fc bfc" id="L217" title="All 2 branches covered.">        for (var start = 0; start &lt; result.length; start += MATRIX_SIZE) {</span>
+<span class="fc bfc" id="L218" title="All 2 branches covered.">            for (var diagonal = 0; diagonal &lt; MATRIX_SIZE; diagonal += DIAGONAL_STEP) {</span>
+<span class="fc" id="L219">                result[start + diagonal] = 1.0;</span>
+            }
+        }
+<span class="fc" id="L222">        return result;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

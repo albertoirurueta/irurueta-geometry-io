@@ -1,0 +1,644 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>X3DClassicParser.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.x3d</a> &gt; <span class="el_source">X3DClassicParser.java</span></div><h1>X3DClassicParser.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.x3d;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import java.io.IOException;
+import java.io.InputStream;
+
+/**
+ * Parser of the text encodings of VRML 2.0 ({@code #VRML V2.0 utf8}) and X3D ({@code #X3D V3.3 utf8}, {@code .x3dv}).
+ * It sends the nodes and fields of the file to an {@link X3DHandler} as it reads them.
+ * &lt;p&gt;
+ * Comments and commas are white space. {@code PROTO}, {@code EXTERNPROTO}, {@code ROUTE}, {@code PROFILE},
+ * {@code COMPONENT}, {@code META}, {@code UNIT}, {@code IMPORT} and {@code EXPORT} are skipped, and so are the
+ * {@code field}, {@code eventIn} and {@code eventOut} declarations of scripts, but not their initial values, which are
+ * given like any other field. A field assigned with {@code IS} is not reported. Numbers are given one by one, and the
+ * strings longer than {@link #MAX_STRING_LENGTH} characters are truncated, so memory does not depend on the size of
+ * the file. VRML 1.0 is rejected.
+ * &lt;p&gt;
+ * Instances are not thread safe.
+ */
+public final class X3DClassicParser {
+
+    /**
+     * Maximum number of characters of a word (a name or a number).
+     */
+    static final int MAX_WORD_LENGTH = 1024;
+
+    /**
+     * Maximum number of characters kept of a string; the rest is dropped.
+     */
+    static final int MAX_STRING_LENGTH = 65536;
+
+    /**
+     * Maximum depth of nested nodes.
+     */
+    static final int MAX_DEPTH = 512;
+
+    /**
+     * No token.
+     */
+    private static final int NONE = -1;
+
+    /**
+     * End of the file.
+     */
+    private static final int T_END = 0;
+
+    /**
+     * Word.
+     */
+    private static final int T_WORD = 1;
+
+    /**
+     * Quoted string.
+     */
+    private static final int T_STRING = 2;
+
+    /**
+     * Opening brace.
+     */
+    private static final int T_OPEN_BRACE = 3;
+
+    /**
+     * Closing brace.
+     */
+    private static final int T_CLOSE_BRACE = 4;
+
+    /**
+     * Opening bracket.
+     */
+    private static final int T_OPEN_BRACKET = 5;
+
+    /**
+     * Closing bracket.
+     */
+    private static final int T_CLOSE_BRACKET = 6;
+
+    /**
+     * Keyword of the definition of a node.
+     */
+    private static final String DEF = &quot;DEF&quot;;
+
+    /**
+     * Keyword of the use of a node.
+     */
+    private static final String USE = &quot;USE&quot;;
+
+    /**
+     * Start of the messages about tokens that are not expected.
+     */
+    private static final String UNEXPECTED = &quot;Unexpected &quot;;
+
+    /**
+     * Number of characters of the first comment that are examined to detect VRML 1.0.
+     */
+    private static final int HEADER_LENGTH = 16;
+
+    /**
+     * Prefix of the first line of VRML 1.0 files, after the number sign.
+     */
+    private static final String VRML_1 = &quot;VRML V1&quot;;
+
+    /**
+     * Characters.
+     */
+    private final X3DCharReader in;
+
+    /**
+     * Receiver of the events.
+     */
+    private final X3DHandler handler;
+
+    /**
+     * Text of the last token that is a word or a string.
+     */
+<span class="fc" id="L130">    private final StringBuilder text = new StringBuilder();</span>
+
+    /**
+     * Token that was read ahead, or {@link #NONE}. Its text is in {@link #text}.
+     */
+<span class="fc" id="L135">    private int pending = NONE;</span>
+
+    /**
+     * Indicates whether no character has been read.
+     */
+<span class="fc" id="L140">    private boolean atStart = true;</span>
+
+    /**
+     * Depth of the nodes being read.
+     */
+    private int depth;
+
+    /**
+     * Kind of the last token returned by {@link #next()}.
+     */
+<span class="fc" id="L150">    private int lastKind = NONE;</span>
+
+    /**
+     * Constructor.
+     *
+     * @param stream  stream to be read, which is not closed.
+     * @param handler receiver of the events.
+     */
+    public X3DClassicParser(final InputStream stream, final X3DHandler handler) {
+<span class="fc" id="L159">        this(stream, handler, X3DCharReader.DEFAULT_BUFFER_SIZE);</span>
+<span class="fc" id="L160">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param stream     stream to be read, which is not closed.
+     * @param handler    receiver of the events.
+     * @param bufferSize number of characters of the buffer of the stream, at least 1.
+     * @throws IllegalArgumentException if the size of the buffer is not positive.
+     */
+<span class="fc" id="L170">    X3DClassicParser(final InputStream stream, final X3DHandler handler, final int bufferSize) {</span>
+<span class="fc" id="L171">        this.in = new X3DCharReader(stream, bufferSize);</span>
+<span class="fc" id="L172">        this.handler = handler;</span>
+<span class="fc" id="L173">    }</span>
+
+    /**
+     * Reads the whole stream.
+     *
+     * @throws IOException           if an I/O error occurs, or the handler fails with one.
+     * @throws GeometryDataException if the text is malformed, is VRML 1.0, or the handler rejects an event.
+     */
+    public void parse() throws IOException, GeometryDataException {
+        while (true) {
+<span class="fc" id="L183">            final var kind = next();</span>
+<span class="fc bfc" id="L184" title="All 2 branches covered.">            if (kind == T_END) {</span>
+<span class="fc" id="L185">                break;</span>
+            }
+<span class="fc bfc" id="L187" title="All 2 branches covered.">            if (kind != T_WORD) {</span>
+<span class="fc" id="L188">                throw new GeometryDataException(UNEXPECTED + describe(kind) + &quot; outside of a node&quot;);</span>
+            }
+<span class="fc" id="L190">            statement(text.toString());</span>
+<span class="fc" id="L191">        }</span>
+<span class="fc" id="L192">        handler.endDocument();</span>
+<span class="fc" id="L193">    }</span>
+
+    /**
+     * Reads a statement of the file, whose first word has been read.
+     *
+     * @param word first word.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    private void statement(final String word) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L203" title="All 10 branches covered.">        switch (word) {</span>
+            case DEF -&gt; {
+<span class="fc" id="L205">                final var name = expectWord();</span>
+<span class="fc" id="L206">                node(expectWord(), name);</span>
+<span class="fc" id="L207">            }</span>
+<span class="fc" id="L208">            case USE -&gt; handler.useNode(expectWord());</span>
+<span class="fc" id="L209">            case &quot;PROTO&quot; -&gt; skipProto(false);</span>
+<span class="fc" id="L210">            case &quot;EXTERNPROTO&quot; -&gt; skipProto(true);</span>
+            case &quot;ROUTE&quot; -&gt; {
+<span class="fc" id="L212">                expectWord();</span>
+<span class="fc" id="L213">                expectWord();</span>
+<span class="fc" id="L214">                expectWord();</span>
+<span class="fc" id="L215">            }</span>
+<span class="fc" id="L216">            case &quot;PROFILE&quot;, &quot;COMPONENT&quot; -&gt; expectWord();</span>
+            case &quot;META&quot; -&gt; {
+<span class="fc" id="L218">                expectKind(T_STRING);</span>
+<span class="fc" id="L219">                expectKind(T_STRING);</span>
+<span class="fc" id="L220">            }</span>
+            case &quot;UNIT&quot; -&gt; {
+<span class="fc" id="L222">                expectWord();</span>
+<span class="fc" id="L223">                expectWord();</span>
+<span class="fc" id="L224">                expectWord();</span>
+<span class="fc" id="L225">            }</span>
+            case &quot;IMPORT&quot;, &quot;EXPORT&quot; -&gt; {
+<span class="fc" id="L227">                expectWord();</span>
+<span class="pc bpc" id="L228" title="1 of 4 branches missed.">                if (next() == T_WORD &amp;&amp; &quot;AS&quot;.equals(text.toString())) {</span>
+<span class="fc" id="L229">                    expectWord();</span>
+                } else {
+<span class="fc" id="L231">                    pending = lastKind;</span>
+                }
+<span class="fc" id="L233">            }</span>
+<span class="fc" id="L234">            default -&gt; node(word, null);</span>
+        }
+<span class="fc" id="L236">    }</span>
+
+    /**
+     * Reads a node, whose type and name have been read.
+     *
+     * @param type type of the node.
+     * @param name name of the node, or {@code null}.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    private void node(final String type, final String name) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L247" title="All 2 branches covered.">        if (next() != T_OPEN_BRACE) {</span>
+<span class="fc" id="L248">            throw new GeometryDataException(&quot;Expected { after the node &quot; + type);</span>
+        }
+<span class="fc" id="L250">        depth++;</span>
+<span class="fc bfc" id="L251" title="All 2 branches covered.">        if (depth &gt; MAX_DEPTH) {</span>
+<span class="fc" id="L252">            throw new GeometryDataException(&quot;Nodes are nested deeper than &quot; + MAX_DEPTH + &quot; levels&quot;);</span>
+        }
+<span class="fc" id="L254">        handler.beginNode(type);</span>
+<span class="fc bfc" id="L255" title="All 2 branches covered.">        if (name != null) {</span>
+<span class="fc" id="L256">            handler.nodeName(name);</span>
+        }
+        while (true) {
+<span class="fc" id="L259">            final var kind = next();</span>
+<span class="fc bfc" id="L260" title="All 2 branches covered.">            if (kind == T_CLOSE_BRACE) {</span>
+<span class="fc" id="L261">                break;</span>
+            }
+<span class="fc bfc" id="L263" title="All 2 branches covered.">            if (kind != T_WORD) {</span>
+<span class="fc" id="L264">                throw new GeometryDataException(UNEXPECTED + describe(kind) + &quot; in the node &quot; + type);</span>
+            }
+<span class="fc" id="L266">            field(text.toString());</span>
+<span class="fc" id="L267">        }</span>
+<span class="fc" id="L268">        handler.endNode();</span>
+<span class="fc" id="L269">        depth--;</span>
+<span class="fc" id="L270">    }</span>
+
+    /**
+     * Reads a field or a declaration of a script, whose first word has been read.
+     *
+     * @param word first word.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    private void field(final String word) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L280" title="All 3 branches covered.">        switch (word) {</span>
+            case &quot;field&quot;, &quot;exposedField&quot;, &quot;initializeOnly&quot;, &quot;inputOutput&quot; -&gt; {
+<span class="fc" id="L282">                expectWord();</span>
+<span class="fc" id="L283">                assign(expectWord());</span>
+<span class="fc" id="L284">            }</span>
+            case &quot;eventIn&quot;, &quot;eventOut&quot;, &quot;inputOnly&quot;, &quot;outputOnly&quot; -&gt; {
+<span class="fc" id="L286">                expectWord();</span>
+<span class="fc" id="L287">                expectWord();</span>
+<span class="fc" id="L288">            }</span>
+<span class="fc" id="L289">            default -&gt; assign(word);</span>
+        }
+<span class="fc" id="L291">    }</span>
+
+    /**
+     * Reads the value of a field, whose name has been read.
+     *
+     * @param name name of the field.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    private void assign(final String name) throws IOException, GeometryDataException {
+<span class="fc" id="L301">        final var kind = next();</span>
+<span class="fc bfc" id="L302" title="All 4 branches covered.">        if (kind == T_WORD &amp;&amp; &quot;IS&quot;.equals(text.toString())) {</span>
+<span class="fc" id="L303">            expectWord();</span>
+<span class="fc" id="L304">            return;</span>
+        }
+<span class="fc" id="L306">        handler.beginField(name);</span>
+<span class="fc" id="L307">        value(kind);</span>
+<span class="fc" id="L308">        handler.endField();</span>
+<span class="fc" id="L309">    }</span>
+
+    /**
+     * Reads a value, whose first token has been read.
+     *
+     * @param kind kind of the first token.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    private void value(final int kind) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L319" title="All 4 branches covered.">        switch (kind) {</span>
+<span class="fc" id="L320">            case T_STRING -&gt; handler.string(text.toString());</span>
+<span class="fc" id="L321">            case T_OPEN_BRACKET -&gt; list();</span>
+<span class="fc" id="L322">            case T_WORD -&gt; word(text.toString());</span>
+<span class="fc" id="L323">            default -&gt; throw new GeometryDataException(UNEXPECTED + describe(kind) + &quot; in a field&quot;);</span>
+        }
+<span class="fc" id="L325">    }</span>
+
+    /**
+     * Reads the values of a list, whose opening bracket has been read.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    private void list() throws IOException, GeometryDataException {
+<span class="fc" id="L334">        var kind = next();</span>
+<span class="fc bfc" id="L335" title="All 2 branches covered.">        while (kind != T_CLOSE_BRACKET) {</span>
+<span class="fc" id="L336">            value(kind);</span>
+<span class="fc" id="L337">            kind = next();</span>
+        }
+<span class="fc" id="L339">    }</span>
+
+    /**
+     * Reads a value that starts with a word.
+     *
+     * @param word the word.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    private void word(final String word) throws IOException, GeometryDataException {
+<span class="fc bfc" id="L349" title="All 6 branches covered.">        switch (word) {</span>
+            case DEF -&gt; {
+<span class="fc" id="L351">                final var name = expectWord();</span>
+<span class="fc" id="L352">                node(expectWord(), name);</span>
+<span class="fc" id="L353">            }</span>
+<span class="fc" id="L354">            case USE -&gt; handler.useNode(expectWord());</span>
+            case &quot;NULL&quot; -&gt; {
+                // no value
+<span class="fc" id="L357">            }</span>
+<span class="fc" id="L358">            case &quot;TRUE&quot; -&gt; handler.bool(true);</span>
+<span class="fc" id="L359">            case &quot;FALSE&quot; -&gt; handler.bool(false);</span>
+            default -&gt; {
+<span class="fc bfc" id="L361" title="All 2 branches covered.">                if (isNumberStart(word.charAt(0))) {</span>
+<span class="fc" id="L362">                    numbers(word);</span>
+<span class="fc bfc" id="L363" title="All 2 branches covered.">                } else if (next() == T_OPEN_BRACE) {</span>
+<span class="fc" id="L364">                    pending = T_OPEN_BRACE;</span>
+<span class="fc" id="L365">                    node(word, null);</span>
+                } else {
+<span class="fc" id="L367">                    pending = lastKind;</span>
+<span class="fc" id="L368">                    handler.string(word);</span>
+                }
+            }
+        }
+<span class="fc" id="L372">    }</span>
+
+    /**
+     * Reads the numbers of a value that starts with one: a vector, a rotation or a color has several numbers that are
+     * not between brackets.
+     *
+     * @param first first number.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    private void numbers(final String first) throws IOException, GeometryDataException {
+<span class="fc" id="L383">        handler.number(parseNumber(first));</span>
+        while (true) {
+<span class="fc" id="L385">            final var kind = next();</span>
+<span class="fc bfc" id="L386" title="All 4 branches covered.">            if (kind != T_WORD || !isNumberStart(text.charAt(0))) {</span>
+<span class="fc" id="L387">                pending = kind;</span>
+<span class="fc" id="L388">                return;</span>
+            }
+<span class="fc" id="L390">            handler.number(parseNumber(text.toString()));</span>
+<span class="fc" id="L391">        }</span>
+    }
+
+    /**
+     * Skips a {@code PROTO} or {@code EXTERNPROTO}, whose keyword has been read.
+     *
+     * @param external true for {@code EXTERNPROTO}.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    private void skipProto(final boolean external) throws IOException, GeometryDataException {
+<span class="fc" id="L402">        expectWord();</span>
+<span class="fc" id="L403">        skipBlock(T_OPEN_BRACKET);</span>
+<span class="fc bfc" id="L404" title="All 2 branches covered.">        if (external) {</span>
+<span class="fc" id="L405">            final var kind = next();</span>
+<span class="fc bfc" id="L406" title="All 2 branches covered.">            if (kind == T_OPEN_BRACKET) {</span>
+<span class="fc" id="L407">                pending = kind;</span>
+<span class="fc" id="L408">                skipBlock(T_OPEN_BRACKET);</span>
+<span class="fc bfc" id="L409" title="All 2 branches covered.">            } else if (kind != T_STRING) {</span>
+<span class="fc" id="L410">                throw new GeometryDataException(&quot;Expected the url of an EXTERNPROTO&quot;);</span>
+            }
+<span class="fc" id="L412">        } else {</span>
+<span class="fc" id="L413">            skipBlock(T_OPEN_BRACE);</span>
+        }
+<span class="fc" id="L415">    }</span>
+
+    /**
+     * Skips a block between brackets or braces, with whatever it contains.
+     *
+     * @param open kind of the opening token.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the text is malformed.
+     */
+    private void skipBlock(final int open) throws IOException, GeometryDataException {
+<span class="fc" id="L425">        expectKind(open);</span>
+<span class="fc" id="L426">        var levels = 1;</span>
+<span class="fc bfc" id="L427" title="All 2 branches covered.">        while (levels &gt; 0) {</span>
+<span class="fc bfc" id="L428" title="All 4 branches covered.">            switch (next()) {</span>
+<span class="fc" id="L429">                case T_OPEN_BRACE, T_OPEN_BRACKET -&gt; levels++;</span>
+<span class="fc" id="L430">                case T_CLOSE_BRACE, T_CLOSE_BRACKET -&gt; levels--;</span>
+<span class="fc" id="L431">                case T_END -&gt; throw new GeometryDataException(&quot;Unexpected end of the file in a PROTO&quot;);</span>
+                default -&gt; {
+                    // contents are skipped
+<span class="fc" id="L434">                }</span>
+            }
+        }
+<span class="fc" id="L437">    }</span>
+
+    /**
+     * Reads a word.
+     *
+     * @return the word.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token is not a word.
+     */
+    private String expectWord() throws IOException, GeometryDataException {
+<span class="fc" id="L447">        expectKind(T_WORD);</span>
+<span class="fc" id="L448">        return text.toString();</span>
+    }
+
+    /**
+     * Reads a token of a kind.
+     *
+     * @param expected kind.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the next token has another kind.
+     */
+    private void expectKind(final int expected) throws IOException, GeometryDataException {
+<span class="fc" id="L459">        final var kind = next();</span>
+<span class="fc bfc" id="L460" title="All 2 branches covered.">        if (kind != expected) {</span>
+<span class="fc" id="L461">            throw new GeometryDataException(&quot;Expected &quot; + describe(expected) + &quot; but found &quot; + describe(kind));</span>
+        }
+<span class="fc" id="L463">    }</span>
+
+    /**
+     * Reads the next token.
+     *
+     * @return kind of the token. Its text, if any, is in {@link #text}.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if a string is not terminated, a comment is VRML 1.0 or a word is too long.
+     */
+    private int next() throws IOException, GeometryDataException {
+<span class="fc bfc" id="L473" title="All 2 branches covered.">        if (pending != NONE) {</span>
+<span class="fc" id="L474">            final var kind = pending;</span>
+<span class="fc" id="L475">            pending = NONE;</span>
+<span class="fc" id="L476">            lastKind = kind;</span>
+<span class="fc" id="L477">            return kind;</span>
+        }
+<span class="fc" id="L479">        var c = in.read();</span>
+        while (true) {
+<span class="fc" id="L481">            final var start = atStart;</span>
+<span class="fc" id="L482">            atStart = false;</span>
+<span class="fc bfc" id="L483" title="All 2 branches covered.">            if (c == X3DCharReader.END) {</span>
+<span class="fc" id="L484">                lastKind = T_END;</span>
+<span class="fc" id="L485">                return T_END;</span>
+            }
+<span class="fc bfc" id="L487" title="All 4 branches covered.">            if (c &lt;= ' ' || c == ',') {</span>
+<span class="fc" id="L488">                c = in.read();</span>
+<span class="fc bfc" id="L489" title="All 2 branches covered.">            } else if (c == '#') {</span>
+<span class="fc" id="L490">                skipComment(start);</span>
+<span class="fc" id="L491">                c = in.read();</span>
+            } else {
+                break;
+            }
+<span class="fc" id="L495">        }</span>
+<span class="fc" id="L496">        text.setLength(0);</span>
+<span class="fc bfc" id="L497" title="All 6 branches covered.">        lastKind = switch (c) {</span>
+<span class="fc" id="L498">            case '{' -&gt; T_OPEN_BRACE;</span>
+<span class="fc" id="L499">            case '}' -&gt; T_CLOSE_BRACE;</span>
+<span class="fc" id="L500">            case '[' -&gt; T_OPEN_BRACKET;</span>
+<span class="fc" id="L501">            case ']' -&gt; T_CLOSE_BRACKET;</span>
+            case '&quot;' -&gt; {
+<span class="fc" id="L503">                readString();</span>
+<span class="fc" id="L504">                yield T_STRING;</span>
+            }
+            default -&gt; {
+<span class="fc" id="L507">                readWord(c);</span>
+<span class="fc" id="L508">                yield T_WORD;</span>
+            }
+        };
+<span class="fc" id="L511">        return lastKind;</span>
+    }
+
+    /**
+     * Skips a comment, whose number sign has been read.
+     *
+     * @param firstCharacter true if the number sign is the first character of the file.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the file is VRML 1.0.
+     */
+    private void skipComment(final boolean firstCharacter) throws IOException, GeometryDataException {
+<span class="fc" id="L522">        final var header = new StringBuilder();</span>
+        while (true) {
+<span class="fc" id="L524">            final var c = in.peek();</span>
+<span class="pc bpc" id="L525" title="1 of 6 branches missed.">            if (c == X3DCharReader.END || c == '\n' || c == '\r') {</span>
+<span class="nc" id="L526">                break;</span>
+            }
+<span class="fc" id="L528">            in.read();</span>
+<span class="pc bpc" id="L529" title="1 of 4 branches missed.">            if (firstCharacter &amp;&amp; header.length() &lt; HEADER_LENGTH) {</span>
+<span class="fc" id="L530">                header.append((char) c);</span>
+            }
+<span class="fc" id="L532">        }</span>
+<span class="fc bfc" id="L533" title="All 2 branches covered.">        if (header.toString().startsWith(VRML_1)) {</span>
+<span class="fc" id="L534">            throw new GeometryDataException(&quot;VRML 1.0 is not supported&quot;);</span>
+        }
+<span class="fc" id="L536">    }</span>
+
+    /**
+     * Reads a string, whose opening quote has been read, into {@link #text}.
+     *
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the string is not terminated.
+     */
+    private void readString() throws IOException, GeometryDataException {
+        while (true) {
+<span class="fc" id="L546">            var c = in.read();</span>
+<span class="fc bfc" id="L547" title="All 2 branches covered.">            if (c == X3DCharReader.END) {</span>
+<span class="fc" id="L548">                throw new GeometryDataException(&quot;Unterminated string&quot;);</span>
+            }
+<span class="fc bfc" id="L550" title="All 2 branches covered.">            if (c == '&quot;') {</span>
+<span class="fc" id="L551">                return;</span>
+            }
+<span class="fc bfc" id="L553" title="All 2 branches covered.">            if (c == '\\') {</span>
+<span class="fc" id="L554">                final var escaped = in.peek();</span>
+<span class="fc bfc" id="L555" title="All 4 branches covered.">                if (escaped == '&quot;' || escaped == '\\') {</span>
+<span class="fc" id="L556">                    c = in.read();</span>
+                }
+            }
+<span class="fc bfc" id="L559" title="All 2 branches covered.">            if (text.length() &lt; MAX_STRING_LENGTH) {</span>
+<span class="fc" id="L560">                text.append((char) c);</span>
+            }
+<span class="fc" id="L562">        }</span>
+    }
+
+    /**
+     * Reads a word into {@link #text}.
+     *
+     * @param first first character of the word.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the word is too long.
+     */
+    private void readWord(final int first) throws IOException, GeometryDataException {
+<span class="fc" id="L573">        text.append((char) first);</span>
+        while (true) {
+<span class="fc" id="L575">            final var c = in.peek();</span>
+<span class="fc bfc" id="L576" title="All 4 branches covered.">            if (c == X3DCharReader.END || isDelimiter(c)) {</span>
+<span class="fc" id="L577">                return;</span>
+            }
+<span class="fc" id="L579">            in.read();</span>
+<span class="fc bfc" id="L580" title="All 2 branches covered.">            if (text.length() &gt;= MAX_WORD_LENGTH) {</span>
+<span class="fc" id="L581">                throw new GeometryDataException(&quot;A word is longer than &quot; + MAX_WORD_LENGTH + &quot; characters&quot;);</span>
+            }
+<span class="fc" id="L583">            text.append((char) c);</span>
+<span class="fc" id="L584">        }</span>
+    }
+
+    /**
+     * Parses a number.
+     *
+     * @param word text of the number: decimal, or hexadecimal with the prefix {@code 0x}.
+     * @return the number.
+     * @throws GeometryDataException if it is malformed.
+     */
+    private static double parseNumber(final String word) throws GeometryDataException {
+        try {
+<span class="fc bfc" id="L596" title="All 4 branches covered.">            final var unsigned = word.startsWith(&quot;-&quot;) || word.startsWith(&quot;+&quot;) ? word.substring(1) : word;</span>
+<span class="pc bpc" id="L597" title="1 of 4 branches missed.">            if (unsigned.startsWith(&quot;0x&quot;) || unsigned.startsWith(&quot;0X&quot;)) {</span>
+<span class="fc" id="L598">                return Long.decode(word);</span>
+            }
+<span class="fc" id="L600">            return Double.parseDouble(word);</span>
+<span class="fc" id="L601">        } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L602">            throw new GeometryDataException(&quot;Malformed number: &quot; + word, e);</span>
+        }
+    }
+
+    /**
+     * Checks whether a character can start a number.
+     *
+     * @param c character.
+     * @return true if it can.
+     */
+    private static boolean isNumberStart(final char c) {
+<span class="pc bpc" id="L613" title="1 of 10 branches missed.">        return (c &gt;= '0' &amp;&amp; c &lt;= '9') || c == '-' || c == '+' || c == '.';</span>
+    }
+
+    /**
+     * Checks whether a character ends a word.
+     *
+     * @param c character.
+     * @return true if it does.
+     */
+    private static boolean isDelimiter(final int c) {
+<span class="pc bpc" id="L623" title="6 of 16 branches missed.">        return c &lt;= ' ' || c == ',' || c == '[' || c == ']' || c == '{' || c == '}' || c == '&quot;' || c == '#';</span>
+    }
+
+    /**
+     * Describes a kind of token for messages.
+     *
+     * @param kind kind.
+     * @return description.
+     */
+    private static String describe(final int kind) {
+<span class="pc bpc" id="L633" title="2 of 7 branches missed.">        return switch (kind) {</span>
+<span class="fc" id="L634">            case T_END -&gt; &quot;end of the file&quot;;</span>
+<span class="fc" id="L635">            case T_WORD -&gt; &quot;a word&quot;;</span>
+<span class="fc" id="L636">            case T_STRING -&gt; &quot;a string&quot;;</span>
+<span class="nc" id="L637">            case T_OPEN_BRACE -&gt; &quot;{&quot;;</span>
+<span class="fc" id="L638">            case T_CLOSE_BRACE -&gt; &quot;}&quot;;</span>
+<span class="nc" id="L639">            case T_OPEN_BRACKET -&gt; &quot;[&quot;;</span>
+<span class="fc" id="L640">            default -&gt; &quot;]&quot;;</span>
+        };
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

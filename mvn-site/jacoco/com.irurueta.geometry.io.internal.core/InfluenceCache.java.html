@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>InfluenceCache.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.core</a> &gt; <span class="el_source">InfluenceCache.java</span></div><h1>InfluenceCache.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2025 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.core;
+
+import com.irurueta.geometry.io.GeometryDataException;
+import java.io.IOException;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * Reads the influences of single positions through a cache of blocks of consecutive positions, whose size has a maximum.
+ * The least recently used block is replaced. It is used to know the joints of the vertices while a chunk is being
+ * collected, when positions cannot be sorted as {@link StagedGather} does.
+ * &lt;p&gt;
+ * The file accesses of both stagings must be open. Instances are not thread safe.
+ */
+final class InfluenceCache {
+
+    /**
+     * Number of influences of a block, if a position does not have more.
+     */
+    private static final int BLOCK_VALUES = 512;
+
+    /**
+     * Base 2 logarithm of the maximum number of influences held.
+     */
+    private static final int MAX_VALUES_BITS = 21;
+
+    /**
+     * Maximum number of influences held, 12 MB of joints and weights.
+     */
+    private static final int MAX_VALUES = 1 &lt;&lt; MAX_VALUES_BITS;
+
+    /**
+     * Initial capacity of the map of blocks.
+     */
+    private static final int INITIAL_CAPACITY = 16;
+
+    /**
+     * Load factor of the map of blocks.
+     */
+    private static final float LOAD_FACTOR = 0.75f;
+
+    /**
+     * Influences in the files.
+     */
+    private final StagedDeformation.Influences influences;
+
+    /**
+     * Number of positions that have influences.
+     */
+    private final long positions;
+
+    /**
+     * Number of positions of a block.
+     */
+    private final int positionsPerBlock;
+
+    /**
+     * Maximum number of blocks held.
+     */
+    private final int maxBlocks;
+
+    /**
+     * Blocks by their number, from the least to the most recently used.
+     */
+<span class="fc" id="L80">    private final Map&lt;Integer, Block&gt; blocks = new LinkedHashMap&lt;&gt;(INITIAL_CAPACITY, LOAD_FACTOR, true);</span>
+
+    /**
+     * Number of the last block used, or -1 if there is none.
+     */
+<span class="fc" id="L85">    private int lastNumber = -1;</span>
+
+    /**
+     * Last block used, or null.
+     */
+    private Block last;
+
+    /**
+     * Constructor.
+     *
+     * @param influences influences in the files.
+     * @param positions  number of positions that have influences.
+     */
+    InfluenceCache(final StagedDeformation.Influences influences, final long positions) {
+<span class="fc" id="L99">        this(influences, positions, BLOCK_VALUES, MAX_VALUES);</span>
+<span class="fc" id="L100">    }</span>
+
+    /**
+     * Constructor with the sizes of the cache.
+     *
+     * @param influences  influences in the files.
+     * @param positions   number of positions that have influences.
+     * @param blockValues number of influences of a block. A block has at least one position.
+     * @param maxValues   maximum number of influences held. At least one block is held.
+     */
+    InfluenceCache(final StagedDeformation.Influences influences, final long positions, final int blockValues,
+<span class="fc" id="L111">                   final int maxValues) {</span>
+<span class="fc" id="L112">        this.influences = influences;</span>
+<span class="fc" id="L113">        this.positions = positions;</span>
+<span class="fc" id="L114">        final var perVertex = influences.influencesPerVertex();</span>
+<span class="fc" id="L115">        positionsPerBlock = Math.max(1, blockValues / perVertex);</span>
+<span class="fc" id="L116">        maxBlocks = Math.max(1, maxValues / (positionsPerBlock * perVertex));</span>
+<span class="fc" id="L117">    }</span>
+
+    /**
+     * Copies the influences of a position.
+     *
+     * @param position position, which must have influences.
+     * @param joints   destination of the joints.
+     * @param weights  destination of the weights.
+     * @param offset   first index of the destinations.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the files are too short.
+     */
+    void copy(final int position, final short[] joints, final float[] weights, final int offset)
+            throws IOException, GeometryDataException {
+<span class="fc" id="L131">        final var number = position / positionsPerBlock;</span>
+<span class="fc bfc" id="L132" title="All 2 branches covered.">        if (number != lastNumber) {</span>
+<span class="fc" id="L133">            last = blockOf(number);</span>
+<span class="fc" id="L134">            lastNumber = number;</span>
+        }
+<span class="fc" id="L136">        final var perVertex = influences.influencesPerVertex();</span>
+<span class="fc" id="L137">        final var from = position % positionsPerBlock * perVertex;</span>
+<span class="fc" id="L138">        System.arraycopy(last.joints(), from, joints, offset, perVertex);</span>
+<span class="fc" id="L139">        System.arraycopy(last.weights(), from, weights, offset, perVertex);</span>
+<span class="fc" id="L140">    }</span>
+
+    /**
+     * Gets the number of blocks held.
+     *
+     * @return number of blocks.
+     */
+    int size() {
+<span class="fc" id="L148">        return blocks.size();</span>
+    }
+
+    /**
+     * Gets a block, reading it if it is not held.
+     *
+     * @param number number of the block.
+     * @return block.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the files are too short.
+     */
+    private Block blockOf(final int number) throws IOException, GeometryDataException {
+<span class="fc" id="L160">        final var found = blocks.get(number);</span>
+<span class="fc bfc" id="L161" title="All 2 branches covered.">        if (found != null) {</span>
+<span class="fc" id="L162">            return found;</span>
+        }
+<span class="fc bfc" id="L164" title="All 2 branches covered.">        if (blocks.size() &gt;= maxBlocks) {</span>
+<span class="fc" id="L165">            final var eldest = blocks.keySet().iterator();</span>
+<span class="fc" id="L166">            eldest.next();</span>
+<span class="fc" id="L167">            eldest.remove();</span>
+        }
+<span class="fc" id="L169">        final var perVertex = influences.influencesPerVertex();</span>
+<span class="fc" id="L170">        final var first = (long) number * positionsPerBlock;</span>
+<span class="fc" id="L171">        final var count = (int) Math.min(positionsPerBlock, positions - first) * perVertex;</span>
+<span class="fc" id="L172">        final var offset = first * perVertex;</span>
+<span class="fc" id="L173">        final var block = new Block(</span>
+<span class="fc" id="L174">                StagedGather.readShorts(influences.joints(), offset * Short.BYTES, count),</span>
+<span class="fc" id="L175">                influences.weights().readFloats(offset * Float.BYTES, count));</span>
+<span class="fc" id="L176">        blocks.put(number, block);</span>
+<span class="fc" id="L177">        return block;</span>
+    }
+
+    /**
+     * Influences of consecutive positions.
+     *
+     * @param joints  unsigned joints.
+     * @param weights weights.
+     */
+<span class="fc" id="L186">    private record Block(short[] joints, float[] weights) {</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

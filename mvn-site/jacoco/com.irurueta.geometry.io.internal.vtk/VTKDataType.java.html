@@ -1,0 +1,331 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>VTKDataType.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.vtk</a> &gt; <span class="el_source">VTKDataType.java</span></div><h1>VTKDataType.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.vtk;
+
+import java.nio.ByteBuffer;
+import java.util.Locale;
+
+/**
+ * Numeric types of the arrays of VTK files, in the two encodings: the names of the legacy format ({@code .vtk},
+ * for example {@code unsigned_char}) and those of the XML format ({@code .vtp}, for example {@code UInt8}). Each type
+ * has its size in bytes and methods to read a value from a buffer (in the byte order of the buffer) and from the
+ * text of an ASCII file.
+ * &lt;p&gt;
+ * Legacy names that are accepted by {@link #fromLegacyName(String)} besides the ones of the constants:
+ * {@code vtkIdType} (which the legacy format writes as an {@code int}), {@code vtktypeint8}, {@code vtktypeuint8},
+ * {@code vtktypeint16}, {@code vtktypeuint16}, {@code vtktypeint32}, {@code vtktypeuint32}, {@code vtktypeint64},
+ * {@code vtktypeuint64}, {@code vtktypefloat32} and {@code vtktypefloat64}, and {@code unsigned char} style names
+ * with the underscore. {@code long} is read as 64 bits. The type {@code string} is not numeric and is not here.
+ */
+<span class="fc" id="L33">enum VTKDataType {</span>
+
+    /**
+     * Bit. The legacy format packs 8 values in each byte, most significant bit first. It has no XML name.
+     */
+<span class="fc" id="L38">    BIT(&quot;bit&quot;, null, 1, false, false),</span>
+
+    /**
+     * Signed 8-bit integer.
+     */
+<span class="fc" id="L43">    CHAR(&quot;char&quot;, &quot;Int8&quot;, Byte.BYTES, true, false),</span>
+
+    /**
+     * Unsigned 8-bit integer.
+     */
+<span class="fc" id="L48">    UNSIGNED_CHAR(&quot;unsigned_char&quot;, &quot;UInt8&quot;, Byte.BYTES, false, false),</span>
+
+    /**
+     * Signed 16-bit integer.
+     */
+<span class="fc" id="L53">    SHORT(&quot;short&quot;, &quot;Int16&quot;, Short.BYTES, true, false),</span>
+
+    /**
+     * Unsigned 16-bit integer.
+     */
+<span class="fc" id="L58">    UNSIGNED_SHORT(&quot;unsigned_short&quot;, &quot;UInt16&quot;, Short.BYTES, false, false),</span>
+
+    /**
+     * Signed 32-bit integer.
+     */
+<span class="fc" id="L63">    INT(&quot;int&quot;, &quot;Int32&quot;, Integer.BYTES, true, false),</span>
+
+    /**
+     * Unsigned 32-bit integer.
+     */
+<span class="fc" id="L68">    UNSIGNED_INT(&quot;unsigned_int&quot;, &quot;UInt32&quot;, Integer.BYTES, false, false),</span>
+
+    /**
+     * Signed 64-bit integer.
+     */
+<span class="fc" id="L73">    LONG(&quot;long&quot;, &quot;Int64&quot;, Long.BYTES, true, false),</span>
+
+    /**
+     * Unsigned 64-bit integer.
+     */
+<span class="fc" id="L78">    UNSIGNED_LONG(&quot;unsigned_long&quot;, &quot;UInt64&quot;, Long.BYTES, false, false),</span>
+
+    /**
+     * 32-bit floating point.
+     */
+<span class="fc" id="L83">    FLOAT(&quot;float&quot;, &quot;Float32&quot;, Float.BYTES, true, true),</span>
+
+    /**
+     * 64-bit floating point.
+     */
+<span class="fc" id="L88">    DOUBLE(&quot;double&quot;, &quot;Float64&quot;, Double.BYTES, true, true);</span>
+
+    /**
+     * Mask to get an unsigned byte.
+     */
+    private static final long UNSIGNED_BYTE_MASK = 0xFFL;
+
+    /**
+     * Mask to get an unsigned short.
+     */
+    private static final long UNSIGNED_SHORT_MASK = 0xFFFFL;
+
+    /**
+     * Mask to get an unsigned integer.
+     */
+    private static final long UNSIGNED_INT_MASK = 0xFFFFFFFFL;
+
+    /**
+     * Factor of the halving used to convert unsigned 64-bit integers.
+     */
+    private static final double TWO = 2.0;
+
+    /**
+     * Name in the legacy format.
+     */
+    private final String legacyName;
+
+    /**
+     * Name in the XML format, or {@code null}.
+     */
+    private final String xmlName;
+
+    /**
+     * Size in bytes.
+     */
+    private final int size;
+
+    /**
+     * True if the values can be negative.
+     */
+    private final boolean signed;
+
+    /**
+     * True if the values are floating point.
+     */
+    private final boolean floatingPoint;
+
+    /**
+     * Constructor.
+     *
+     * @param legacyName    name in the legacy format.
+     * @param xmlName       name in the XML format, or {@code null}.
+     * @param size          size in bytes.
+     * @param signed        true if the values can be negative.
+     * @param floatingPoint true if the values are floating point.
+     */
+    VTKDataType(final String legacyName, final String xmlName, final int size, final boolean signed,
+<span class="fc" id="L145">                final boolean floatingPoint) {</span>
+<span class="fc" id="L146">        this.legacyName = legacyName;</span>
+<span class="fc" id="L147">        this.xmlName = xmlName;</span>
+<span class="fc" id="L148">        this.size = size;</span>
+<span class="fc" id="L149">        this.signed = signed;</span>
+<span class="fc" id="L150">        this.floatingPoint = floatingPoint;</span>
+<span class="fc" id="L151">    }</span>
+
+    /**
+     * Finds a type by its name in the legacy format, ignoring case. See the class description for the aliases.
+     *
+     * @param name name of the type.
+     * @return the type, or {@code null} if the name is not a numeric type.
+     */
+    static VTKDataType fromLegacyName(final String name) {
+<span class="fc bfc" id="L160" title="All 2 branches covered.">        if (name == null) {</span>
+<span class="fc" id="L161">            return null;</span>
+        }
+<span class="fc" id="L163">        final var lower = name.toLowerCase(Locale.ROOT).replace(' ', '_');</span>
+<span class="fc bfc" id="L164" title="All 2 branches covered.">        for (final var type : values()) {</span>
+<span class="fc bfc" id="L165" title="All 2 branches covered.">            if (type.legacyName.equals(lower)) {</span>
+<span class="fc" id="L166">                return type;</span>
+            }
+        }
+<span class="fc bfc" id="L169" title="All 11 branches covered.">        return switch (lower) {</span>
+<span class="fc" id="L170">            case &quot;vtkidtype&quot;, &quot;vtktypeint32&quot; -&gt; INT;</span>
+<span class="fc" id="L171">            case &quot;vtktypeint8&quot; -&gt; CHAR;</span>
+<span class="fc" id="L172">            case &quot;vtktypeuint8&quot; -&gt; UNSIGNED_CHAR;</span>
+<span class="fc" id="L173">            case &quot;vtktypeint16&quot; -&gt; SHORT;</span>
+<span class="fc" id="L174">            case &quot;vtktypeuint16&quot; -&gt; UNSIGNED_SHORT;</span>
+<span class="fc" id="L175">            case &quot;vtktypeuint32&quot; -&gt; UNSIGNED_INT;</span>
+<span class="fc" id="L176">            case &quot;vtktypeint64&quot; -&gt; LONG;</span>
+<span class="fc" id="L177">            case &quot;vtktypeuint64&quot; -&gt; UNSIGNED_LONG;</span>
+<span class="fc" id="L178">            case &quot;vtktypefloat32&quot; -&gt; FLOAT;</span>
+<span class="fc" id="L179">            case &quot;vtktypefloat64&quot; -&gt; DOUBLE;</span>
+<span class="fc" id="L180">            default -&gt; null;</span>
+        };
+    }
+
+    /**
+     * Finds a type by its name in the XML format ({@code Int8}, {@code UInt8}, ..., {@code Float32},
+     * {@code Float64}).
+     *
+     * @param name name of the type.
+     * @return the type, or {@code null} if the name is not a numeric type.
+     */
+    static VTKDataType fromXmlName(final String name) {
+<span class="fc bfc" id="L192" title="All 2 branches covered.">        for (final var type : values()) {</span>
+<span class="fc bfc" id="L193" title="All 4 branches covered.">            if (type.xmlName != null &amp;&amp; type.xmlName.equals(name)) {</span>
+<span class="fc" id="L194">                return type;</span>
+            }
+        }
+<span class="fc" id="L197">        return null;</span>
+    }
+
+    /**
+     * Gets the name in the legacy format.
+     *
+     * @return name, in lower case.
+     */
+    String getLegacyName() {
+<span class="fc" id="L206">        return legacyName;</span>
+    }
+
+    /**
+     * Gets the name in the XML format.
+     *
+     * @return name, or {@code null} for {@link #BIT}.
+     */
+    String getXmlName() {
+<span class="fc" id="L215">        return xmlName;</span>
+    }
+
+    /**
+     * Gets the size of a value in bytes. For {@link #BIT} it is 1, but 8 values share one byte in the legacy format.
+     *
+     * @return size in bytes.
+     */
+    int getSize() {
+<span class="fc" id="L224">        return size;</span>
+    }
+
+    /**
+     * Indicates whether values can be negative.
+     *
+     * @return true for signed integers and floating point types.
+     */
+    boolean isSigned() {
+<span class="fc" id="L233">        return signed;</span>
+    }
+
+    /**
+     * Indicates whether values are floating point.
+     *
+     * @return true for {@link #FLOAT} and {@link #DOUBLE}.
+     */
+    boolean isFloatingPoint() {
+<span class="fc" id="L242">        return floatingPoint;</span>
+    }
+
+    /**
+     * Reads the next value of this type from a buffer, with its byte order, advancing its position.
+     * {@link #UNSIGNED_LONG} values over 2&lt;sup&gt;63&lt;/sup&gt; are converted as unsigned, with rounding.
+     *
+     * @param buffer buffer to read. It needs at least {@link #getSize()} bytes remaining.
+     * @return the value.
+     * @throws java.nio.BufferUnderflowException if there are not enough bytes.
+     */
+    double readDouble(final ByteBuffer buffer) {
+<span class="fc bfc" id="L254" title="All 4 branches covered.">        return switch (this) {</span>
+<span class="fc" id="L255">            case FLOAT -&gt; buffer.getFloat();</span>
+<span class="fc" id="L256">            case DOUBLE -&gt; buffer.getDouble();</span>
+<span class="fc" id="L257">            case UNSIGNED_LONG -&gt; unsignedToDouble(buffer.getLong());</span>
+<span class="fc" id="L258">            default -&gt; readLong(buffer);</span>
+        };
+    }
+
+    /**
+     * Reads the next value of this type from a buffer, with its byte order, advancing its position. Floating point
+     * values are truncated. The bits of an {@link #UNSIGNED_LONG} over 2&lt;sup&gt;63&lt;/sup&gt; are returned as they are.
+     *
+     * @param buffer buffer to read. It needs at least {@link #getSize()} bytes remaining.
+     * @return the value.
+     * @throws java.nio.BufferUnderflowException if there are not enough bytes.
+     */
+    long readLong(final ByteBuffer buffer) {
+<span class="fc bfc" id="L271" title="All 9 branches covered.">        return switch (this) {</span>
+<span class="fc" id="L272">            case BIT, UNSIGNED_CHAR -&gt; buffer.get() &amp; UNSIGNED_BYTE_MASK;</span>
+<span class="fc" id="L273">            case CHAR -&gt; buffer.get();</span>
+<span class="fc" id="L274">            case SHORT -&gt; buffer.getShort();</span>
+<span class="fc" id="L275">            case UNSIGNED_SHORT -&gt; buffer.getShort() &amp; UNSIGNED_SHORT_MASK;</span>
+<span class="fc" id="L276">            case INT -&gt; buffer.getInt();</span>
+<span class="fc" id="L277">            case UNSIGNED_INT -&gt; buffer.getInt() &amp; UNSIGNED_INT_MASK;</span>
+<span class="fc" id="L278">            case LONG, UNSIGNED_LONG -&gt; buffer.getLong();</span>
+<span class="fc" id="L279">            case FLOAT -&gt; (long) buffer.getFloat();</span>
+<span class="fc" id="L280">            case DOUBLE -&gt; (long) buffer.getDouble();</span>
+        };
+    }
+
+    /**
+     * Parses a value written as text (ASCII encoding).
+     *
+     * @param token text of the value.
+     * @return the value.
+     * @throws NumberFormatException if the text is not a number.
+     */
+    double parseDouble(final String token) {
+<span class="fc bfc" id="L292" title="All 2 branches covered.">        if (floatingPoint) {</span>
+<span class="fc" id="L293">            return Double.parseDouble(token);</span>
+        }
+<span class="fc bfc" id="L295" title="All 2 branches covered.">        if (this == UNSIGNED_LONG) {</span>
+<span class="fc" id="L296">            return unsignedToDouble(Long.parseUnsignedLong(token));</span>
+        }
+<span class="fc" id="L298">        return parseLong(token);</span>
+    }
+
+    /**
+     * Parses an integer value written as text (ASCII encoding). Floating point types are truncated.
+     *
+     * @param token text of the value.
+     * @return the value. The bits of an {@link #UNSIGNED_LONG} over 2&lt;sup&gt;63&lt;/sup&gt; are returned as they are.
+     * @throws NumberFormatException if the text is not a number.
+     */
+    long parseLong(final String token) {
+<span class="fc bfc" id="L309" title="All 2 branches covered.">        if (floatingPoint) {</span>
+<span class="fc" id="L310">            return (long) Double.parseDouble(token);</span>
+        }
+<span class="fc bfc" id="L312" title="All 2 branches covered.">        if (this == UNSIGNED_LONG) {</span>
+<span class="fc" id="L313">            return Long.parseUnsignedLong(token);</span>
+        }
+<span class="fc" id="L315">        return Long.parseLong(token);</span>
+    }
+
+    /**
+     * Converts the bits of an unsigned 64-bit integer to a double.
+     *
+     * @param bits bits of the integer.
+     * @return the value.
+     */
+    private static double unsignedToDouble(final long bits) {
+<span class="fc bfc" id="L325" title="All 2 branches covered.">        if (bits &gt;= 0) {</span>
+<span class="fc" id="L326">            return bits;</span>
+        }
+<span class="fc" id="L328">        return ((bits &gt;&gt;&gt; 1) | (bits &amp; 1L)) * TWO;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

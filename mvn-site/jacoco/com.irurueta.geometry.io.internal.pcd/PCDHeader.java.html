@@ -1,0 +1,492 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PCDHeader.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.pcd</a> &gt; <span class="el_source">PCDHeader.java</span></div><h1>PCDHeader.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.pcd;
+
+import com.irurueta.geometry.io.AbstractFileAccess;
+import com.irurueta.geometry.io.GeometryDataException;
+import com.irurueta.geometry.io.internal.core.TextLines;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Header of a PCD (Point Cloud Library) file, versions 0.5 to 0.7. It can be read from a file up to the
+ * {@code DATA} line and written to a stream.
+ * Local implementation because no irurueta dependency covers this format.
+ */
+public final class PCDHeader {
+
+    /**
+     * Maximum size in bytes of a record. It bounds the memory used for a point, so that a malformed header cannot
+     * drive huge allocations.
+     */
+    static final int MAX_RECORD_SIZE = 1_048_576;
+
+    /**
+     * Prefix of the messages about a line of the header.
+     */
+    private static final String PCD_PREFIX = &quot;PCD &quot;;
+
+    /**
+     * Prefix of the messages about a field.
+     */
+    private static final String FIELD_PREFIX = &quot;PCD field &quot;;
+
+    /**
+     * Separator between a message and its detail.
+     */
+    private static final String SEPARATOR = &quot;: &quot;;
+
+    /**
+     * Version of the file, or null if the header has no {@code VERSION} line.
+     */
+    private final String version;
+
+    /**
+     * Fields of each record.
+     */
+    private final List&lt;PCDField&gt; fields;
+
+    /**
+     * Size in bytes of a record.
+     */
+    private final int recordSize;
+
+    /**
+     * Width of the cloud.
+     */
+    private final long width;
+
+    /**
+     * Height of the cloud.
+     */
+    private final long height;
+
+    /**
+     * Number of points.
+     */
+    private final long points;
+
+    /**
+     * Way in which the points are stored.
+     */
+    private final PCDDataKind data;
+
+    /**
+     * Position in the file where the data starts.
+     */
+    private final long dataPosition;
+
+    /**
+     * Constructor to write a header. The offsets of the given fields are recomputed.
+     *
+     * @param fields fields of each record, in order.
+     * @param width  width of the cloud.
+     * @param height height of the cloud.
+     * @param points number of points.
+     * @param data   way in which the points are stored.
+     * @throws GeometryDataException if a field is not valid or a value is negative.
+     */
+    public PCDHeader(final List&lt;PCDField&gt; fields, final long width, final long height, final long points,
+              final PCDDataKind data) throws GeometryDataException {
+<span class="fc" id="L108">        this(PCDFormat.VERSION_WRITTEN, fields, width, height, points, data, 0L);</span>
+<span class="fc" id="L109">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param version      version of the file.
+     * @param fields       fields of each record, in order.
+     * @param width        width of the cloud.
+     * @param height       height of the cloud.
+     * @param points       number of points.
+     * @param data         way in which the points are stored.
+     * @param dataPosition position in the file where the data starts.
+     * @throws GeometryDataException if a field is not valid, a value is negative or there are no fields.
+     */
+    private PCDHeader(final String version, final List&lt;PCDField&gt; fields, final long width, final long height,
+<span class="fc" id="L124">                      final long points, final PCDDataKind data, final long dataPosition) throws GeometryDataException {</span>
+<span class="fc bfc" id="L125" title="All 2 branches covered.">        if (fields.isEmpty()) {</span>
+<span class="fc" id="L126">            throw new GeometryDataException(&quot;PCD header has no fields&quot;);</span>
+        }
+<span class="fc bfc" id="L128" title="All 6 branches covered.">        if (width &lt; 0 || height &lt; 0 || points &lt; 0) {</span>
+<span class="fc" id="L129">            throw new GeometryDataException(&quot;PCD header has a negative WIDTH, HEIGHT or POINTS&quot;);</span>
+        }
+<span class="fc" id="L131">        final var list = new ArrayList&lt;PCDField&gt;(fields.size());</span>
+<span class="fc" id="L132">        var offset = 0;</span>
+<span class="fc bfc" id="L133" title="All 2 branches covered.">        for (final var field : fields) {</span>
+<span class="fc" id="L134">            checkField(field);</span>
+<span class="fc" id="L135">            final var placed = new PCDField(field.name(), field.size(), field.type(), field.count(), offset);</span>
+<span class="fc" id="L136">            list.add(placed);</span>
+<span class="fc" id="L137">            offset += placed.bytes();</span>
+<span class="fc bfc" id="L138" title="All 2 branches covered.">            if (offset &gt; MAX_RECORD_SIZE) {</span>
+<span class="fc" id="L139">                throw new GeometryDataException(&quot;PCD record is larger than &quot; + MAX_RECORD_SIZE + &quot; bytes&quot;);</span>
+            }
+<span class="fc" id="L141">        }</span>
+<span class="fc" id="L142">        this.version = version;</span>
+<span class="fc" id="L143">        this.fields = List.copyOf(list);</span>
+<span class="fc" id="L144">        this.recordSize = offset;</span>
+<span class="fc" id="L145">        this.width = width;</span>
+<span class="fc" id="L146">        this.height = height;</span>
+<span class="fc" id="L147">        this.points = points;</span>
+<span class="fc" id="L148">        this.data = data;</span>
+<span class="fc" id="L149">        this.dataPosition = dataPosition;</span>
+<span class="fc" id="L150">    }</span>
+
+    /**
+     * Reads a header up to the end of the {@code DATA} line. Lines starting with {@code #} and empty lines are
+     * skipped. {@code COLUMNS} is accepted as {@code FIELDS}, a missing {@code COUNT} is 1 for every field and a
+     * missing {@code POINTS} is {@code WIDTH * HEIGHT}.
+     *
+     * @param fileAccess file access positioned at the start of the file.
+     * @return the header, whose {@link #getDataPosition()} is the position of the first byte of data.
+     * @throws IOException           if an I/O error occurs.
+     * @throws GeometryDataException if the header is not valid: no {@code FIELDS}, lists of different lengths, a size
+     *                               that the type does not allow, a negative count, a number that cannot be read, an
+     *                               unknown {@code DATA} or no {@code DATA} line.
+     */
+    public static PCDHeader read(final AbstractFileAccess fileAccess) throws IOException, GeometryDataException {
+<span class="fc" id="L165">        String version = null;</span>
+<span class="fc" id="L166">        String[] names = null;</span>
+<span class="fc" id="L167">        String[] sizes = null;</span>
+<span class="fc" id="L168">        String[] types = null;</span>
+<span class="fc" id="L169">        String[] counts = null;</span>
+<span class="fc" id="L170">        long width = -1L;</span>
+<span class="fc" id="L171">        long height = -1L;</span>
+<span class="fc" id="L172">        long points = -1L;</span>
+
+        while (true) {
+<span class="fc" id="L175">            final var line = fileAccess.readLine();</span>
+<span class="fc bfc" id="L176" title="All 2 branches covered.">            if (line == null) {</span>
+<span class="fc" id="L177">                throw new GeometryDataException(&quot;PCD header has no DATA line&quot;);</span>
+            }
+<span class="fc" id="L179">            final var tokens = TextLines.split(line);</span>
+<span class="fc bfc" id="L180" title="All 4 branches covered.">            if (tokens.length == 0 || tokens[0].charAt(0) == PCDFormat.COMMENT) {</span>
+<span class="fc" id="L181">                continue;</span>
+            }
+<span class="fc" id="L183">            final var keyword = tokens[0].toUpperCase(Locale.ROOT);</span>
+<span class="fc bfc" id="L184" title="All 2 branches covered.">            if (PCDFormat.KEY_DATA.equals(keyword)) {</span>
+<span class="fc bfc" id="L185" title="All 2 branches covered.">                if (tokens.length &lt; 2) {</span>
+<span class="fc" id="L186">                    throw new GeometryDataException(&quot;PCD DATA line has no value&quot;);</span>
+                }
+<span class="fc" id="L188">                final var data = PCDDataKind.of(tokens[1]);</span>
+<span class="fc bfc" id="L189" title="All 2 branches covered.">                if (data == null) {</span>
+<span class="fc" id="L190">                    throw new GeometryDataException(&quot;Unknown PCD DATA value: &quot; + tokens[1]);</span>
+                }
+<span class="fc" id="L192">                return build(new RawLines(version, names, sizes, types, counts, width, height, points), data,</span>
+<span class="fc" id="L193">                        fileAccess.getPosition());</span>
+            }
+<span class="fc bfc" id="L195" title="All 9 branches covered.">            switch (keyword) {</span>
+<span class="pc bpc" id="L196" title="1 of 2 branches missed.">                case PCDFormat.KEY_VERSION -&gt; version = tokens.length &gt; 1 ? tokens[1] : null;</span>
+<span class="fc" id="L197">                case PCDFormat.KEY_FIELDS, PCDFormat.KEY_COLUMNS -&gt; names = rest(tokens);</span>
+<span class="fc" id="L198">                case PCDFormat.KEY_SIZE -&gt; sizes = rest(tokens);</span>
+<span class="fc" id="L199">                case PCDFormat.KEY_TYPE -&gt; types = rest(tokens);</span>
+<span class="fc" id="L200">                case PCDFormat.KEY_COUNT -&gt; counts = rest(tokens);</span>
+<span class="fc" id="L201">                case PCDFormat.KEY_WIDTH -&gt; width = number(tokens, keyword);</span>
+<span class="fc" id="L202">                case PCDFormat.KEY_HEIGHT -&gt; height = number(tokens, keyword);</span>
+<span class="fc" id="L203">                case PCDFormat.KEY_POINTS -&gt; points = number(tokens, keyword);</span>
+                default -&gt; {
+                    // VIEWPOINT and unknown keywords are ignored
+                }
+            }
+<span class="fc" id="L208">        }</span>
+    }
+
+    /**
+     * Gets the fields of each record.
+     *
+     * @return fields, in order, with their offsets.
+     */
+    public List&lt;PCDField&gt; getFields() {
+<span class="fc" id="L217">        return fields;</span>
+    }
+
+    /**
+     * Gets the size of a record.
+     *
+     * @return size in bytes of a record.
+     */
+    public int getRecordSize() {
+<span class="fc" id="L226">        return recordSize;</span>
+    }
+
+    /**
+     * Gets the number of points.
+     *
+     * @return number of points.
+     */
+    public long getPoints() {
+<span class="fc" id="L235">        return points;</span>
+    }
+
+    /**
+     * Gets the way in which the points are stored.
+     *
+     * @return kind of data.
+     */
+    public PCDDataKind getData() {
+<span class="fc" id="L244">        return data;</span>
+    }
+
+    /**
+     * Gets the position where the data starts.
+     *
+     * @return position in the file of the first byte after the {@code DATA} line; 0 for a header that was not
+     * read from a file.
+     */
+    public long getDataPosition() {
+<span class="fc" id="L254">        return dataPosition;</span>
+    }
+
+    /**
+     * Finds a field by name.
+     *
+     * @param name name of the field.
+     * @return the field, or null if there is none with that name.
+     */
+    public PCDField find(final String name) {
+<span class="fc bfc" id="L264" title="All 2 branches covered.">        for (final var field : fields) {</span>
+<span class="fc bfc" id="L265" title="All 2 branches covered.">            if (field.name().equals(name)) {</span>
+<span class="fc" id="L266">                return field;</span>
+            }
+<span class="fc" id="L268">        }</span>
+<span class="fc" id="L269">        return null;</span>
+    }
+
+    /**
+     * Writes this header, ending with the {@code DATA} line, in ASCII with LF line endings.
+     *
+     * @param out stream to write to.
+     * @throws IOException if an I/O error occurs.
+     */
+    public void write(final OutputStream out) throws IOException {
+<span class="fc" id="L279">        final var builder = new StringBuilder();</span>
+<span class="fc" id="L280">        builder.append(PCDFormat.MAGIC).append('\n');</span>
+<span class="fc" id="L281">        builder.append(PCDFormat.KEY_VERSION).append(' ').append(PCDFormat.VERSION_WRITTEN).append('\n');</span>
+<span class="fc" id="L282">        builder.append(PCDFormat.KEY_FIELDS);</span>
+<span class="fc bfc" id="L283" title="All 2 branches covered.">        for (final var field : fields) {</span>
+<span class="fc" id="L284">            builder.append(' ').append(field.name());</span>
+<span class="fc" id="L285">        }</span>
+<span class="fc" id="L286">        builder.append('\n').append(PCDFormat.KEY_SIZE);</span>
+<span class="fc bfc" id="L287" title="All 2 branches covered.">        for (final var field : fields) {</span>
+<span class="fc" id="L288">            builder.append(' ').append(field.size());</span>
+<span class="fc" id="L289">        }</span>
+<span class="fc" id="L290">        builder.append('\n').append(PCDFormat.KEY_TYPE);</span>
+<span class="fc bfc" id="L291" title="All 2 branches covered.">        for (final var field : fields) {</span>
+<span class="fc" id="L292">            builder.append(' ').append(field.type());</span>
+<span class="fc" id="L293">        }</span>
+<span class="fc" id="L294">        builder.append('\n').append(PCDFormat.KEY_COUNT);</span>
+<span class="fc bfc" id="L295" title="All 2 branches covered.">        for (final var field : fields) {</span>
+<span class="fc" id="L296">            builder.append(' ').append(field.count());</span>
+<span class="fc" id="L297">        }</span>
+<span class="fc" id="L298">        builder.append('\n');</span>
+<span class="fc" id="L299">        builder.append(PCDFormat.KEY_WIDTH).append(' ').append(width).append('\n');</span>
+<span class="fc" id="L300">        builder.append(PCDFormat.KEY_HEIGHT).append(' ').append(height).append('\n');</span>
+<span class="fc" id="L301">        builder.append(PCDFormat.KEY_VIEWPOINT).append(' ').append(PCDFormat.VIEWPOINT_IDENTITY).append('\n');</span>
+<span class="fc" id="L302">        builder.append(PCDFormat.KEY_POINTS).append(' ').append(points).append('\n');</span>
+<span class="fc" id="L303">        builder.append(PCDFormat.KEY_DATA).append(' ').append(data.getKeyword()).append('\n');</span>
+<span class="fc" id="L304">        out.write(builder.toString().getBytes(StandardCharsets.US_ASCII));</span>
+<span class="fc" id="L305">    }</span>
+
+    /**
+     * Gets the version of the file.
+     *
+     * @return the version, or null if the header had no {@code VERSION} line.
+     */
+    String getVersion() {
+<span class="fc" id="L313">        return version;</span>
+    }
+
+    /**
+     * Gets the width of the cloud.
+     *
+     * @return width.
+     */
+    long getWidth() {
+<span class="fc" id="L322">        return width;</span>
+    }
+
+    /**
+     * Gets the height of the cloud.
+     *
+     * @return height.
+     */
+    long getHeight() {
+<span class="fc" id="L331">        return height;</span>
+    }
+
+    /**
+     * Builds a header from the lines that were read.
+     *
+     * @param lines        values of the lines that were read.
+     * @param data         kind of data.
+     * @param dataPosition position where the data starts.
+     * @return the header.
+     * @throws GeometryDataException if the header is not valid.
+     */
+    private static PCDHeader build(final RawLines lines, final PCDDataKind data,
+                                   final long dataPosition) throws GeometryDataException {
+<span class="fc" id="L345">        final var names = lines.names();</span>
+<span class="fc" id="L346">        final var sizes = lines.sizes();</span>
+<span class="fc" id="L347">        final var types = lines.types();</span>
+<span class="fc" id="L348">        final var counts = lines.counts();</span>
+<span class="fc bfc" id="L349" title="All 4 branches covered.">        if (names == null || names.length == 0) {</span>
+<span class="fc" id="L350">            throw new GeometryDataException(&quot;PCD header has no FIELDS&quot;);</span>
+        }
+<span class="pc bpc" id="L352" title="1 of 4 branches missed.">        if (sizes == null || types == null) {</span>
+<span class="fc" id="L353">            throw new GeometryDataException(&quot;PCD header has no SIZE or TYPE&quot;);</span>
+        }
+<span class="fc" id="L355">        final var n = names.length;</span>
+<span class="fc bfc" id="L356" title="All 8 branches covered.">        if (sizes.length != n || types.length != n || (counts != null &amp;&amp; counts.length != n)) {</span>
+<span class="fc" id="L357">            throw new GeometryDataException(&quot;PCD header lists have different lengths&quot;);</span>
+        }
+
+<span class="fc" id="L360">        final var list = new ArrayList&lt;PCDField&gt;(n);</span>
+<span class="fc bfc" id="L361" title="All 2 branches covered.">        for (var i = 0; i &lt; n; i++) {</span>
+<span class="fc bfc" id="L362" title="All 2 branches covered.">            if (types[i].length() != 1) {</span>
+<span class="fc" id="L363">                throw new GeometryDataException(&quot;Invalid PCD TYPE: &quot; + types[i]);</span>
+            }
+<span class="fc" id="L365">            final var size = (int) parse(sizes[i], PCDFormat.KEY_SIZE);</span>
+<span class="fc bfc" id="L366" title="All 2 branches covered.">            final var count = counts != null ? (int) parse(counts[i], PCDFormat.KEY_COUNT) : 1;</span>
+<span class="fc" id="L367">            list.add(new PCDField(names[i], size, Character.toUpperCase(types[i].charAt(0)), count, 0));</span>
+        }
+
+<span class="fc" id="L370">        var w = lines.width();</span>
+<span class="fc" id="L371">        var h = lines.height();</span>
+<span class="fc" id="L372">        var p = lines.points();</span>
+<span class="pc bpc" id="L373" title="1 of 6 branches missed.">        if (w &lt; 0 &amp;&amp; h &lt; 0 &amp;&amp; p &lt; 0) {</span>
+<span class="fc" id="L374">            throw new GeometryDataException(&quot;PCD header has no WIDTH, HEIGHT nor POINTS&quot;);</span>
+        }
+<span class="fc bfc" id="L376" title="All 2 branches covered.">        if (w &lt; 0) {</span>
+<span class="pc bpc" id="L377" title="1 of 2 branches missed.">            w = p &gt;= 0 ? p : 1L;</span>
+        }
+<span class="fc bfc" id="L379" title="All 2 branches covered.">        if (h &lt; 0) {</span>
+<span class="fc" id="L380">            h = 1L;</span>
+        }
+<span class="fc bfc" id="L382" title="All 2 branches covered.">        if (p &lt; 0) {</span>
+            try {
+<span class="fc" id="L384">                p = Math.multiplyExact(w, h);</span>
+<span class="fc" id="L385">            } catch (final ArithmeticException e) {</span>
+<span class="fc" id="L386">                throw new GeometryDataException(&quot;PCD WIDTH * HEIGHT is too large&quot;, e);</span>
+<span class="fc" id="L387">            }</span>
+        }
+<span class="fc" id="L389">        return new PCDHeader(lines.version(), list, w, h, p, data, dataPosition);</span>
+    }
+
+    /**
+     * Checks that a field is valid.
+     *
+     * @param field field to check.
+     * @throws GeometryDataException if the name is empty, the type is unknown, the size is not allowed by the type or
+     *                         the count is below 1 or too large.
+     */
+    private static void checkField(final PCDField field) throws GeometryDataException {
+<span class="fc bfc" id="L400" title="All 4 branches covered.">        if (field.name() == null || field.name().isEmpty()) {</span>
+<span class="fc" id="L401">            throw new GeometryDataException(&quot;PCD field has no name&quot;);</span>
+        }
+<span class="fc bfc" id="L403" title="All 2 branches covered.">        if (field.count() &lt; 1) {</span>
+<span class="fc" id="L404">            throw new GeometryDataException(FIELD_PREFIX + field.name() + &quot; has a COUNT below 1&quot;);</span>
+        }
+<span class="fc bfc" id="L406" title="All 2 branches covered.">        if (field.count() &gt; MAX_RECORD_SIZE) {</span>
+<span class="fc" id="L407">            throw new GeometryDataException(FIELD_PREFIX + field.name() + &quot; has a COUNT that is too large&quot;);</span>
+        }
+<span class="fc" id="L409">        final var size = field.size();</span>
+<span class="fc bfc" id="L410" title="All 3 branches covered.">        final var valid = switch (field.type()) {</span>
+<span class="fc bfc" id="L411" title="All 4 branches covered.">            case PCDFormat.TYPE_FLOAT -&gt; size == PCDFormat.SIZE_4 || size == PCDFormat.SIZE_8;</span>
+<span class="fc bfc" id="L412" title="All 8 branches covered.">            case PCDFormat.TYPE_SIGNED, PCDFormat.TYPE_UNSIGNED -&gt; size == PCDFormat.SIZE_1</span>
+                    || size == PCDFormat.SIZE_2 || size == PCDFormat.SIZE_4 || size == PCDFormat.SIZE_8;
+<span class="fc" id="L414">            default -&gt; throw new GeometryDataException(</span>
+<span class="fc" id="L415">                    &quot;Invalid PCD TYPE of field &quot; + field.name() + SEPARATOR + field.type());</span>
+        };
+<span class="fc bfc" id="L417" title="All 2 branches covered.">        if (!valid) {</span>
+<span class="fc" id="L418">            throw new GeometryDataException(FIELD_PREFIX + field.name() + &quot; of type &quot; + field.type()</span>
+                    + &quot; cannot have SIZE &quot; + size);
+        }
+<span class="fc" id="L421">    }</span>
+
+    /**
+     * Gets the tokens after the keyword.
+     *
+     * @param tokens tokens of a line.
+     * @return the tokens after the first one.
+     */
+    private static String[] rest(final String[] tokens) {
+<span class="fc" id="L430">        final var result = new String[tokens.length - 1];</span>
+<span class="fc" id="L431">        System.arraycopy(tokens, 1, result, 0, result.length);</span>
+<span class="fc" id="L432">        return result;</span>
+    }
+
+    /**
+     * Reads the number of a line such as {@code WIDTH 100}.
+     *
+     * @param tokens  tokens of the line.
+     * @param keyword keyword of the line.
+     * @return the number.
+     * @throws GeometryDataException if there is no number or it is not a non-negative whole number.
+     */
+    private static long number(final String[] tokens, final String keyword) throws GeometryDataException {
+<span class="fc bfc" id="L444" title="All 2 branches covered.">        if (tokens.length &lt; 2) {</span>
+<span class="fc" id="L445">            throw new GeometryDataException(PCD_PREFIX + keyword + &quot; line has no value&quot;);</span>
+        }
+<span class="fc" id="L447">        final var value = parse(tokens[1], keyword);</span>
+<span class="fc bfc" id="L448" title="All 2 branches covered.">        if (value &lt; 0) {</span>
+<span class="fc" id="L449">            throw new GeometryDataException(PCD_PREFIX + keyword + &quot; is negative&quot;);</span>
+        }
+<span class="fc" id="L451">        return value;</span>
+    }
+
+    /**
+     * Parses a whole number.
+     *
+     * @param text    text to parse.
+     * @param keyword keyword of the line, for the message.
+     * @return the number; it can be negative.
+     * @throws GeometryDataException if the text is not a whole number in the range of an {@code int}, or for
+     *                         {@code WIDTH}, {@code HEIGHT} and {@code POINTS}, of a {@code long}.
+     */
+    private static long parse(final String text, final String keyword) throws GeometryDataException {
+        try {
+<span class="fc" id="L465">            final var value = Long.parseLong(text);</span>
+<span class="fc bfc" id="L466" title="All 4 branches covered.">            final var isSmall = PCDFormat.KEY_SIZE.equals(keyword) || PCDFormat.KEY_COUNT.equals(keyword);</span>
+<span class="pc bpc" id="L467" title="1 of 6 branches missed.">            if (isSmall &amp;&amp; (value &gt; Integer.MAX_VALUE || value &lt; Integer.MIN_VALUE)) {</span>
+<span class="fc" id="L468">                throw new GeometryDataException(PCD_PREFIX + keyword + &quot; is out of range: &quot; + text);</span>
+            }
+<span class="fc" id="L470">            return value;</span>
+<span class="fc" id="L471">        } catch (final NumberFormatException e) {</span>
+<span class="fc" id="L472">            throw new GeometryDataException(&quot;Invalid PCD &quot; + keyword + SEPARATOR + text, e);</span>
+        }
+    }
+
+    /**
+     * Values of the lines of a header, as read before the {@code DATA} line.
+     *
+     * @param version version line value, or null.
+     * @param names   field names, or null.
+     * @param sizes   field sizes, or null.
+     * @param types   field types, or null.
+     * @param counts  field counts, or null.
+     * @param width   width, or -1 if missing.
+     * @param height  height, or -1 if missing.
+     * @param points  number of points, or -1 if missing.
+     */
+<span class="fc" id="L488">    private record RawLines(String version, String[] names, String[] sizes, String[] types, String[] counts,</span>
+                            long width, long height, long points) {
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

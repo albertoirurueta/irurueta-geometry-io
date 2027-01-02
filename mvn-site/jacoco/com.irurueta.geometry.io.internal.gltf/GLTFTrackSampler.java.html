@@ -1,0 +1,529 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GLTFTrackSampler.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io.internal.gltf</a> &gt; <span class="el_source">GLTFTrackSampler.java</span></div><h1>GLTFTrackSampler.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io.internal.gltf;
+
+import com.irurueta.geometry.Quaternion;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Converts any function of time into linear keyframes of glTF (spherical for rotations), adding keyframes where the
+ * function is not linear. It is needed because glTF does not have B&amp;eacute;zier curves, operations of transforms or
+ * channels with different times for the values of one property, and {@code irurueta-geometry} has no resampling of
+ * keyframe tracks.
+ * &lt;p&gt;
+ * The interval between two breakpoints of the function is halved until the linear interpolation differs from the
+ * function at 1/4, 1/2 and 3/4 by at most the tolerance: 1e-4 rad for rotations, and otherwise 1e-4 of the range of the
+ * values of the function (the largest range of its components). Each interval between breakpoints is divided in at least
+ * 4 and at most 1024 parts, which bounds memory.
+ * &lt;p&gt;
+ * Keyframes can also be obtained with another {@link Criterion}, for values whose error is not measured one by one.
+ */
+final class GLTFTrackSampler {
+
+    /**
+     * Tolerance of the values, as a fraction of their range.
+     */
+    static final double RELATIVE_TOLERANCE = 1e-4;
+
+    /**
+     * Tolerance of rotations in radians.
+     */
+    static final double ROTATION_TOLERANCE = 1e-4;
+
+    /**
+     * Number of times that an interval between breakpoints is always halved.
+     */
+    static final int MIN_DEPTH = 2;
+
+    /**
+     * Maximum number of times that an interval between breakpoints is halved.
+     */
+    static final int MAX_DEPTH = 10;
+
+    /**
+     * Fraction of the largest absolute value below which differences are rounding errors.
+     */
+    private static final double ROUNDING_TOLERANCE = 1e-12;
+
+    /**
+     * Number of parts of each interval between breakpoints where the range of the values is measured.
+     */
+    private static final int RANGE_SAMPLES = 8;
+
+    /**
+     * Number of parts of an interval at whose limits its error is measured.
+     */
+    private static final int ERROR_PARTS = 4;
+
+    /**
+     * Factor between the arcsine of half the chord of two unit quaternions and the angle of the rotation between them.
+     */
+    private static final double CHORD_ANGLE_FACTOR = 4.0;
+
+    /**
+     * Function that is sampled.
+     */
+    private final Function function;
+
+    /**
+     * What the values of the function are, or null if there is a criterion.
+     */
+    private final Kind kind;
+
+    /**
+     * Number of values of the function.
+     */
+    private final int componentCount;
+
+    /**
+     * Criterion that replaces the one of the kind, or null.
+     */
+    private final Criterion criterion;
+
+    /**
+     * Times of the keyframes.
+     */
+<span class="fc" id="L100">    private final List&lt;Float&gt; times = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Values of the keyframes.
+     */
+<span class="fc" id="L105">    private final List&lt;double[]&gt; keyframes = new ArrayList&lt;&gt;();</span>
+
+    /**
+     * Largest error that is accepted.
+     */
+    private double tolerance;
+
+    /**
+     * Constructor.
+     *
+     * @param function       function that is sampled.
+     * @param kind           what the values of the function are, or null.
+     * @param componentCount number of values of the function.
+     * @param criterion      criterion that replaces the one of the kind, or null.
+     */
+    private GLTFTrackSampler(final Function function, final Kind kind, final int componentCount,
+<span class="fc" id="L121">                             final Criterion criterion) {</span>
+<span class="fc" id="L122">        this.function = function;</span>
+<span class="fc" id="L123">        this.kind = kind;</span>
+<span class="fc" id="L124">        this.componentCount = componentCount;</span>
+<span class="fc" id="L125">        this.criterion = criterion;</span>
+<span class="fc" id="L126">    }</span>
+
+    /**
+     * Samples a function of time between its first and last breakpoints, cut to the interval from 0 to a duration. The
+     * function must hold its value at the first breakpoint before it, and at the last one after it, so that the result
+     * is a single keyframe at time 0 if all the breakpoints are out of the interval.
+     *
+     * @param function    the function, whose rotations are (a, b, c, d), scalar first.
+     * @param breakpoints times where the function or its derivative can change abruptly, strictly increasing.
+     * @param jumps       whether the function is discontinuous at each breakpoint, where it takes the value of the right
+     *                    side. A jump gives two keyframes, the first one at the previous {@code float} time.
+     * @param kind        what the values of the function are.
+     * @param duration    end of the interval in seconds, finite and not negative.
+     * @return a track with linear interpolation.
+     * @throws IllegalArgumentException if an argument is null, there are no breakpoints, the arrays have different
+     *                                  lengths, the duration is not valid, or a value does not fit in a {@code float}.
+     */
+    static GLTFTrack sample(final Function function, final double[] breakpoints, final boolean[] jumps,
+                            final Kind kind, final double duration) {
+<span class="fc bfc" id="L145" title="All 2 branches covered.">        if (kind == null) {</span>
+<span class="fc" id="L146">            throw new IllegalArgumentException(&quot;kind must not be null&quot;);</span>
+        }
+<span class="fc" id="L148">        checkArguments(function, breakpoints, jumps, duration);</span>
+<span class="fc" id="L149">        final var sampler = new GLTFTrackSampler(function, kind, kind.componentCount(), null);</span>
+<span class="fc" id="L150">        sampler.run(breakpoints, jumps, duration);</span>
+<span class="fc" id="L151">        return sampler.track();</span>
+    }
+
+    /**
+     * Samples a function as {@link #sample} does, with another criterion to add keyframes, and gets the keyframes
+     * without creating a track.
+     *
+     * @param function       the function.
+     * @param componentCount number of values of the function, at least one.
+     * @param breakpoints    times where the function or its derivative can change abruptly, strictly increasing.
+     * @param jumps          whether the function is discontinuous at each breakpoint.
+     * @param duration       end of the interval in seconds, finite and not negative.
+     * @param criterion      when keyframes are added.
+     * @return the keyframes.
+     * @throws IllegalArgumentException if an argument is null, there are no breakpoints or components, the arrays have
+     *                                  different lengths or the duration is not valid.
+     */
+    static Keyframes keyframes(final Function function, final int componentCount, final double[] breakpoints,
+                               final boolean[] jumps, final double duration, final Criterion criterion) {
+<span class="fc bfc" id="L170" title="All 4 branches covered.">        if (criterion == null || componentCount &lt; 1) {</span>
+<span class="fc" id="L171">            throw new IllegalArgumentException(&quot;a criterion and at least one component are required&quot;);</span>
+        }
+<span class="fc" id="L173">        checkArguments(function, breakpoints, jumps, duration);</span>
+<span class="fc" id="L174">        final var sampler = new GLTFTrackSampler(function, null, componentCount, criterion);</span>
+<span class="fc" id="L175">        sampler.run(breakpoints, jumps, duration);</span>
+<span class="fc" id="L176">        final var times = new float[sampler.times.size()];</span>
+<span class="fc bfc" id="L177" title="All 2 branches covered.">        for (var i = 0; i &lt; times.length; i++) {</span>
+<span class="fc" id="L178">            times[i] = sampler.times.get(i);</span>
+        }
+<span class="fc" id="L180">        return new Keyframes(times, sampler.keyframes);</span>
+    }
+
+    /**
+     * Creates the keyframes.
+     *
+     * @param breakpoints times of the breakpoints.
+     * @param jumps       whether there is a jump at each one.
+     * @param duration    end of the interval.
+     */
+    private void run(final double[] breakpoints, final boolean[] jumps, final double duration) {
+<span class="fc" id="L191">        final var first = breakpoints[0];</span>
+<span class="fc" id="L192">        final var last = breakpoints[breakpoints.length - 1];</span>
+<span class="fc bfc" id="L193" title="All 4 branches covered.">        if (last &lt; 0.0 || first &gt; duration) {</span>
+<span class="fc" id="L194">            add(0.0f, evaluate(0.0));</span>
+<span class="fc" id="L195">            return;</span>
+        }
+
+<span class="fc" id="L198">        final var start = Math.max(first, 0.0);</span>
+<span class="fc" id="L199">        final var end = Math.min(last, duration);</span>
+<span class="fc" id="L200">        final var points = new ArrayList&lt;Double&gt;();</span>
+<span class="fc" id="L201">        final var jumpPoints = new ArrayList&lt;Boolean&gt;();</span>
+<span class="fc" id="L202">        points.add(start);</span>
+<span class="fc" id="L203">        jumpPoints.add(false);</span>
+<span class="fc bfc" id="L204" title="All 2 branches covered.">        for (var i = 0; i &lt; breakpoints.length; i++) {</span>
+<span class="fc" id="L205">            final var time = breakpoints[i];</span>
+<span class="fc bfc" id="L206" title="All 2 branches covered.">            if (time == start) {</span>
+<span class="fc" id="L207">                jumpPoints.set(0, jumps[i]);</span>
+<span class="fc bfc" id="L208" title="All 4 branches covered.">            } else if (time &gt; start &amp;&amp; time &lt; end) {</span>
+<span class="fc" id="L209">                points.add(time);</span>
+<span class="fc" id="L210">                jumpPoints.add(jumps[i]);</span>
+            }
+        }
+<span class="fc bfc" id="L213" title="All 2 branches covered.">        if (end &gt; start) {</span>
+<span class="fc" id="L214">            points.add(end);</span>
+<span class="fc" id="L215">            var jump = false;</span>
+<span class="fc bfc" id="L216" title="All 2 branches covered.">            for (var i = 0; i &lt; breakpoints.length; i++) {</span>
+<span class="fc bfc" id="L217" title="All 4 branches covered.">                jump |= breakpoints[i] == end &amp;&amp; jumps[i];</span>
+            }
+<span class="fc" id="L219">            jumpPoints.add(jump);</span>
+        }
+
+<span class="fc bfc" id="L222" title="All 2 branches covered.">        if (criterion == null) {</span>
+<span class="fc bfc" id="L223" title="All 2 branches covered.">            tolerance = kind.rotation() ? ROTATION_TOLERANCE : valueTolerance(points, jumpPoints);</span>
+        }
+
+<span class="fc" id="L226">        addPoint(start, jumpPoints.getFirst());</span>
+<span class="fc bfc" id="L227" title="All 2 branches covered.">        for (var i = 1; i &lt; points.size(); i++) {</span>
+<span class="fc" id="L228">            final float from = times.getLast();</span>
+<span class="fc" id="L229">            final var time = points.get(i);</span>
+<span class="fc" id="L230">            final var jump = jumpPoints.get(i).booleanValue();</span>
+<span class="fc bfc" id="L231" title="All 2 branches covered.">            final var to = jump ? Math.nextDown(time.floatValue()) : time.floatValue();</span>
+<span class="fc bfc" id="L232" title="All 2 branches covered.">            if (to &gt; from) {</span>
+<span class="fc bfc" id="L233" title="All 2 branches covered.">                final var minimumDepth = criterion == null ? MIN_DEPTH</span>
+<span class="fc" id="L234">                        : criterion.minimumDepth(points.get(i - 1), time);</span>
+<span class="fc bfc" id="L235" title="All 2 branches covered.">                subdivide(from, keyframes.getLast(), to, evaluate(jump ? Math.nextDown(time) : time), 0,</span>
+                        minimumDepth);
+<span class="fc bfc" id="L237" title="All 2 branches covered.">            } else if (!jump) {</span>
+                // the time is the same as the previous one as float, so the values of this one are kept
+<span class="fc" id="L239">                add(to, evaluate(time));</span>
+            }
+<span class="fc bfc" id="L241" title="All 2 branches covered.">            if (jump) {</span>
+<span class="fc" id="L242">                add(time.floatValue(), evaluate(time));</span>
+            }
+        }
+<span class="fc" id="L245">    }</span>
+
+    /**
+     * Adds the keyframes of the first breakpoint.
+     *
+     * @param time time of the breakpoint.
+     * @param jump whether there is a jump at it.
+     */
+    private void addPoint(final double time, final boolean jump) {
+<span class="fc" id="L254">        final var floatTime = (float) time;</span>
+<span class="fc bfc" id="L255" title="All 4 branches covered.">        if (jump &amp;&amp; floatTime &gt; 0.0f) {</span>
+<span class="fc" id="L256">            add(Math.nextDown(floatTime), evaluate(Math.nextDown(time)));</span>
+        }
+<span class="fc" id="L258">        add(floatTime, evaluate(time));</span>
+<span class="fc" id="L259">    }</span>
+
+    /**
+     * Gets the tolerance of values that are not rotations from their range.
+     *
+     * @param points times of the breakpoints.
+     * @param jumps  whether there is a jump at each one.
+     * @return the tolerance.
+     */
+    private double valueTolerance(final List&lt;Double&gt; points, final List&lt;Boolean&gt; jumps) {
+<span class="fc" id="L269">        final var minimum = evaluate(points.getFirst());</span>
+<span class="fc" id="L270">        final var maximum = minimum.clone();</span>
+<span class="fc bfc" id="L271" title="All 2 branches covered.">        for (var i = 1; i &lt; points.size(); i++) {</span>
+<span class="fc" id="L272">            final double from = points.get(i - 1);</span>
+<span class="fc" id="L273">            final double to = points.get(i);</span>
+<span class="fc bfc" id="L274" title="All 2 branches covered.">            for (var j = 1; j &lt;= RANGE_SAMPLES; j++) {</span>
+<span class="fc" id="L275">                var time = from + (to - from) * j / RANGE_SAMPLES;</span>
+<span class="fc bfc" id="L276" title="All 2 branches covered.">                if (j == RANGE_SAMPLES) {</span>
+<span class="fc bfc" id="L277" title="All 2 branches covered.">                    time = jumps.get(i) ? Math.nextDown(to) : to;</span>
+                }
+<span class="fc" id="L279">                extend(minimum, maximum, evaluate(time));</span>
+            }
+<span class="fc" id="L281">            extend(minimum, maximum, evaluate(to));</span>
+        }
+
+<span class="fc" id="L284">        var range = 0.0;</span>
+<span class="fc" id="L285">        var magnitude = 0.0;</span>
+<span class="fc bfc" id="L286" title="All 2 branches covered.">        for (var i = 0; i &lt; minimum.length; i++) {</span>
+<span class="fc" id="L287">            range = Math.max(range, maximum[i] - minimum[i]);</span>
+<span class="fc" id="L288">            magnitude = Math.max(magnitude, Math.max(Math.abs(minimum[i]), Math.abs(maximum[i])));</span>
+        }
+<span class="fc" id="L290">        return Math.max(range * RELATIVE_TOLERANCE, magnitude * ROUNDING_TOLERANCE);</span>
+    }
+
+    /**
+     * Adds the keyframes of an interval after its start, halving it while needed.
+     *
+     * @param from       time of the start, whose keyframe has been added.
+     * @param fromValues values at the start.
+     * @param to         time of the end.
+     * @param toValues   values at the end.
+     * @param depth        number of times that the interval has been halved.
+     * @param minimumDepth number of times that it is always halved.
+     */
+    private void subdivide(final float from, final double[] fromValues, final float to, final double[] toValues,
+                           final int depth, final int minimumDepth) {
+<span class="fc" id="L305">        final var middle = (float) ((from + (double) to) / 2.0);</span>
+<span class="pc bpc" id="L306" title="1 of 8 branches missed.">        if (depth &lt; MAX_DEPTH &amp;&amp; middle &gt; from &amp;&amp; middle &lt; to</span>
+<span class="fc bfc" id="L307" title="All 2 branches covered.">                &amp;&amp; (depth &lt; minimumDepth || !isLinear(from, fromValues, to, toValues))) {</span>
+<span class="fc" id="L308">            final var middleValues = evaluate(middle);</span>
+<span class="fc" id="L309">            subdivide(from, fromValues, middle, middleValues, depth + 1, minimumDepth);</span>
+<span class="fc" id="L310">            subdivide(middle, middleValues, to, toValues, depth + 1, minimumDepth);</span>
+<span class="fc" id="L311">        } else {</span>
+<span class="fc" id="L312">            add(to, toValues);</span>
+        }
+<span class="fc" id="L314">    }</span>
+
+    /**
+     * Indicates whether the interpolation of the values of the limits of an interval is close enough to the function.
+     *
+     * @param from       time of the start.
+     * @param fromValues values at the start.
+     * @param to         time of the end.
+     * @param toValues   values at the end.
+     * @return true if the error is within the tolerance.
+     */
+    private boolean isLinear(final float from, final double[] fromValues, final float to, final double[] toValues) {
+<span class="fc" id="L326">        final var interpolated = new double[fromValues.length];</span>
+<span class="fc bfc" id="L327" title="All 2 branches covered.">        for (var j = 1; j &lt; ERROR_PARTS; j++) {</span>
+<span class="fc" id="L328">            final var fraction = (double) j / ERROR_PARTS;</span>
+<span class="fc" id="L329">            final var actual = evaluate(from + (to - (double) from) * fraction);</span>
+<span class="fc bfc" id="L330" title="All 2 branches covered.">            if (criterion != null) {</span>
+<span class="fc bfc" id="L331" title="All 2 branches covered.">                if (!criterion.isLinear(fromValues, toValues, fraction, actual)) {</span>
+<span class="fc" id="L332">                    return false;</span>
+                }
+<span class="fc bfc" id="L334" title="All 2 branches covered.">            } else if (kind.rotation()) {</span>
+<span class="fc" id="L335">                Quaternion.slerp(fromValues, 0, toValues, 0, fraction, interpolated, 0);</span>
+<span class="fc bfc" id="L336" title="All 2 branches covered.">                if (angle(interpolated, actual) &gt; tolerance) {</span>
+<span class="fc" id="L337">                    return false;</span>
+                }
+            } else {
+<span class="fc bfc" id="L340" title="All 2 branches covered.">                for (var i = 0; i &lt; actual.length; i++) {</span>
+<span class="fc" id="L341">                    final var value = fromValues[i] + (toValues[i] - fromValues[i]) * fraction;</span>
+<span class="fc bfc" id="L342" title="All 2 branches covered.">                    if (Math.abs(value - actual[i]) &gt; tolerance) {</span>
+<span class="fc" id="L343">                        return false;</span>
+                    }
+                }
+            }
+        }
+<span class="fc" id="L348">        return true;</span>
+    }
+
+    /**
+     * Evaluates the function.
+     *
+     * @param time time in seconds.
+     * @return a new array with the values.
+     */
+    private double[] evaluate(final double time) {
+<span class="fc" id="L358">        final var result = new double[componentCount];</span>
+<span class="fc" id="L359">        function.evaluate(time, result);</span>
+<span class="fc" id="L360">        return result;</span>
+    }
+
+    /**
+     * Adds a keyframe, or replaces the last one if the time is not after it.
+     *
+     * @param time   time of the keyframe.
+     * @param values values of the keyframe.
+     */
+    private void add(final float time, final double[] values) {
+<span class="fc bfc" id="L370" title="All 4 branches covered.">        if (!times.isEmpty() &amp;&amp; time &lt;= times.getLast()) {</span>
+<span class="fc" id="L371">            keyframes.set(keyframes.size() - 1, values);</span>
+        } else {
+<span class="fc" id="L373">            times.add(time);</span>
+<span class="fc" id="L374">            keyframes.add(values);</span>
+        }
+<span class="fc" id="L376">    }</span>
+
+    /**
+     * Creates the track of the keyframes that have been added.
+     *
+     * @return the track.
+     */
+    private GLTFTrack track() {
+<span class="fc" id="L384">        final var components = kind.componentCount();</span>
+<span class="fc" id="L385">        final var allTimes = new double[times.size()];</span>
+<span class="fc" id="L386">        final var values = new double[allTimes.length * components];</span>
+<span class="fc bfc" id="L387" title="All 2 branches covered.">        for (var i = 0; i &lt; allTimes.length; i++) {</span>
+<span class="fc" id="L388">            allTimes[i] = times.get(i);</span>
+<span class="fc" id="L389">            System.arraycopy(keyframes.get(i), 0, values, i * components, components);</span>
+        }
+<span class="fc" id="L391">        return GLTFTrack.of(GLTFTrack.Interpolation.LINEAR, components, kind.rotation(), allTimes, values, null,</span>
+                null);
+    }
+
+    /**
+     * Checks the arguments that describe what is sampled.
+     *
+     * @param function    the function.
+     * @param breakpoints times of the breakpoints.
+     * @param jumps       whether there is a jump at each one.
+     * @param duration    end of the interval.
+     * @throws IllegalArgumentException if they are not valid.
+     */
+    private static void checkArguments(final Function function, final double[] breakpoints, final boolean[] jumps,
+                                       final double duration) {
+<span class="fc bfc" id="L406" title="All 6 branches covered.">        if (function == null || breakpoints == null || jumps == null) {</span>
+<span class="fc" id="L407">            throw new IllegalArgumentException(&quot;arguments must not be null&quot;);</span>
+        }
+<span class="fc bfc" id="L409" title="All 4 branches covered.">        if (breakpoints.length == 0 || jumps.length != breakpoints.length) {</span>
+<span class="fc" id="L410">            throw new IllegalArgumentException(&quot;there must be breakpoints, with one jump flag each&quot;);</span>
+        }
+<span class="fc bfc" id="L412" title="All 4 branches covered.">        if (!(duration &gt;= 0.0 &amp;&amp; duration &lt; Double.POSITIVE_INFINITY)) {</span>
+<span class="fc" id="L413">            throw new IllegalArgumentException(&quot;duration must be finite and not negative: &quot; + duration);</span>
+        }
+<span class="fc" id="L415">    }</span>
+
+    /**
+     * Extends the limits of some values.
+     *
+     * @param minimum smallest values.
+     * @param maximum largest values.
+     * @param values  new values.
+     */
+    private static void extend(final double[] minimum, final double[] maximum, final double[] values) {
+<span class="fc bfc" id="L425" title="All 2 branches covered.">        for (var i = 0; i &lt; values.length; i++) {</span>
+<span class="fc" id="L426">            minimum[i] = Math.min(minimum[i], values[i]);</span>
+<span class="fc" id="L427">            maximum[i] = Math.max(maximum[i], values[i]);</span>
+        }
+<span class="fc" id="L429">    }</span>
+
+    /**
+     * Gets the angle of the rotation between two rotations.
+     *
+     * @param first  a unit quaternion.
+     * @param second a quaternion, not zero.
+     * @return angle in radians.
+     */
+    private static double angle(final double[] first, final double[] second) {
+<span class="fc" id="L439">        var norm = 0.0;</span>
+<span class="fc" id="L440">        var dot = 0.0;</span>
+<span class="fc bfc" id="L441" title="All 2 branches covered.">        for (var i = 0; i &lt; first.length; i++) {</span>
+<span class="fc" id="L442">            norm += second[i] * second[i];</span>
+<span class="fc" id="L443">            dot += first[i] * second[i];</span>
+        }
+<span class="pc bpc" id="L445" title="1 of 2 branches missed.">        final var scale = (dot &lt; 0.0 ? -1.0 : 1.0) / Math.sqrt(norm);</span>
+<span class="fc" id="L446">        var squared = 0.0;</span>
+<span class="fc bfc" id="L447" title="All 2 branches covered.">        for (var i = 0; i &lt; first.length; i++) {</span>
+<span class="fc" id="L448">            final var difference = first[i] - second[i] * scale;</span>
+<span class="fc" id="L449">            squared += difference * difference;</span>
+        }
+        // the chord between unit quaternions is twice the sine of a quarter of the angle of the rotation
+<span class="fc" id="L452">        return CHORD_ANGLE_FACTOR * Math.asin(Math.min(1.0, Math.sqrt(squared) / 2.0));</span>
+    }
+
+    /**
+     * A function of time.
+     */
+    interface Function {
+
+        /**
+         * Evaluates the function.
+         *
+         * @param time   time in seconds.
+         * @param result array where the values are written.
+         */
+        void evaluate(double time, double[] result);
+    }
+
+    /**
+     * When keyframes are added between two breakpoints.
+     */
+    interface Criterion {
+
+        /**
+         * Gets the number of times that the interval between two breakpoints is always halved. Values over
+         * {@link #MAX_DEPTH} have no effect.
+         *
+         * @param from time of the first breakpoint.
+         * @param to   time of the second one.
+         * @return number of times.
+         */
+        int minimumDepth(double from, double to);
+
+        /**
+         * Indicates whether the interpolation of two keyframes is close enough to the function.
+         *
+         * @param from     values of the first keyframe.
+         * @param to       values of the second one.
+         * @param fraction position between them, from 0 to 1.
+         * @param actual   values of the function at that position.
+         * @return true if it is.
+         */
+        boolean isLinear(double[] from, double[] to, double fraction, double[] actual);
+    }
+
+    /**
+     * Keyframes of a sampled function.
+     *
+     * @param times  times of the keyframes, strictly increasing.
+     * @param values values of each keyframe.
+     */
+<span class="fc" id="L502">    record Keyframes(float[] times, List&lt;double[]&gt; values) {</span>
+    }
+
+    /**
+     * What the values of a function are.
+     *
+     * @param componentCount number of values, at least one.
+     * @param rotation       whether they are a quaternion (a, b, c, d), which needs 4 values.
+     */
+<span class="fc" id="L511">    record Kind(int componentCount, boolean rotation) {</span>
+
+        /**
+         * A rotation quaternion.
+         */
+<span class="fc" id="L516">        static final Kind ROTATION = new Kind(4, true);</span>
+
+        /**
+         * Creates the kind of values that are interpolated each one on its own.
+         *
+         * @param componentCount number of values, at least one.
+         * @return the kind.
+         */
+        static Kind values(final int componentCount) {
+<span class="fc" id="L525">            return new Kind(componentCount, false);</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

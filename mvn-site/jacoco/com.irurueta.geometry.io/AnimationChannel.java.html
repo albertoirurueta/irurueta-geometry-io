@@ -1,0 +1,1059 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AnimationChannel.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-geometry-io</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.geometry.io</a> &gt; <span class="el_source">AnimationChannel.java</span></div><h1>AnimationChannel.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.geometry.io;
+
+import com.irurueta.geometry.KeyframeTrack;
+import com.irurueta.geometry.KeyframeType;
+import com.irurueta.geometry.Quaternion;
+import java.util.Objects;
+
+/**
+ * Keyframes of one property of a node, a material or a camera of a scene, and the way values are interpolated between
+ * them. The type of the target follows from the property: see {@link Property#getTargetType()}.
+ * &lt;p&gt;
+ * Times are in seconds and must be finite and strictly increasing. Values are packed keyframe after keyframe, with
+ * {@link #getComponentCount()} values each, in the units described by each {@link Property}. For example,
+ * translations and scales are (x, y, z), and rotations are quaternions (a, b, c, d), scalar first, whose norm must be
+ * finite and not zero. Angles are in radians. Only rotations are treated as quaternions.
+ * &lt;p&gt;
+ * The number of values of a keyframe follows from the {@link AnimationTarget} of the channel, which can be a whole
+ * property or only some of its values, except for all the weights of the morph targets of a node
+ * ({@link Property#MORPH_WEIGHTS}), where it is the number of values divided by the number of keyframes: one weight
+ * for each morph target, in the order of the targets. That division must be exact and give at least one weight. A
+ * channel can also animate only some consecutive weights
+ * ({@link AnimationTarget#ofMorphWeights(int, int, int)}), and then the target gives their number.
+ * &lt;p&gt;
+ * The visibility of a node is 0 or 1 and can only be held until the next keyframe ({@link Interpolation#STEP}).
+ * Cubic and B&amp;eacute;zier interpolations of colours and of camera values can go out of the range of the keyframes:
+ * values are not clamped.
+ * &lt;p&gt;
+ * Before the first keyframe the first value is held, and after the last keyframe the last value is held. A channel
+ * with a single keyframe is constant. Rotations are returned normalised. Consecutive rotations whose dot product
+ * is negative have their signs aligned (also in the tangents and control points of cubic interpolations), so that
+ * a rotation follows the shortest path and {@code q} to {@code -q} does not turn.
+ * &lt;p&gt;
+ * Instances are immutable, hence they can be shared by several threads. Keyframes are held in the heap.
+ */
+public final class AnimationChannel {
+
+    /**
+     * Name of the incoming tangents in messages.
+     */
+    private static final String IN_TANGENTS = &quot;inTangents&quot;;
+
+    /**
+     * Name of the outgoing tangents in messages.
+     */
+    private static final String OUT_TANGENTS = &quot;outTangents&quot;;
+
+    /**
+     * Number of values of a property whose number of values depends on the channel.
+     */
+    private static final int CHANNEL_DEPENDENT_COMPONENTS = 0;
+
+    /**
+     * Number of values of a visibility or of a value of a camera.
+     */
+    private static final int SCALAR_COMPONENTS = 1;
+
+    /**
+     * Number of values of a translation, a scale or a colour without opacity.
+     */
+    private static final int VECTOR_COMPONENTS = 3;
+
+    /**
+     * Number of values of a quaternion.
+     */
+    private static final int QUATERNION_COMPONENTS = 4;
+
+    /**
+     * Number of values of a colour with opacity.
+     */
+    private static final int RGBA_COMPONENTS = 4;
+
+    /**
+     * What this channel animates.
+     */
+    private final AnimationTarget target;
+
+    /**
+     * Number of values of each keyframe.
+     */
+    private final int componentCount;
+
+    /**
+     * Interpolation between keyframes.
+     */
+    private final Interpolation interpolation;
+
+    /**
+     * Keyframes as they were given.
+     */
+    private final Keyframes keyframes;
+
+    /**
+     * Track of a property other than a rotation, or null for a rotation.
+     */
+    private final KeyframeTrack&lt;double[]&gt; vectorTrack;
+
+    /**
+     * Track of a rotation, or null otherwise.
+     */
+    private final KeyframeTrack&lt;Quaternion&gt; rotationTrack;
+
+    /**
+     * Constructor.
+     *
+     * @param target        what the channel animates.
+     * @param components    number of values of each keyframe.
+     * @param interpolation interpolation between keyframes.
+     * @param keyframes     keyframes owned by this instance.
+     * @param trackData     keyframes given to the track, whose tangents are per second.
+     * @throws IllegalArgumentException if the track rejects the keyframes, or the property is a visibility and the
+     *                                  interpolation is not {@link Interpolation#STEP} or a value is not 0 or 1.
+     */
+    private AnimationChannel(final AnimationTarget target, final int components, final Interpolation interpolation,
+<span class="fc" id="L129">                             final Keyframes keyframes, final Keyframes trackData) {</span>
+<span class="fc" id="L130">        final var property = target.getProperty();</span>
+<span class="fc bfc" id="L131" title="All 2 branches covered.">        if (property == Property.VISIBILITY) {</span>
+<span class="fc" id="L132">            checkVisibility(interpolation, keyframes.values());</span>
+        }
+<span class="fc" id="L134">        this.target = target;</span>
+<span class="fc" id="L135">        componentCount = components;</span>
+<span class="fc" id="L136">        this.interpolation = interpolation;</span>
+<span class="fc" id="L137">        this.keyframes = keyframes;</span>
+<span class="fc bfc" id="L138" title="All 2 branches covered.">        if (property == Property.ROTATION) {</span>
+<span class="fc" id="L139">            vectorTrack = null;</span>
+<span class="fc" id="L140">            rotationTrack = createTrack(KeyframeType.QUATERNION, interpolation, trackData);</span>
+        } else {
+<span class="fc" id="L142">            vectorTrack = createTrack(KeyframeType.vector(components), interpolation, trackData);</span>
+<span class="fc" id="L143">            rotationTrack = null;</span>
+        }
+<span class="fc" id="L145">    }</span>
+
+    /**
+     * Constructor of a copy of a channel with another target, which shares its keyframes and track.
+     *
+     * @param source channel to copy.
+     * @param target what the new channel animates, compatible with that of the source.
+     */
+<span class="fc" id="L153">    private AnimationChannel(final AnimationChannel source, final AnimationTarget target) {</span>
+<span class="fc" id="L154">        this.target = target;</span>
+<span class="fc" id="L155">        componentCount = source.componentCount;</span>
+<span class="fc" id="L156">        interpolation = source.interpolation;</span>
+<span class="fc" id="L157">        keyframes = source.keyframes;</span>
+<span class="fc" id="L158">        vectorTrack = source.vectorTrack;</span>
+<span class="fc" id="L159">        rotationTrack = source.rotationTrack;</span>
+<span class="fc" id="L160">    }</span>
+
+    /**
+     * Creates a channel that holds each value until the next keyframe.
+     *
+     * @param target   index of the node, material or camera in the scene, according to the property, not
+     *                 negative.
+     * @param property animated property.
+     * @param times    times of the keyframes in seconds. It is copied.
+     * @param values   values of the keyframes. It is copied.
+     * @return the channel.
+     * @throws IllegalArgumentException if the target is negative, the property is null or
+     *                                  {@link Property#OPERATION}, an argument is null, there are no keyframes, the
+     *                                  times are not finite and strictly increasing, the number of values is wrong
+     *                                  (for morph weights, not a positive multiple of the number of keyframes),
+     *                                  a value is not finite, a quaternion is zero, or a
+     *                                  visibility is not 0 or 1 or is not held with {@link Interpolation#STEP}.
+     */
+    public static AnimationChannel step(final int target, final Property property, final double[] times,
+                                        final double[] values) {
+<span class="fc" id="L180">        return step(AnimationTarget.of(property, target), times, values);</span>
+    }
+
+    /**
+     * Creates a channel that holds each value until the next keyframe.
+     *
+     * @param target   what the channel animates.
+     * @param times    times of the keyframes in seconds. It is copied.
+     * @param values   values of the keyframes. It is copied.
+     * @return the channel.
+     * @throws IllegalArgumentException if an argument is null, there are no keyframes, the
+     *                                  times are not finite and strictly increasing, the number of values is wrong
+     *                                  (for morph weights, not a positive multiple of the number of keyframes),
+     *                                  a value is not finite, a quaternion is zero, or a
+     *                                  visibility is not 0 or 1 or is not held with {@link Interpolation#STEP}.
+     */
+    public static AnimationChannel step(final AnimationTarget target, final double[] times, final double[] values) {
+<span class="fc" id="L197">        final var components = checkCommon(target, times, values);</span>
+<span class="fc" id="L198">        final var keyframes = new Keyframes(times.clone(), values.clone(), null, null, null, null, null, null);</span>
+<span class="fc" id="L199">        return new AnimationChannel(target, components, Interpolation.STEP, keyframes, keyframes);</span>
+    }
+
+    /**
+     * Creates a channel that interpolates rotations spherically (slerp) through the shortest path, and any other
+     * property linearly, each value on its own.
+     *
+     * @param target   index of the node, material or camera in the scene, according to the property, not
+     *                 negative.
+     * @param property animated property.
+     * @param times    times of the keyframes in seconds. It is copied.
+     * @param values   values of the keyframes. It is copied.
+     * @return the channel.
+     * @throws IllegalArgumentException if the target is negative, the property is null or
+     *                                  {@link Property#OPERATION}, an argument is null, there are no keyframes, the
+     *                                  times are not finite and strictly increasing, the number of values is wrong
+     *                                  (for morph weights, not a positive multiple of the number of keyframes),
+     *                                  a value is not finite, a quaternion is zero, or a
+     *                                  visibility is not 0 or 1 or is not held with {@link Interpolation#STEP}.
+     */
+    public static AnimationChannel linear(final int target, final Property property, final double[] times,
+                                          final double[] values) {
+<span class="fc" id="L221">        return linear(AnimationTarget.of(property, target), times, values);</span>
+    }
+
+    /**
+     * Creates a channel that interpolates rotations spherically (slerp) through the shortest path, and any other
+     * property linearly, each value on its own.
+     *
+     * @param target   what the channel animates.
+     * @param times    times of the keyframes in seconds. It is copied.
+     * @param values   values of the keyframes. It is copied.
+     * @return the channel.
+     * @throws IllegalArgumentException if an argument is null, there are no keyframes, the
+     *                                  times are not finite and strictly increasing, the number of values is wrong
+     *                                  (for morph weights, not a positive multiple of the number of keyframes),
+     *                                  a value is not finite, a quaternion is zero, or a
+     *                                  visibility is not 0 or 1 or is not held with {@link Interpolation#STEP}.
+     */
+    public static AnimationChannel linear(final AnimationTarget target, final double[] times, final double[] values) {
+<span class="fc" id="L239">        final var components = checkCommon(target, times, values);</span>
+<span class="fc" id="L240">        final var keyframes = new Keyframes(times.clone(), values.clone(), null, null, null, null, null, null);</span>
+<span class="fc" id="L241">        return new AnimationChannel(target, components, Interpolation.LINEAR, keyframes, keyframes);</span>
+    }
+
+    /**
+     * Creates a channel that follows a cubic Hermite spline whose tangents are derivatives per second, as the
+     * {@code CUBICSPLINE} interpolation of glTF.
+     *
+     * @param target      index of the node, material or camera in the scene, according to the property, not
+     *                    negative.
+     * @param property    animated property.
+     * @param times       times of the keyframes in seconds. It is copied.
+     * @param values      values of the keyframes. It is copied.
+     * @param inTangents  incoming tangents per second, as many as values. It is copied. The first one is not used.
+     * @param outTangents outgoing tangents per second, as many as values. It is copied. The last one is not used.
+     * @return the channel.
+     * @throws IllegalArgumentException if the target is negative, the property is null or
+     *                                  {@link Property#OPERATION}, an argument is null, there are no keyframes, the
+     *                                  times are not finite and strictly increasing, the number of values or
+     *                                  tangents is wrong (for morph weights, the number of values is not a positive
+     *                                  multiple of the number of keyframes), a value or a tangent is not finite, a
+     *                                  quaternion is zero or the property is a visibility.
+     */
+    public static AnimationChannel cubicSpline(final int target, final Property property, final double[] times,
+                                               final double[] values, final double[] inTangents,
+                                               final double[] outTangents) {
+<span class="fc" id="L266">        return cubicSpline(AnimationTarget.of(property, target), times, values, inTangents, outTangents);</span>
+    }
+
+    /**
+     * Creates a channel that follows a cubic Hermite spline whose tangents are derivatives per second, as the
+     * {@code CUBICSPLINE} interpolation of glTF.
+     *
+     * @param target      what the channel animates.
+     * @param times       times of the keyframes in seconds. It is copied.
+     * @param values      values of the keyframes. It is copied.
+     * @param inTangents  incoming tangents per second, as many as values. It is copied. The first one is not used.
+     * @param outTangents outgoing tangents per second, as many as values. It is copied. The last one is not used.
+     * @return the channel.
+     * @throws IllegalArgumentException if an argument is null, there are no keyframes, the
+     *                                  times are not finite and strictly increasing, the number of values or
+     *                                  tangents is wrong (for morph weights, the number of values is not a positive
+     *                                  multiple of the number of keyframes), a value or a tangent is not finite, a
+     *                                  quaternion is zero or the property is a visibility.
+     */
+    public static AnimationChannel cubicSpline(final AnimationTarget target, final double[] times,
+                                               final double[] values, final double[] inTangents,
+                                               final double[] outTangents) {
+<span class="fc" id="L288">        final var components = checkCommon(target, times, values);</span>
+<span class="fc" id="L289">        checkFinite(inTangents, IN_TANGENTS);</span>
+<span class="fc" id="L290">        checkFinite(outTangents, OUT_TANGENTS);</span>
+<span class="fc" id="L291">        final var keyframes = new Keyframes(times.clone(), values.clone(), inTangents.clone(), outTangents.clone(),</span>
+                null, null, null, null);
+<span class="fc" id="L293">        return new AnimationChannel(target, components, Interpolation.CUBICSPLINE, keyframes, keyframes);</span>
+    }
+
+    /**
+     * Creates a channel that follows a cubic Hermite spline whose tangents are given per segment, that is, they are
+     * derivatives with respect to the fraction, from 0 to 1, of the segment between two keyframes, as in COLLADA.
+     *
+     * @param target      index of the node, material or camera in the scene, according to the property, not
+     *                    negative.
+     * @param property    animated property.
+     * @param times       times of the keyframes in seconds. It is copied.
+     * @param values      values of the keyframes. It is copied.
+     * @param inTangents  incoming tangents, as many as values. The one of each keyframe refers to the segment ending
+     *                    at it, hence the first one is not used. It is copied.
+     * @param outTangents outgoing tangents, as many as values. The one of each keyframe refers to the segment
+     *                    starting at it, hence the last one is not used. It is copied.
+     * @return the channel.
+     * @throws IllegalArgumentException if the target is negative, the property is null or
+     *                                  {@link Property#OPERATION}, an argument is null, there are no keyframes, the
+     *                                  times are not finite and strictly increasing, the number of values or
+     *                                  tangents is wrong (for morph weights, the number of values is not a positive
+     *                                  multiple of the number of keyframes), a value or a tangent is not finite, a
+     *                                  tangent divided by the length of its segment is not finite, a quaternion is
+     *                                  zero or the property is a visibility.
+     */
+    public static AnimationChannel hermite(final int target, final Property property, final double[] times,
+                                           final double[] values, final double[] inTangents,
+                                           final double[] outTangents) {
+<span class="fc" id="L321">        return hermite(AnimationTarget.of(property, target), times, values, inTangents, outTangents);</span>
+    }
+
+    /**
+     * Creates a channel that follows a cubic Hermite spline whose tangents are given per segment, that is, they are
+     * derivatives with respect to the fraction, from 0 to 1, of the segment between two keyframes, as in COLLADA.
+     *
+     * @param target      what the channel animates.
+     * @param times       times of the keyframes in seconds. It is copied.
+     * @param values      values of the keyframes. It is copied.
+     * @param inTangents  incoming tangents, as many as values. The one of each keyframe refers to the segment ending
+     *                    at it, hence the first one is not used. It is copied.
+     * @param outTangents outgoing tangents, as many as values. The one of each keyframe refers to the segment
+     *                    starting at it, hence the last one is not used. It is copied.
+     * @return the channel.
+     * @throws IllegalArgumentException if an argument is null, there are no keyframes, the
+     *                                  times are not finite and strictly increasing, the number of values or
+     *                                  tangents is wrong (for morph weights, the number of values is not a positive
+     *                                  multiple of the number of keyframes), a value or a tangent is not finite, a
+     *                                  tangent divided by the length of its segment is not finite, a quaternion is
+     *                                  zero or the property is a visibility.
+     */
+    public static AnimationChannel hermite(final AnimationTarget target, final double[] times, final double[] values,
+                                           final double[] inTangents, final double[] outTangents) {
+<span class="fc" id="L345">        final var components = checkCommon(target, times, values);</span>
+<span class="fc" id="L346">        checkFinite(inTangents, IN_TANGENTS);</span>
+<span class="fc" id="L347">        checkFinite(outTangents, OUT_TANGENTS);</span>
+<span class="fc" id="L348">        final var length = (long) times.length * components;</span>
+<span class="fc" id="L349">        checkLength(inTangents, length, IN_TANGENTS);</span>
+<span class="fc" id="L350">        checkLength(outTangents, length, OUT_TANGENTS);</span>
+
+<span class="fc" id="L352">        final var inPerSecond = new double[inTangents.length];</span>
+<span class="fc" id="L353">        final var outPerSecond = new double[outTangents.length];</span>
+<span class="fc bfc" id="L354" title="All 2 branches covered.">        for (var k = 0; k &lt; times.length - 1; k++) {</span>
+<span class="fc" id="L355">            final var segmentLength = times[k + 1] - times[k];</span>
+<span class="fc" id="L356">            final var start = k * components;</span>
+<span class="fc bfc" id="L357" title="All 2 branches covered.">            for (var i = start; i &lt; start + components; i++) {</span>
+<span class="fc" id="L358">                outPerSecond[i] = outTangents[i] / segmentLength;</span>
+<span class="fc" id="L359">                inPerSecond[i + components] = inTangents[i + components] / segmentLength;</span>
+            }
+        }
+
+<span class="fc" id="L363">        final var keyframes = new Keyframes(times.clone(), values.clone(), inTangents.clone(), outTangents.clone(),</span>
+                null, null, null, null);
+<span class="fc" id="L365">        final var trackData = new Keyframes(times, values, inPerSecond, outPerSecond, null, null, null, null);</span>
+<span class="fc" id="L366">        final var result = new AnimationChannel(target, components, Interpolation.HERMITE, keyframes,</span>
+                trackData);
+        // checked after the track has rejected wrong times, which also produce values that are not finite
+<span class="fc" id="L369">        checkFinite(inPerSecond, &quot;inTangents divided by the length of their segments&quot;);</span>
+<span class="fc" id="L370">        checkFinite(outPerSecond, &quot;outTangents divided by the length of their segments&quot;);</span>
+<span class="fc" id="L371">        return result;</span>
+    }
+
+    /**
+     * Creates a channel that follows cubic B&amp;eacute;zier curves, with two control points per segment between two
+     * keyframes. Each control point has a time and a value. Control times are either one per segment, shared by all
+     * components, or one per segment and component, and they are clamped to the segment.
+     *
+     * @param target             index of the node, material or camera in the scene, according to the property, not
+     *                           negative.
+     * @param property           animated property.
+     * @param times              times of the keyframes in seconds. It is copied.
+     * @param values             values of the keyframes. It is copied.
+     * @param startControlTimes  times in seconds of the first control point of each segment. It is copied.
+     * @param startControlValues values of the first control point of each segment, one per component. It is copied.
+     * @param endControlTimes    times in seconds of the second control point of each segment, as many as start
+     *                           control times. It is copied.
+     * @param endControlValues   values of the second control point of each segment, one per component. It is copied.
+     * @return the channel.
+     * @throws IllegalArgumentException if the target is negative, the property is null or
+     *                                  {@link Property#OPERATION}, an argument is null, there are no keyframes, the
+     *                                  times are not finite and strictly increasing, the number of values or
+     *                                  control points is wrong (for morph weights, the number of values is not a
+     *                                  positive multiple of the number of keyframes), a value or control point is
+     *                                  not finite, a quaternion is zero or the property is a visibility.
+     */
+    // eight parameters, as KeyframeTrack.bezier: a segment needs the time and the value of its two control points
+    @SuppressWarnings(&quot;checkstyle:ParameterNumber&quot;)
+    public static AnimationChannel bezier(final int target, final Property property, final double[] times,
+                                          final double[] values, final double[] startControlTimes,
+                                          final double[] startControlValues, final double[] endControlTimes,
+                                          final double[] endControlValues) {
+<span class="fc" id="L403">        return bezier(AnimationTarget.of(property, target), times, values, startControlTimes, startControlValues,</span>
+                endControlTimes, endControlValues);
+    }
+
+    /**
+     * Creates a channel that follows cubic B&amp;eacute;zier curves, with two control points per segment between two
+     * keyframes. Each control point has a time and a value. Control times are either one per segment, shared by all
+     * components, or one per segment and component, and they are clamped to the segment.
+     *
+     * @param target             what the channel animates.
+     * @param times              times of the keyframes in seconds. It is copied.
+     * @param values             values of the keyframes. It is copied.
+     * @param startControlTimes  times in seconds of the first control point of each segment. It is copied.
+     * @param startControlValues values of the first control point of each segment, one per component. It is copied.
+     * @param endControlTimes    times in seconds of the second control point of each segment, as many as start
+     *                           control times. It is copied.
+     * @param endControlValues   values of the second control point of each segment, one per component. It is copied.
+     * @return the channel.
+     * @throws IllegalArgumentException if an argument is null, there are no keyframes, the
+     *                                  times are not finite and strictly increasing, the number of values or
+     *                                  control points is wrong (for morph weights, the number of values is not a
+     *                                  positive multiple of the number of keyframes), a value or control point is
+     *                                  not finite, a quaternion is zero or the property is a visibility.
+     */
+    // eight parameters, as KeyframeTrack.bezier: a segment needs the time and the value of its two control points
+    @SuppressWarnings(&quot;checkstyle:ParameterNumber&quot;)
+    public static AnimationChannel bezier(final AnimationTarget target, final double[] times, final double[] values,
+                                          final double[] startControlTimes, final double[] startControlValues,
+                                          final double[] endControlTimes, final double[] endControlValues) {
+<span class="fc" id="L432">        final var components = checkCommon(target, times, values);</span>
+<span class="fc" id="L433">        checkFinite(startControlTimes, &quot;startControlTimes&quot;);</span>
+<span class="fc" id="L434">        checkFinite(startControlValues, &quot;startControlValues&quot;);</span>
+<span class="fc" id="L435">        checkFinite(endControlTimes, &quot;endControlTimes&quot;);</span>
+<span class="fc" id="L436">        checkFinite(endControlValues, &quot;endControlValues&quot;);</span>
+<span class="fc" id="L437">        final var keyframes = new Keyframes(times.clone(), values.clone(), null, null, startControlTimes.clone(),</span>
+<span class="fc" id="L438">                startControlValues.clone(), endControlTimes.clone(), endControlValues.clone());</span>
+<span class="fc" id="L439">        return new AnimationChannel(target, components, Interpolation.BEZIER, keyframes, keyframes);</span>
+    }
+
+    /**
+     * Gets the type of the target of this channel.
+     *
+     * @return type of the target.
+     */
+    public TargetType getTargetType() {
+<span class="fc" id="L448">        return target.getProperty().getTargetType();</span>
+    }
+
+    /**
+     * Gets what this channel animates.
+     *
+     * @return target of this channel.
+     */
+    public AnimationTarget getTarget() {
+<span class="fc" id="L457">        return target;</span>
+    }
+
+    /**
+     * Gets the index of the target of this channel.
+     *
+     * @return index of the node, material or camera in the scene, among those of its type.
+     */
+    public int getTargetIndex() {
+<span class="fc" id="L466">        return target.getIndex();</span>
+    }
+
+    /**
+     * Gets the animated property.
+     *
+     * @return animated property.
+     */
+    public Property getProperty() {
+<span class="fc" id="L475">        return target.getProperty();</span>
+    }
+
+    /**
+     * Gets the number of values of each keyframe: that of the target or, for all the morph weights of a node, the
+     * number of values divided by the number of keyframes.
+     *
+     * @return number of values of each keyframe, at least one.
+     */
+    public int getComponentCount() {
+<span class="fc" id="L485">        return componentCount;</span>
+    }
+
+    /**
+     * Gets the interpolation between keyframes.
+     *
+     * @return interpolation.
+     */
+    public Interpolation getInterpolation() {
+<span class="fc" id="L494">        return interpolation;</span>
+    }
+
+    /**
+     * Gets the number of keyframes.
+     *
+     * @return number of keyframes, at least one.
+     */
+    public int getKeyframeCount() {
+<span class="fc" id="L503">        return keyframes.times().length;</span>
+    }
+
+    /**
+     * Gets the time of the first keyframe.
+     *
+     * @return time in seconds.
+     */
+    public double getFirstTime() {
+<span class="fc" id="L512">        return keyframes.times()[0];</span>
+    }
+
+    /**
+     * Gets the time of the last keyframe.
+     *
+     * @return time in seconds.
+     */
+    public double getLastTime() {
+<span class="fc" id="L521">        final var times = keyframes.times();</span>
+<span class="fc" id="L522">        return times[times.length - 1];</span>
+    }
+
+    /**
+     * Gets the times of the keyframes.
+     *
+     * @return copy of the times in seconds.
+     */
+    public double[] getTimes() {
+<span class="fc" id="L531">        return copy(keyframes.times());</span>
+    }
+
+    /**
+     * Gets the values of the keyframes, as they were given.
+     *
+     * @return copy of the values.
+     */
+    public double[] getValues() {
+<span class="fc" id="L540">        return copy(keyframes.values());</span>
+    }
+
+    /**
+     * Gets the incoming tangents, as they were given: per second for {@link Interpolation#CUBICSPLINE} and per
+     * segment for {@link Interpolation#HERMITE}.
+     *
+     * @return copy of the incoming tangents, or null for other interpolations.
+     */
+    public double[] getInTangents() {
+<span class="fc" id="L550">        return copy(keyframes.inTangents());</span>
+    }
+
+    /**
+     * Gets the outgoing tangents, as they were given: per second for {@link Interpolation#CUBICSPLINE} and per
+     * segment for {@link Interpolation#HERMITE}.
+     *
+     * @return copy of the outgoing tangents, or null for other interpolations.
+     */
+    public double[] getOutTangents() {
+<span class="fc" id="L560">        return copy(keyframes.outTangents());</span>
+    }
+
+    /**
+     * Gets the times of the first control point of each segment.
+     *
+     * @return copy of the times in seconds, or null if the interpolation is not {@link Interpolation#BEZIER}.
+     */
+    public double[] getStartControlTimes() {
+<span class="fc" id="L569">        return copy(keyframes.startControlTimes());</span>
+    }
+
+    /**
+     * Gets the values of the first control point of each segment.
+     *
+     * @return copy of the values, or null if the interpolation is not {@link Interpolation#BEZIER}.
+     */
+    public double[] getStartControlValues() {
+<span class="fc" id="L578">        return copy(keyframes.startControlValues());</span>
+    }
+
+    /**
+     * Gets the times of the second control point of each segment.
+     *
+     * @return copy of the times in seconds, or null if the interpolation is not {@link Interpolation#BEZIER}.
+     */
+    public double[] getEndControlTimes() {
+<span class="fc" id="L587">        return copy(keyframes.endControlTimes());</span>
+    }
+
+    /**
+     * Gets the values of the second control point of each segment.
+     *
+     * @return copy of the values, or null if the interpolation is not {@link Interpolation#BEZIER}.
+     */
+    public double[] getEndControlValues() {
+<span class="fc" id="L596">        return copy(keyframes.endControlValues());</span>
+    }
+
+    /**
+     * Creates a channel with the keyframes of this one and another target. Keyframes are shared, not copied.
+     *
+     * @param newTarget what the new channel animates. It must have as many values as this channel (all the morph
+     *               weights of a node take any number of them), both targets or none must be rotations, and a
+     *               visibility can only be replaced by a visibility and vice versa.
+     * @return the channel.
+     * @throws IllegalArgumentException if the target is null or is not compatible with this channel.
+     */
+    public AnimationChannel withTarget(final AnimationTarget newTarget) {
+<span class="fc" id="L609">        checkNotNull(newTarget, &quot;newTarget&quot;);</span>
+<span class="fc" id="L610">        final var property = newTarget.getProperty();</span>
+<span class="fc" id="L611">        final var current = getProperty();</span>
+<span class="fc bfc" id="L612" title="All 2 branches covered.">        final var components = isAllWeights(newTarget) ? componentCount : newTarget.getComponentCount();</span>
+<span class="fc bfc" id="L613" title="All 14 branches covered.">        if (components != componentCount</span>
+                || (property == Property.ROTATION) != (current == Property.ROTATION)
+                || (property == Property.VISIBILITY) != (current == Property.VISIBILITY)) {
+<span class="fc" id="L616">            throw new IllegalArgumentException(&quot;a channel of %d values of %s cannot animate %d values of %s&quot;</span>
+<span class="fc" id="L617">                    .formatted(componentCount, current, components, property));</span>
+        }
+<span class="fc" id="L619">        return new AnimationChannel(this, newTarget);</span>
+    }
+
+    /**
+     * Creates an evaluator of this channel, to be used by one thread.
+     *
+     * @return a new evaluator.
+     */
+    Evaluator createEvaluator() {
+<span class="fc" id="L628">        return new Evaluator(this);</span>
+    }
+
+    /**
+     * Checks the arguments that all interpolations need before anything else is done with them.
+     *
+     * @param target what the channel animates.
+     * @param times  times of the keyframes.
+     * @param values values of the keyframes.
+     * @return number of values of each keyframe.
+     * @throws IllegalArgumentException if an argument is null, a value is not finite, or the property is morph weights
+     *                                  and the number of values is not a positive multiple of the number of
+     *                                  keyframes.
+     */
+    private static int checkCommon(final AnimationTarget target, final double[] times, final double[] values) {
+<span class="fc" id="L643">        checkNotNull(target, &quot;target&quot;);</span>
+<span class="fc" id="L644">        checkNotNull(times, &quot;times&quot;);</span>
+        // the track does not reject values that are not finite
+<span class="fc" id="L646">        checkFinite(values, &quot;values&quot;);</span>
+<span class="fc bfc" id="L647" title="All 2 branches covered.">        return isAllWeights(target) ? countWeights(times, values) : target.getComponentCount();</span>
+    }
+
+    /**
+     * Indicates whether a target is all the morph weights of a node, whose number is given by the channel.
+     *
+     * @param target the target.
+     * @return true if it is.
+     */
+    private static boolean isAllWeights(final AnimationTarget target) {
+<span class="fc bfc" id="L657" title="All 4 branches covered.">        return target.getProperty() == Property.MORPH_WEIGHTS &amp;&amp; target.getComponentCount() == 0;</span>
+    }
+
+    /**
+     * Gets the number of morph weights of each keyframe.
+     *
+     * @param times  times of the keyframes.
+     * @param values weights of the keyframes.
+     * @return number of weights of each keyframe.
+     * @throws IllegalArgumentException if there are no keyframes or no values, or the number of values is not a
+     *                                  multiple of the number of keyframes.
+     */
+    private static int countWeights(final double[] times, final double[] values) {
+<span class="fc bfc" id="L670" title="All 6 branches covered.">        if (times.length == 0 || values.length == 0 || values.length % times.length != 0) {</span>
+<span class="fc" id="L671">            throw new IllegalArgumentException(&quot;the number of values of morph weights (&quot; + values.length</span>
+                    + &quot;) must be a positive multiple of the number of keyframes (&quot; + times.length + &quot;)&quot;);
+        }
+<span class="fc" id="L674">        return values.length / times.length;</span>
+    }
+
+    /**
+     * Checks the keyframes of a visibility.
+     *
+     * @param interpolation interpolation between keyframes.
+     * @param values        values of the keyframes.
+     * @throws IllegalArgumentException if the interpolation is not {@link Interpolation#STEP} or a value is not 0 or 1.
+     */
+    private static void checkVisibility(final Interpolation interpolation, final double[] values) {
+<span class="fc bfc" id="L685" title="All 2 branches covered.">        if (interpolation != Interpolation.STEP) {</span>
+<span class="fc" id="L686">            throw new IllegalArgumentException(&quot;visibility can only use STEP interpolation: &quot; + interpolation);</span>
+        }
+<span class="fc bfc" id="L688" title="All 2 branches covered.">        for (final var value : values) {</span>
+<span class="fc bfc" id="L689" title="All 4 branches covered.">            if (value != 0.0 &amp;&amp; value != 1.0) {</span>
+<span class="fc" id="L690">                throw new IllegalArgumentException(&quot;visibility must be 0 or 1: &quot; + value);</span>
+            }
+        }
+<span class="fc" id="L693">    }</span>
+
+    /**
+     * Checks that an argument is not null.
+     *
+     * @param argument argument to check.
+     * @param name     name of the argument.
+     * @throws IllegalArgumentException if the argument is null.
+     */
+    private static void checkNotNull(final Object argument, final String name) {
+<span class="fc bfc" id="L703" title="All 2 branches covered.">        if (argument == null) {</span>
+<span class="fc" id="L704">            throw new IllegalArgumentException(name + &quot; must not be null&quot;);</span>
+        }
+<span class="fc" id="L706">    }</span>
+
+    /**
+     * Checks that an array is not null and has only finite values.
+     *
+     * @param array array to check.
+     * @param name  name of the array.
+     * @throws IllegalArgumentException if the array is null or has a value that is not finite.
+     */
+    private static void checkFinite(final double[] array, final String name) {
+<span class="fc" id="L716">        checkNotNull(array, name);</span>
+<span class="fc bfc" id="L717" title="All 2 branches covered.">        for (final var value : array) {</span>
+<span class="fc bfc" id="L718" title="All 2 branches covered.">            if (!Double.isFinite(value)) {</span>
+<span class="fc" id="L719">                throw new IllegalArgumentException(name + &quot; must be finite&quot;);</span>
+            }
+        }
+<span class="fc" id="L722">    }</span>
+
+    /**
+     * Checks the length of an array.
+     *
+     * @param array    array to check.
+     * @param expected expected length.
+     * @param name     name of the array.
+     * @throws IllegalArgumentException if the array has another length.
+     */
+    private static void checkLength(final double[] array, final long expected, final String name) {
+<span class="fc bfc" id="L733" title="All 2 branches covered.">        if (array.length != expected) {</span>
+<span class="fc" id="L734">            throw new IllegalArgumentException(name + &quot; must have length &quot; + expected);</span>
+        }
+<span class="fc" id="L736">    }</span>
+
+    /**
+     * Creates a track of keyframes.
+     *
+     * @param type          type of the values.
+     * @param interpolation interpolation between keyframes.
+     * @param data          keyframes, with tangents per second.
+     * @param &lt;T&gt;           type of the values.
+     * @return the track.
+     * @throws IllegalArgumentException if the track rejects the keyframes.
+     */
+    private static &lt;T&gt; KeyframeTrack&lt;T&gt; createTrack(final KeyframeType&lt;T&gt; type, final Interpolation interpolation,
+                                                    final Keyframes data) {
+<span class="fc bfc" id="L750" title="All 4 branches covered.">        return switch (interpolation) {</span>
+<span class="fc" id="L751">            case STEP -&gt; KeyframeTrack.step(type, data.times(), data.values());</span>
+<span class="fc" id="L752">            case LINEAR -&gt; KeyframeTrack.linear(type, data.times(), data.values());</span>
+<span class="fc" id="L753">            case CUBICSPLINE, HERMITE -&gt; KeyframeTrack.hermite(type, data.times(), data.values(),</span>
+<span class="fc" id="L754">                    data.inTangents(), data.outTangents());</span>
+<span class="fc" id="L755">            case BEZIER -&gt; KeyframeTrack.bezier(type, data.times(), data.values(), data.startControlTimes(),</span>
+<span class="fc" id="L756">                    data.startControlValues(), data.endControlTimes(), data.endControlValues());</span>
+        };
+    }
+
+    /**
+     * Copies an array that may be null.
+     *
+     * @param array array to copy, or null.
+     * @return the copy, or null.
+     */
+    private static double[] copy(final double[] array) {
+<span class="fc bfc" id="L767" title="All 2 branches covered.">        return Objects.isNull(array) ? null : array.clone();</span>
+    }
+
+    /**
+     * Type of the target of a channel.
+     * &lt;p&gt;
+     * New values can be added in the future, so a {@code switch} over this type needs a {@code default}.
+     */
+<span class="fc" id="L775">    public enum TargetType {</span>
+        /**
+         * A node of the scene.
+         */
+<span class="fc" id="L779">        NODE,</span>
+
+        /**
+         * A material of the scene.
+         */
+<span class="fc" id="L784">        MATERIAL,</span>
+
+        /**
+         * A camera of the scene.
+         */
+<span class="fc" id="L789">        CAMERA</span>
+    }
+
+    /**
+     * Property animated by a channel.
+     * &lt;p&gt;
+     * New values can be added in the future, so a {@code switch} over this type needs a {@code default}.
+     */
+<span class="fc" id="L797">    public enum Property {</span>
+        /**
+         * Translation (x, y, z) of a node, in the units of the scene.
+         */
+<span class="fc" id="L801">        TRANSLATION(TargetType.NODE, VECTOR_COMPONENTS),</span>
+
+        /**
+         * Rotation quaternion (a, b, c, d), scalar first, of a node.
+         */
+<span class="fc" id="L806">        ROTATION(TargetType.NODE, QUATERNION_COMPONENTS),</span>
+
+        /**
+         * Scale factors (x, y, z) of a node, without unit.
+         */
+<span class="fc" id="L811">        SCALE(TargetType.NODE, VECTOR_COMPONENTS),</span>
+
+        /**
+         * Visibility of a node: 1 if it is visible and 0 if it is hidden.
+         */
+<span class="fc" id="L816">        VISIBILITY(TargetType.NODE, SCALAR_COMPONENTS),</span>
+
+        /**
+         * Base colour of a material: linear red, green and blue, and opacity, nominally from 0 to 1. Values are not
+         * clamped.
+         */
+<span class="fc" id="L822">        BASE_COLOR(TargetType.MATERIAL, RGBA_COMPONENTS),</span>
+
+        /**
+         * Emissive colour of a material: linear red, green and blue. Values are not clamped.
+         */
+<span class="fc" id="L827">        EMISSIVE_COLOR(TargetType.MATERIAL, VECTOR_COMPONENTS),</span>
+
+        /**
+         * Ambient colour of a material: sRGB red, green and blue, as values from 0 to 255 divided by 255. Values are
+         * not clamped.
+         */
+<span class="fc" id="L833">        AMBIENT_COLOR(TargetType.MATERIAL, VECTOR_COMPONENTS),</span>
+
+        /**
+         * Diffuse colour of a material: sRGB red, green and blue, as values from 0 to 255 divided by 255. Values are
+         * not clamped.
+         */
+<span class="fc" id="L839">        DIFFUSE_COLOR(TargetType.MATERIAL, VECTOR_COMPONENTS),</span>
+
+        /**
+         * Specular colour of a material: sRGB red, green and blue, as values from 0 to 255 divided by 255. Values
+         * are not clamped.
+         */
+<span class="fc" id="L845">        SPECULAR_COLOR(TargetType.MATERIAL, VECTOR_COMPONENTS),</span>
+
+        /**
+         * Vertical field of view of a perspective camera, in radians.
+         */
+<span class="fc" id="L850">        VERTICAL_FIELD_OF_VIEW(TargetType.CAMERA, SCALAR_COMPONENTS),</span>
+
+        /**
+         * Aspect ratio of a perspective camera: width divided by height, without unit.
+         */
+<span class="fc" id="L855">        ASPECT_RATIO(TargetType.CAMERA, SCALAR_COMPONENTS),</span>
+
+        /**
+         * Half of the width of the view of an orthographic camera, in the units of the scene.
+         */
+<span class="fc" id="L860">        HALF_WIDTH(TargetType.CAMERA, SCALAR_COMPONENTS),</span>
+
+        /**
+         * Half of the height of the view of an orthographic camera, in the units of the scene.
+         */
+<span class="fc" id="L865">        HALF_HEIGHT(TargetType.CAMERA, SCALAR_COMPONENTS),</span>
+
+        /**
+         * Distance to the near clipping plane of a camera, in the units of the scene.
+         */
+<span class="fc" id="L870">        NEAR(TargetType.CAMERA, SCALAR_COMPONENTS),</span>
+
+        /**
+         * Distance to the far clipping plane of a camera, in the units of the scene.
+         */
+<span class="fc" id="L875">        FAR(TargetType.CAMERA, SCALAR_COMPONENTS),</span>
+
+        /**
+         * Weights of the morph targets of a node, one for each target, without unit. Values are not clamped. Their
+         * number depends on the channel: see {@link AnimationChannel#getComponentCount()}.
+         */
+<span class="fc" id="L881">        MORPH_WEIGHTS(TargetType.NODE, CHANNEL_DEPENDENT_COMPONENTS),</span>
+
+        /**
+         * Values of one operation of the local transform of a node, in the units of its type: see
+         * {@link TransformOperation}. The operation and the values are given by the {@link AnimationTarget}, so their
+         * number depends on the channel.
+         */
+<span class="fc" id="L888">        OPERATION(TargetType.NODE, CHANNEL_DEPENDENT_COMPONENTS),</span>
+
+        /**
+         * Opacity of a material, from 0 (transparent) to 1 (opaque). Values are not clamped.
+         */
+<span class="fc" id="L893">        OPACITY(TargetType.MATERIAL, SCALAR_COMPONENTS),</span>
+
+        /**
+         * Horizontal field of view of a perspective camera, in radians.
+         */
+<span class="fc" id="L898">        HORIZONTAL_FIELD_OF_VIEW(TargetType.CAMERA, SCALAR_COMPONENTS);</span>
+
+        /**
+         * Type of the target that has the property.
+         */
+        private final TargetType targetType;
+
+        /**
+         * Number of values of the property, or 0 if it depends on the channel.
+         */
+        private final int componentCount;
+
+        /**
+         * Constructor.
+         *
+         * @param targetType     type of the target that has the property.
+         * @param componentCount number of values of the property, or 0 if it depends on the channel.
+         */
+<span class="fc" id="L916">        Property(final TargetType targetType, final int componentCount) {</span>
+<span class="fc" id="L917">            this.targetType = targetType;</span>
+<span class="fc" id="L918">            this.componentCount = componentCount;</span>
+<span class="fc" id="L919">        }</span>
+
+        /**
+         * Gets the type of the target that has the property.
+         *
+         * @return type of the target.
+         */
+        public TargetType getTargetType() {
+<span class="fc" id="L927">            return targetType;</span>
+        }
+
+        /**
+         * Gets the number of values of the property.
+         *
+         * @return number of values: 4 for rotations and base colours, 3 for translations, scales and the other
+         * colours, 1 for visibilities, opacities and values of cameras, and 0 for morph weights and operations, whose
+         * number depends on the channel (see {@link AnimationChannel#getComponentCount()}).
+         */
+        public int getComponentCount() {
+<span class="fc" id="L938">            return componentCount;</span>
+        }
+    }
+
+    /**
+     * Way values are interpolated between keyframes.
+     */
+<span class="fc" id="L945">    public enum Interpolation {</span>
+        /**
+         * Each value is held until the next keyframe.
+         */
+<span class="fc" id="L949">        STEP,</span>
+
+        /**
+         * Linear interpolation, spherical for rotations.
+         */
+<span class="fc" id="L954">        LINEAR,</span>
+
+        /**
+         * Cubic Hermite spline with tangents per second.
+         */
+<span class="fc" id="L959">        CUBICSPLINE,</span>
+
+        /**
+         * Cubic B&amp;eacute;zier curves with two control points per segment.
+         */
+<span class="fc" id="L964">        BEZIER,</span>
+
+        /**
+         * Cubic Hermite spline with tangents per segment.
+         */
+<span class="fc" id="L969">        HERMITE</span>
+    }
+
+    /**
+     * Evaluates a channel at any time. It remembers the last segment, so it must be used by one thread only. No
+     * memory is allocated after it is created.
+     */
+    static final class Evaluator {
+
+        /**
+         * Evaluator of a property other than a rotation, or null for a rotation.
+         */
+        private final KeyframeTrack.Evaluator&lt;double[]&gt; vectorEvaluator;
+
+        /**
+         * Evaluator of a rotation, or null otherwise.
+         */
+        private final KeyframeTrack.Evaluator&lt;Quaternion&gt; rotationEvaluator;
+
+        /**
+         * Last value of a property other than a rotation, or null for a rotation.
+         */
+        private final double[] vector;
+
+        /**
+         * Last rotation, or null if the property is not a rotation.
+         */
+        private final Quaternion rotation;
+
+        /**
+         * Constructor.
+         *
+         * @param channel channel to evaluate.
+         */
+<span class="fc" id="L1003">        private Evaluator(final AnimationChannel channel) {</span>
+<span class="fc bfc" id="L1004" title="All 2 branches covered.">            if (channel.rotationTrack == null) {</span>
+<span class="fc" id="L1005">                vectorEvaluator = channel.vectorTrack.createEvaluator();</span>
+<span class="fc" id="L1006">                vector = new double[channel.componentCount];</span>
+<span class="fc" id="L1007">                rotationEvaluator = null;</span>
+<span class="fc" id="L1008">                rotation = null;</span>
+            } else {
+<span class="fc" id="L1010">                vectorEvaluator = null;</span>
+<span class="fc" id="L1011">                vector = null;</span>
+<span class="fc" id="L1012">                rotationEvaluator = channel.rotationTrack.createEvaluator();</span>
+<span class="fc" id="L1013">                rotation = new Quaternion();</span>
+            }
+<span class="fc" id="L1015">        }</span>
+
+        /**
+         * Evaluates the channel.
+         *
+         * @param time   time in seconds. Infinite values are allowed.
+         * @param result array where the {@link AnimationChannel#getComponentCount()} values of the channel are
+         *               written, which are (a, b, c, d), scalar first, for a rotation.
+         * @param offset position of the array where the first value is written.
+         * @throws IllegalArgumentException  if the time is NaN.
+         * @throws IndexOutOfBoundsException if the values do not fit in the array at the offset.
+         */
+        void evaluate(final double time, final double[] result, final int offset) {
+<span class="fc bfc" id="L1028" title="All 2 branches covered.">            if (rotationEvaluator == null) {</span>
+<span class="fc" id="L1029">                vectorEvaluator.evaluate(time, vector);</span>
+<span class="fc" id="L1030">                System.arraycopy(vector, 0, result, offset, vector.length);</span>
+            } else {
+<span class="fc" id="L1032">                Objects.checkFromIndexSize(offset, QUATERNION_COMPONENTS, result.length);</span>
+<span class="fc" id="L1033">                rotationEvaluator.evaluate(time, rotation);</span>
+<span class="fc" id="L1034">                result[offset] = rotation.getA();</span>
+<span class="fc" id="L1035">                result[offset + 1] = rotation.getB();</span>
+<span class="fc" id="L1036">                result[offset + 2] = rotation.getC();</span>
+<span class="fc" id="L1037">                result[offset + VECTOR_COMPONENTS] = rotation.getD();</span>
+            }
+<span class="fc" id="L1039">        }</span>
+    }
+
+    /**
+     * Keyframes of a channel. Arrays are kept by reference, and those that the interpolation does not use are null.
+     *
+     * @param times              times in seconds.
+     * @param values             values.
+     * @param inTangents         incoming tangents.
+     * @param outTangents        outgoing tangents.
+     * @param startControlTimes  times of the first control points.
+     * @param startControlValues values of the first control points.
+     * @param endControlTimes    times of the second control points.
+     * @param endControlValues   values of the second control points.
+     */
+<span class="fc" id="L1054">    private record Keyframes(double[] times, double[] values, double[] inTangents, double[] outTangents,</span>
+                             double[] startControlTimes, double[] startControlValues, double[] endControlTimes,
+                             double[] endControlValues) {
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>
