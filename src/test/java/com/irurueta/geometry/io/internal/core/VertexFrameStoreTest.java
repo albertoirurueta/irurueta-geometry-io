@@ -19,6 +19,8 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -480,6 +482,7 @@ class VertexFrameStoreTest {
      * @throws IOException if the staging cannot be written.
      */
     @Test
+    @DisabledOnOs(OS.WINDOWS)
     void copy_whenPagesAreSparse_readsValuesWithoutLoadingPages() throws IOException {
         try (final var store = new VertexFrameStore(writeSparse(), VertexFrameStore.PAGE_SIZE)) {
             final var frames = sparseFrames(store, SPARSE_ELEMENTS);
@@ -504,6 +507,7 @@ class VertexFrameStoreTest {
      */
     @ParameterizedTest
     @CsvSource({"0, 682, 0", "0, 683, 1", "10922, 99, 0", "10922, 100, 1"})
+    @DisabledOnOs(OS.WINDOWS)
     void copy_whenRunIsAroundThreshold_loadsOnlyDensePages(final int first, final int count, final long reads)
             throws IOException {
         try (final var store = new VertexFrameStore(writeSparse(), VertexFrameStore.PAGE_SIZE)) {
@@ -524,6 +528,7 @@ class VertexFrameStoreTest {
      */
     @ParameterizedTest
     @CsvSource({"682, 0", "683, 1"})
+    @DisabledOnOs(OS.WINDOWS)
     void copy_whenSortedOrderIsGiven_loadsOnlyDensePages(final int count, final long reads) throws IOException {
         try (final var store = new VertexFrameStore(writeSparse(), VertexFrameStore.PAGE_SIZE)) {
             final var frames = sparseFrames(store, SPARSE_ELEMENTS);
@@ -574,6 +579,7 @@ class VertexFrameStoreTest {
      * @throws IOException if the staging cannot be written or the file cannot be modified.
      */
     @Test
+    @DisabledOnOs(OS.WINDOWS)
     void copy_whenSparsePageIsCached_usesCache() throws IOException {
         try (final var store = new VertexFrameStore(writeSparse(), VertexFrameStore.PAGE_SIZE)) {
             final var frames = sparseFrames(store, SPARSE_ELEMENTS);
@@ -673,6 +679,57 @@ class VertexFrameStoreTest {
     }
 
     /**
+     * A store without mapper never maps the file: pages are loaded.
+     *
+     * @throws IOException if the staging cannot be written.
+     */
+    @Test
+    void copy_whenThereIsNoMapper_loadsPages() throws IOException {
+        try (final var store = new VertexFrameStore(writeSparse(), VertexFrameStore.PAGE_SIZE,
+                VertexFrameStore.MAP_SECTION_SIZE, null)) {
+            final var frames = sparseFrames(store, SPARSE_ELEMENTS);
+
+            readSparse(frames, 0, SPARSE_READ);
+
+            assertTrue(store.getReadCount() > 0L);
+        }
+    }
+
+    /**
+     * A mapped file that cannot be read, because it has been truncated, is reported as an I/O error and not as the error
+     * of the virtual machine.
+     *
+     * @throws IOException if the staging cannot be written or the file cannot be truncated.
+     */
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void copy_whenMappedFileCannotBeRead_throwsUncheckedIOException() throws IOException {
+        try (final var store = new VertexFrameStore(writeSparse(), VertexFrameStore.PAGE_SIZE)) {
+            final var frames = sparseFrames(store, SPARSE_ELEMENTS);
+            readSparse(frames, 0, 0);
+            try (final var file = new RandomAccessFile(store.getPath().toFile(), "rw")) {
+                file.setLength(0L);
+            }
+            final var result = new float[COMPONENTS];
+            final var elements = new int[] {PAGE_ELEMENTS};
+
+            final var e = assertThrows(UncheckedIOException.class, () -> frames.read(1, elements, null, result));
+
+            assertInstanceOf(InternalError.class, e.getCause().getCause());
+        }
+    }
+
+    /**
+     * Files are mapped in all operating systems but Windows, where a mapped file cannot be deleted.
+     */
+    @Test
+    void mapperOf_whenOsIsWindows_returnsNull() {
+        assertNull(VertexFrameStore.mapperOf("Windows 11"));
+        assertNotNull(VertexFrameStore.mapperOf("Linux"));
+        assertNotNull(VertexFrameStore.mapperOf("Mac OS X"));
+    }
+
+    /**
      * Elements that are visited without order, going back to earlier pages, have their values, both when they are read
      * from the map and from the cached pages.
      *
@@ -682,6 +739,7 @@ class VertexFrameStoreTest {
      */
     @ParameterizedTest
     @ValueSource(ints = {1, TWO_FRAMES_PAGES})
+    @DisabledOnOs(OS.WINDOWS)
     void copy_whenElementsGoBackToEarlierPages_readsValues(final int cachePages) throws IOException {
         try (final var store = new VertexFrameStore(writeSparse(), (long) cachePages * VertexFrameStore.PAGE_SIZE)) {
             final var frames = sparseFrames(store, SPARSE_ELEMENTS);

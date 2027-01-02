@@ -46,6 +46,8 @@ import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -3400,6 +3402,7 @@ class USDZReaderTest {
      * @throws Exception if something fails.
      */
     @Test
+    @DisabledOnOs(OS.WINDOWS)
     void next_whenPagesOfAnimationOnDiskAreSparse_givesSameResultsAsFromMemory() throws Exception {
         final var file = layer("sparse.usda", shuffledWaveLayer(SPARSE_SIDE, SPARSE_FRAMES));
         final var before = temporaryFiles();

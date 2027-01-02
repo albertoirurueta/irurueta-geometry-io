@@ -34,6 +34,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 
 /**
  * Tests for {@link StagedVertexFrames}.
@@ -309,6 +311,7 @@ class StagedVertexFramesTest {
      * @throws IOException if the staging cannot be written.
      */
     @Test
+    @DisabledOnOs(OS.WINDOWS)
     void read_whenPagesAreSparse_givesSameValuesAsHeapWithoutLoadingPages() throws IOException {
         final var values = largeValues();
         final var heap = new HeapVertexFrames(values);
@@ -343,6 +346,7 @@ class StagedVertexFramesTest {
      * @throws ExecutionException   if a thread fails.
      */
     @Test
+    @DisabledOnOs(OS.WINDOWS)
     void read_whenSeveralThreadsReadSparsePages_givesRightValues()
             throws IOException, InterruptedException, ExecutionException {
         final var values = largeValues();
@@ -383,6 +387,7 @@ class StagedVertexFramesTest {
      * @throws IOException if the staging cannot be written.
      */
     @Test
+    @DisabledOnOs(OS.WINDOWS)
     void read_whenSparsePagesAreReadAgain_doesNotAllocate() throws IOException {
         final var bean = (ThreadMXBean) ManagementFactory.getThreadMXBean();
         final var values = largeValues();

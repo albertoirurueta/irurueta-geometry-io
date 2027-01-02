@@ -16,6 +16,8 @@
 package com.irurueta.geometry.io.internal.core;
 
 import com.irurueta.geometry.io.VertexFrames;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 
 /**
  * Frames of a vertex animation that are in the file of a {@link VertexFrameStore}, read through its cache or, when only
@@ -123,9 +125,15 @@ public final class StagedVertexFrames implements VertexFrames {
                 throw new IllegalArgumentException("there is no element " + element);
             }
         }
-        var from = 0;
-        while (from < elements.length) {
-            from = store.copy(frameOffsets, elementCount, frame, elements, order, from, result);
+        try {
+            var from = 0;
+            while (from < elements.length) {
+                from = store.copy(frameOffsets, elementCount, frame, elements, order, from, result);
+            }
+        } catch (final InternalError e) {
+            // this is how the virtual machine reports that a mapped file cannot be read. It can do it after the read,
+            // when the method of the store returns, so catching it there is not enough
+            throw new UncheckedIOException(new IOException("Cannot read the file of vertex frames", e));
         }
     }
 

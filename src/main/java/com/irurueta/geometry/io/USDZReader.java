@@ -501,8 +501,9 @@ public class USDZReader extends GeometryReader implements AnimatableReader {
      * effects of the CPU caches. Each point or normal of a frame takes 12 bytes, so a cache that holds the two frames
      * in use of every animation on disk takes 24 bytes for each point, or 48 with one normal for each point too. With a
      * smaller cache, the pages of which a chunk uses little are read from a memory map of the file, which is out of the
-     * heap and is not part of this size. If the file cannot be mapped, those pages are loaded into the cache, with the
-     * same results but more slowly.
+     * heap and is not part of this size. If the file cannot be mapped, and always in Windows, those pages are loaded
+     * into the cache, with the same results but with a time that, with faces in random order, grows with the square of
+     * the size of the mesh.
      *
      * @param vertexAnimationCacheSize size of the cache in bytes, at least
      *                                 {@link #MIN_VERTEX_ANIMATION_CACHE_SIZE}.

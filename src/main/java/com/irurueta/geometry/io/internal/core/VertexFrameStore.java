@@ -59,7 +59,8 @@ import java.util.Arrays;
  * cache that holds two frames, or frames of at most one page, never map the file. If the file cannot be mapped, pages
  * are loaded instead. A map cannot be released explicitly, and the space of a deleted file is not released while it
  * is mapped, so {@link #close()} truncates a mapped file before deleting it. In Windows a mapped file can be neither
- * truncated nor deleted until the map is garbage collected, so it may remain until the virtual machine ends, or later.
+ * truncated nor deleted until the map is garbage collected, which could leave it in the disk, so there the file is never
+ * mapped and pages are always loaded.
  * <p>
  * This is a local type because no irurueta dependency has a page cache.
  */
@@ -207,7 +208,7 @@ public final class VertexFrameStore implements AutoCloseable {
     private boolean mapped;
 
     /**
-     * Whether mapping the file has failed.
+     * Whether the file must not be mapped, or mapping it has failed.
      */
     private boolean unmappable;
 
@@ -246,8 +247,7 @@ public final class VertexFrameStore implements AutoCloseable {
      * @throws IllegalArgumentException if the staging is null or has no file, or the cache is smaller than a page.
      */
     public VertexFrameStore(final ChunkStaging staging, final long cacheSize) throws IOException {
-        this(staging, cacheSize, MAP_SECTION_SIZE,
-                (channel, position, size) -> channel.map(FileChannel.MapMode.READ_ONLY, position, size));
+        this(staging, cacheSize, MAP_SECTION_SIZE, mapperOf(System.getProperty("os.name")));
     }
 
     /**
@@ -257,7 +257,7 @@ public final class VertexFrameStore implements AutoCloseable {
      * @param staging     staging with the frames.
      * @param cacheSize   largest size of the cache in bytes, of at least {@link #PAGE_SIZE}.
      * @param sectionSize number of bytes of each section of the map, a positive multiple of {@link #PAGE_SIZE}.
-     * @param mapper      maps the sections of the file.
+     * @param mapper      maps the sections of the file, or null to never map it.
      * @throws IOException              if the file cannot be ended or opened.
      * @throws IllegalArgumentException if the staging is null or has no file, the cache is smaller than a page, or the
      *                                  size of the sections is wrong.
@@ -288,6 +288,7 @@ public final class VertexFrameStore implements AutoCloseable {
         final var filePages = (fileSize + PAGE_SIZE - 1) / PAGE_SIZE;
         this.sectionSize = sectionSize;
         this.mapper = mapper;
+        unmappable = mapper == null;
         sections = new MappedByteBuffer[(int) ((fileSize + sectionSize - 1) / sectionSize)];
         final var maxSlots = (int) Math.max(1L, Math.min(MAX_PAGES, Math.min(cacheSize / PAGE_SIZE, filePages)));
         hashBits = Math.max(1, Integer.SIZE - Integer.numberOfLeadingZeros(maxSlots - 1));
@@ -303,8 +304,7 @@ public final class VertexFrameStore implements AutoCloseable {
 
     /**
      * Closes and deletes the file, and releases the cache. Calling it more than once has no effect. Afterwards the
-     * frames of this store cannot be read. A file that has been mapped is truncated before deleting it, except in
-     * Windows, where it cannot be truncated nor deleted until the map is garbage collected.
+     * frames of this store cannot be read. A file that has been mapped is truncated before deleting it.
      */
     @Override
     public synchronized void close() {
@@ -323,6 +323,17 @@ public final class VertexFrameStore implements AutoCloseable {
             truncate();
         }
         staging.close();
+    }
+
+    /**
+     * Gets the way to map files in an operating system.
+     *
+     * @param osName name of the operating system, as in the {@code os.name} property.
+     * @return the mapper, or null in Windows, where a mapped file cannot be deleted.
+     */
+    static SectionMapper mapperOf(final String osName) {
+        return osName.startsWith("Windows") ? null
+                : (channel, position, size) -> channel.map(FileChannel.MapMode.READ_ONLY, position, size);
     }
 
     /**
@@ -364,6 +375,8 @@ public final class VertexFrameStore implements AutoCloseable {
      * @return the first position of the order that has not been copied.
      * @throws IllegalStateException if the store is closed.
      * @throws UncheckedIOException  if the file cannot be read or ends before an element.
+     * @throws InternalError         if the map of the file cannot be read. The virtual machine can throw it when this
+     *                               method returns, so it is the caller who has to catch it.
      */
     synchronized int copy(final long[] frameOffsets, final long elementCount, final int frame, final int[] elements,
                           final int[] order, final int from, final float[] result) {
@@ -602,7 +615,7 @@ public final class VertexFrameStore implements AutoCloseable {
         try (var randomAccessFile = new RandomAccessFile(path.toFile(), "rw")) {
             randomAccessFile.setLength(0L);
         } catch (final IOException ignored) {
-            // best effort: in Windows a mapped file cannot be truncated
+            // best effort: the file is deleted anyway
         }
     }
 

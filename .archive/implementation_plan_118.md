@@ -139,3 +139,8 @@ Parallelizable: yes
      After Task 4: the existing waveLayer() test helper was restored verbatim (the random-order grid is now shuffledWaveLayer), and the
      Javadoc of USDZReader.setVertexAnimationCacheSize now says "about linearly, apart from the effects of the CPU caches" instead of
      "proportional" (Task 3.1). Rerun after that: USDZReaderTest, Checkstyle main and test, Javadoc. -->
+
+<!-- After the review of pull request #121: an unreadable map is reported as UncheckedIOException (caught in
+     StagedVertexFrames.read, because compiled code can throw the InternalError when VertexFrameStore.copy returns), and
+     the file is never mapped in Windows, where a mapped file cannot be deleted. This replaces what the plan says about
+     Windows: pages are always loaded there, so the quadratic case remains unless the cache holds two frames. -->

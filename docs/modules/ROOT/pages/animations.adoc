@@ -1019,12 +1019,15 @@ if the chunk uses less than 1/8 of what the frame has in that page:
   not fit in the free memory of the system, those reads go to the disk and are much slower.
 * It is created when it is first needed. A cache that holds two frames, or frames of at most one page, never map the file,
   and with neighbouring faces together pages are normally loaded into the cache.
-* If the file cannot be mapped, pages are loaded instead: the results are the same, but with faces in random order slower.
+* *Windows* cannot delete a file while it is mapped, and Java 21 cannot unmap it explicitly, so there the file is never
+  mapped. There, and if mapping fails, pages are loaded instead: the results are the same, but with faces in random order
+  the time of a frame grows with the square of the mesh, unless the cache holds two frames.
 
-*Choose the cache* by speed and heap. With any size the time of a frame grows about linearly with the mesh, apart from the
-effects of the CPU caches (see the <<_memory_and_speed_of_vertex_animations,measures>>). Holding the two frames in use of all
-the animations on disk takes `2 * 12 * (points + normals)` bytes, 48 MB for 1 million points with normals. It is a little
-faster with faces in order, and was not faster with faces in random order, so a small cache is a good choice for them.
+*Choose the cache* by speed and heap. On Linux and macOS, with any size the time of a frame grows about linearly with
+the mesh, apart from the effects of the CPU caches (see the <<_memory_and_speed_of_vertex_animations,measures>>).
+Holding the two frames in use of all the animations on disk takes `2 * 12 * (points + normals)` bytes, 48 MB for 1
+million points with normals. It is a little faster with faces in order, and was not faster with faces in random order,
+so a small cache is a good choice for them. On Windows use a cache that holds two frames for faces in random order.
 
 An I/O error while reading frames from disk is an `UncheckedIOException`, so a renderer that plays from memory needs no
 `catch`.
@@ -1041,8 +1044,7 @@ A scene with vertex animations must be closed: `Scene` is `AutoCloseable`.
   building.
 * The temporary file is also marked to be deleted when the JVM exits, for a scene that is never closed.
 * A file that has been mapped (see above) is emptied before it is deleted, which frees its disk space at once on Linux and
-  macOS. *Windows* can neither empty nor delete a file while it is mapped, and Java 21 cannot unmap it explicitly, so there it
-  may remain until the JVM ends, or later. A cache that holds two frames avoids the map.
+  macOS.
 * A writer with a scene (`GeometryWriter.setScene`) reads the source again, which makes the reader build another scene.
   The writer closes that one when it ends, so `reader.getScene()` cannot play vertex animations afterwards. The scene
   that was given to the writer is never closed by it, and without `setScene` the writer closes nothing.
