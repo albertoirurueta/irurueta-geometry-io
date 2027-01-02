@@ -16,14 +16,19 @@
 package com.irurueta.geometry.io.internal.core;
 
 import com.irurueta.geometry.io.VertexFrames;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 
 /**
- * Frames of a vertex animation that are in the file of a {@link VertexFrameStore}, read through its cache. Each frame
- * is an offset of the file, where the x, y and z of every element are stored as little-endian {@code float} values.
+ * Frames of a vertex animation that are in the file of a {@link VertexFrameStore}, read through its cache or, when only
+ * a few elements of a page are needed and the cache does not hold two frames, through a memory map of the file. Each
+ * frame is an offset of the file, where the x, y and z of every element are stored as little-endian
+ * {@code float} values.
  * <p>
- * Elements are visited in the order that is given, so that each page of the file is asked for once, even if the cache
- * is smaller than the frame. Reading does not allocate memory once the pages of the cache have been created, and it is
- * safe for several threads.
+ * Elements are visited in the order that is given, so that the elements of each page of the file are read together, and
+ * the page is loaded at most once for each frame that is read, even if the cache is smaller than the frame. The heap
+ * used is never larger than the cache, as the map is not in the heap. Reading does not allocate memory once the pages
+ * of the cache and the sections of the map have been created, and it is safe for several threads.
  * <p>
  * Closing these frames releases its reference to the store, which deletes its file when all its frames are closed.
  */
@@ -120,9 +125,15 @@ public final class StagedVertexFrames implements VertexFrames {
                 throw new IllegalArgumentException("there is no element " + element);
             }
         }
-        var from = 0;
-        while (from < elements.length) {
-            from = store.copy(frameOffsets, frame, elements, order, from, result);
+        try {
+            var from = 0;
+            while (from < elements.length) {
+                from = store.copy(frameOffsets, elementCount, frame, elements, order, from, result);
+            }
+        } catch (final InternalError e) {
+            // this is how the virtual machine reports that a mapped file cannot be read. It can do it after the read,
+            // when the method of the store returns, so catching it there is not enough
+            throw new UncheckedIOException(new IOException("Cannot read the file of vertex frames", e));
         }
     }
 

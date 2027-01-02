@@ -340,6 +340,8 @@ public final class Scene implements AutoCloseable {
     /**
      * Closes every vertex animation, which releases their frames. Calling it more than once has no effect. It does
      * nothing else: a scene without vertex animations is not changed.
+     * <p>
+     * The temporary file of the frames that {@link USDZReader} reads from disk is deleted when all of them are closed.
      *
      * @throws RuntimeException if closing some frames fails, such as an
      *                          {@link java.io.UncheckedIOException}. All the other vertex animations are closed anyway.

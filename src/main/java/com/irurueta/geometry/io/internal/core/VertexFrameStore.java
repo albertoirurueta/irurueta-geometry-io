@@ -17,9 +17,11 @@ package com.irurueta.geometry.io.internal.core;
 
 import java.io.EOFException;
 import java.io.IOException;
+import java.io.RandomAccessFile;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.MappedByteBuffer;
 import java.nio.channels.ClosedByInterruptException;
 import java.nio.channels.FileChannel;
 import java.nio.file.Path;
@@ -45,6 +47,21 @@ import java.util.Arrays;
  * of the same element of the next {@code min(4, n - 2)} frames of the animation, wrapping to the first one. Each
  * access to a page is synchronized, so the store can be used by several threads.
  * <p>
+ * Loading a whole page to use a few of its elements makes the time of a frame grow with the square of its size when
+ * elements are read in small groups and the cache does not hold the frames in use. So, when a page is not in the cache,
+ * its elements are read from a memory map of the file if all of these are true: the cache does not hold two frames of
+ * all the animations, a frame of the animation has more than {@link #PAGE_SIZE} bytes, and the elements that are going
+ * to be read from the page are fewer than one in {@value #SPARSE_FACTOR} of those that the frame has in it. Such a read
+ * does not load, replace or read ahead any page, and it is not counted as a page read. Otherwise the page is loaded.
+ * <p>
+ * The size of the cache is the largest amount of heap that is used for pages. The map is not in the heap: its pages
+ * are read and released by the operating system. It is created by sections when the first such element is read, so a
+ * cache that holds two frames, or frames of at most one page, never map the file. If the file cannot be mapped, pages
+ * are loaded instead. A map cannot be released explicitly, and the space of a deleted file is not released while it
+ * is mapped, so {@link #close()} truncates a mapped file before deleting it. In Windows a mapped file can be neither
+ * truncated nor deleted until the map is garbage collected, which could leave it in the disk, so there the file is never
+ * mapped and pages are always loaded.
+ * <p>
  * This is a local type because no irurueta dependency has a page cache.
  */
 public final class VertexFrameStore implements AutoCloseable {
@@ -58,6 +75,17 @@ public final class VertexFrameStore implements AutoCloseable {
      * Number of bytes of an element: its x, y and z.
      */
     static final int ELEMENT_BYTES = 3 * Float.BYTES;
+
+    /**
+     * A page is read from the map when fewer than one in this number of the elements that a frame has in it are read.
+     */
+    static final int SPARSE_FACTOR = 8;
+
+    /**
+     * Number of bytes of each section of the map: the largest multiple of {@link #PAGE_SIZE} up to 1 GB, so that no
+     * page or element is in two sections.
+     */
+    static final int MAP_SECTION_SIZE = Integer.highestOneBit(Integer.MAX_VALUE) / PAGE_SIZE * PAGE_SIZE;
 
     /**
      * Largest number of frames that are read ahead.
@@ -160,6 +188,31 @@ public final class VertexFrameStore implements AutoCloseable {
     private int oldest = NONE;
 
     /**
+     * Maps the sections of the file.
+     */
+    private final SectionMapper mapper;
+
+    /**
+     * Number of bytes of each section of the map.
+     */
+    private final int sectionSize;
+
+    /**
+     * Map of each section of the file, or null if it has not been needed yet.
+     */
+    private final MappedByteBuffer[] sections;
+
+    /**
+     * Whether any section has been mapped.
+     */
+    private boolean mapped;
+
+    /**
+     * Whether the file must not be mapped, or mapping it has failed.
+     */
+    private boolean unmappable;
+
+    /**
      * Number of slots that have a buffer.
      */
     private int slots;
@@ -194,11 +247,31 @@ public final class VertexFrameStore implements AutoCloseable {
      * @throws IllegalArgumentException if the staging is null or has no file, or the cache is smaller than a page.
      */
     public VertexFrameStore(final ChunkStaging staging, final long cacheSize) throws IOException {
+        this(staging, cacheSize, MAP_SECTION_SIZE, mapperOf(System.getProperty("os.name")));
+    }
+
+    /**
+     * Takes the ownership of a staging like {@link #VertexFrameStore(ChunkStaging, long)}, mapping the file by sections
+     * of a given size with a given mapper.
+     *
+     * @param staging     staging with the frames.
+     * @param cacheSize   largest size of the cache in bytes, of at least {@link #PAGE_SIZE}.
+     * @param sectionSize number of bytes of each section of the map, a positive multiple of {@link #PAGE_SIZE}.
+     * @param mapper      maps the sections of the file, or null to never map it.
+     * @throws IOException              if the file cannot be ended or opened.
+     * @throws IllegalArgumentException if the staging is null or has no file, the cache is smaller than a page, or the
+     *                                  size of the sections is wrong.
+     */
+    VertexFrameStore(final ChunkStaging staging, final long cacheSize, final int sectionSize,
+                     final SectionMapper mapper) throws IOException {
         if (staging == null) {
             throw new IllegalArgumentException("staging must not be null");
         }
         if (cacheSize < PAGE_SIZE) {
             throw new IllegalArgumentException("the cache must have at least " + PAGE_SIZE + " bytes");
+        }
+        if (sectionSize <= 0 || sectionSize % PAGE_SIZE != 0) {
+            throw new IllegalArgumentException("wrong size of the sections: " + sectionSize);
         }
         staging.end();
         path = staging.getPath();
@@ -211,7 +284,12 @@ public final class VertexFrameStore implements AutoCloseable {
         capacity = cacheSize / PAGE_SIZE * PAGE_SIZE;
 
         // no more slots than pages of the file are ever needed
-        final var filePages = (file.size() + PAGE_SIZE - 1) / PAGE_SIZE;
+        final var fileSize = file.size();
+        final var filePages = (fileSize + PAGE_SIZE - 1) / PAGE_SIZE;
+        this.sectionSize = sectionSize;
+        this.mapper = mapper;
+        unmappable = mapper == null;
+        sections = new MappedByteBuffer[(int) ((fileSize + sectionSize - 1) / sectionSize)];
         final var maxSlots = (int) Math.max(1L, Math.min(MAX_PAGES, Math.min(cacheSize / PAGE_SIZE, filePages)));
         hashBits = Math.max(1, Integer.SIZE - Integer.numberOfLeadingZeros(maxSlots - 1));
         buckets = new int[1 << hashBits];
@@ -226,7 +304,7 @@ public final class VertexFrameStore implements AutoCloseable {
 
     /**
      * Closes and deletes the file, and releases the cache. Calling it more than once has no effect. Afterwards the
-     * frames of this store cannot be read.
+     * frames of this store cannot be read. A file that has been mapped is truncated before deleting it.
      */
     @Override
     public synchronized void close() {
@@ -235,12 +313,27 @@ public final class VertexFrameStore implements AutoCloseable {
         }
         closed = true;
         Arrays.fill(buffers, null);
+        Arrays.fill(sections, null);
         try {
             file.close();
         } catch (final IOException ignored) {
             // best effort: the file is deleted anyway
         }
+        if (mapped) {
+            truncate();
+        }
         staging.close();
+    }
+
+    /**
+     * Gets the way to map files in an operating system.
+     *
+     * @param osName name of the operating system, as in the {@code os.name} property.
+     * @return the mapper, or null in Windows, where a mapped file cannot be deleted.
+     */
+    static SectionMapper mapperOf(final String osName) {
+        return osName.startsWith("Windows") ? null
+                : (channel, position, size) -> channel.map(FileChannel.MapMode.READ_ONLY, position, size);
     }
 
     /**
@@ -269,9 +362,11 @@ public final class VertexFrameStore implements AutoCloseable {
     }
 
     /**
-     * Copies the elements of a frame that are in the same page, starting at a position of the visiting order.
+     * Copies the elements of a frame that are in the same page, starting at a position of the visiting order. They are
+     * copied from the page in the cache, from the map of the file, or from the page once it is loaded.
      *
      * @param frameOffsets offset of each frame of the animation.
+     * @param elementCount number of elements of each frame of the animation.
      * @param frame        frame to be read.
      * @param elements     elements to be read.
      * @param order        order in which elements are visited, or null to visit them as given.
@@ -280,31 +375,45 @@ public final class VertexFrameStore implements AutoCloseable {
      * @return the first position of the order that has not been copied.
      * @throws IllegalStateException if the store is closed.
      * @throws UncheckedIOException  if the file cannot be read or ends before an element.
+     * @throws InternalError         if the map of the file cannot be read. The virtual machine can throw it when this
+     *                               method returns, so it is the caller who has to catch it.
      */
-    synchronized int copy(final long[] frameOffsets, final int frame, final int[] elements, final int[] order,
-                          final int from, final float[] result) {
+    synchronized int copy(final long[] frameOffsets, final long elementCount, final int frame, final int[] elements,
+                          final int[] order, final int from, final float[] result) {
         checkOpen();
         final var frameOffset = frameOffsets[frame];
-        var i = from;
-        var position = order == null ? i : order[i];
-        var offset = frameOffset + (long) elements[position] * ELEMENT_BYTES;
-        final var page = offset / PAGE_SIZE;
+        final var relative = (long) elements[order == null ? from : order[from]] * ELEMENT_BYTES;
+        final var page = (frameOffset + relative) / PAGE_SIZE;
         final var pageStart = page * PAGE_SIZE;
-        final var relative = offset - frameOffset;
 
         var slot = find(page);
         final var missed = slot == NONE;
         if (missed) {
+            if (isSparse(elementCount, frameOffset, page, elements, order, from)) {
+                final var index = pageStart / sectionSize;
+                final var section = section(index);
+                if (section != null) {
+                    return copyMapped(section, frameOffset - index * sectionSize, pageStart - index * sectionSize,
+                            elements, order, from, result);
+                }
+            }
             slot = load(page);
         } else {
             moveToNewest(slot);
         }
+
+        // cached pages and the map have their own loops on purpose: the virtual machine compiles a loop that is shared
+        // by both kinds of buffer into much slower code, for cached pages too
+        // CPD-OFF
         final var buffer = buffers[slot];
         final var length = lengths[slot];
+        var i = from;
+        var position = order == null ? i : order[i];
+        var offset = frameOffset + relative;
         do {
             final var index = (int) (offset - pageStart);
             if (index + ELEMENT_BYTES > length) {
-                throw new UncheckedIOException(new EOFException("Unexpected end of the file of vertex frames"));
+                throw endOfFile();
             }
             final var target = position * (ELEMENT_BYTES / Float.BYTES);
             result[target] = buffer.getFloat(index);
@@ -317,6 +426,7 @@ public final class VertexFrameStore implements AutoCloseable {
             position = order == null ? i : order[i];
             offset = frameOffset + (long) elements[position] * ELEMENT_BYTES;
         } while (offset / PAGE_SIZE == page);
+        // CPD-ON
 
         if (missed) {
             readAhead(frameOffsets, frame, relative);
@@ -360,6 +470,162 @@ public final class VertexFrameStore implements AutoCloseable {
         if (closed) {
             throw new IllegalStateException("vertex frames are closed");
         }
+    }
+
+    /**
+     * Decides whether the elements of a page that is not in the cache are read from the map of the file.
+     *
+     * @param elementCount number of elements of each frame of the animation.
+     * @param frameOffset  offset of the frame being read.
+     * @param page         page of the element at the first position to be visited.
+     * @param elements     elements to be read.
+     * @param order        positions of the elements sorted by element, or null to visit them as given.
+     * @param from         first position of the order to be visited.
+     * @return true if the map must be used, false if the page must be loaded.
+     */
+    private boolean isSparse(final long elementCount, final long frameOffset, final long page, final int[] elements,
+                             final int[] order, final int from) {
+        final var frameSize = elementCount * ELEMENT_BYTES;
+        // the cache does not hold two frames when half of it is smaller than one
+        if (unmappable || capacity / FRAMES_IN_USE >= frameBytes || frameSize <= PAGE_SIZE) {
+            return false;
+        }
+        final var pageStart = page * PAGE_SIZE;
+        // the first and last pages of a frame are shared with other data
+        final var inPage = (Math.min(frameOffset + frameSize, pageStart + PAGE_SIZE)
+                - Math.max(frameOffset, pageStart)) / ELEMENT_BYTES;
+        if (order != null) {
+            // elements are visited sorted, so the run reaches the threshold if the element that would complete it is
+            // in the page: counting the ones before it would make reading dense pages measurably slower
+            final var last = from + (inPage + SPARSE_FACTOR - 1) / SPARSE_FACTOR - 1;
+            if (last >= elements.length) {
+                return true;
+            }
+            final var offset = frameOffset + (long) elements[order[(int) last]] * ELEMENT_BYTES;
+            return Long.compareUnsigned(offset - pageStart, PAGE_SIZE) >= 0;
+        }
+        // the run is only counted until it is known not to be sparse
+        var i = from + 1;
+        while ((long) (i - from) * SPARSE_FACTOR < inPage && i < elements.length
+                && (frameOffset + (long) elements[i] * ELEMENT_BYTES) / PAGE_SIZE == page) {
+            i++;
+        }
+        return (long) (i - from) * SPARSE_FACTOR < inPage;
+    }
+
+    /**
+     * Copies from the map the elements that are in the same page as the one at the first position to be visited.
+     *
+     * @param section    section of the map that has that page.
+     * @param frameStart position of the frame relative to the start of the section, which may be negative.
+     * @param pageStart  position of the page relative to the start of the section.
+     * @param elements   elements to be read.
+     * @param order      order in which elements are visited, or null to visit them as given.
+     * @param from       first position of the order to be visited.
+     * @param result     array where the values of {@code elements[i]} are stored at {@code 3 * i}.
+     * @return the first position of the order that has not been copied.
+     * @throws UncheckedIOException if the section ends before an element.
+     */
+    private static int copyMapped(final ByteBuffer section, final long frameStart, final long pageStart,
+                                  final int[] elements, final int[] order, final int from, final float[] result) {
+        // CPD-OFF: see the loop of the cached pages in copy
+        final var limit = section.capacity();
+        var i = from;
+        var position = order == null ? i : order[i];
+        var offset = frameStart + (long) elements[position] * ELEMENT_BYTES;
+        do {
+            if (offset + ELEMENT_BYTES > limit) {
+                throw endOfFile();
+            }
+            final var index = (int) offset;
+            final var target = position * (ELEMENT_BYTES / Float.BYTES);
+            result[target] = section.getFloat(index);
+            result[target + 1] = section.getFloat(index + Float.BYTES);
+            result[target + 2] = section.getFloat(index + 2 * Float.BYTES);
+            i++;
+            if (i == elements.length) {
+                break;
+            }
+            position = order == null ? i : order[i];
+            offset = frameStart + (long) elements[position] * ELEMENT_BYTES;
+        } while (Long.compareUnsigned(offset - pageStart, PAGE_SIZE) < 0);
+        return i;
+        // CPD-ON
+    }
+
+    /**
+     * Gets a section of the map, mapping it if needed.
+     *
+     * @param index index of the section.
+     * @return the section, or null if the file cannot be mapped.
+     * @throws UncheckedIOException if the section is beyond the end of the file.
+     */
+    private MappedByteBuffer section(final long index) {
+        if (index >= sections.length) {
+            throw endOfFile();
+        }
+        final var i = (int) index;
+        if (sections[i] == null) {
+            try {
+                sections[i] = map(index * sectionSize);
+                mapped = true;
+            } catch (final IOException e) {
+                // mapping is only an optimisation: pages are loaded from now on
+                unmappable = true;
+            }
+        }
+        return sections[i];
+    }
+
+    /**
+     * Maps a section of the file, up to its end. If the thread is interrupted, which closes the channel, the file is
+     * opened again and the section is mapped, and the thread is left interrupted.
+     *
+     * @param position position of the section in the file.
+     * @return the map of the section, in little-endian.
+     * @throws IOException if the file cannot be mapped or opened again.
+     */
+    private MappedByteBuffer map(final long position) throws IOException {
+        var interrupted = false;
+        try {
+            while (true) {
+                try {
+                    final var size = Math.max(0L, Math.min(sectionSize, file.size() - position));
+                    final var section = mapper.map(file, position, size);
+                    section.order(ByteOrder.LITTLE_ENDIAN);
+                    return section;
+                } catch (final ClosedByInterruptException e) {
+                    interrupted |= reopen();
+                }
+            }
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    /**
+     * Truncates the file. The space of a deleted file is not released while it is mapped, and a map cannot be released
+     * explicitly, but truncating the file releases it. It is safe because every read is synchronized and checks first
+     * that the store is not closed, so the map is not accessed anymore.
+     */
+    private void truncate() {
+        // a RandomAccessFile also truncates in an interrupted thread
+        try (var randomAccessFile = new RandomAccessFile(path.toFile(), "rw")) {
+            randomAccessFile.setLength(0L);
+        } catch (final IOException ignored) {
+            // best effort: the file is deleted anyway
+        }
+    }
+
+    /**
+     * Creates the exception of a file that ends before an element.
+     *
+     * @return the exception.
+     */
+    private static UncheckedIOException endOfFile() {
+        return new UncheckedIOException(new EOFException("Unexpected end of the file of vertex frames"));
     }
 
     /**
@@ -458,9 +724,7 @@ public final class VertexFrameStore implements AutoCloseable {
                     }
                     return buffer.position();
                 } catch (final ClosedByInterruptException e) {
-                    // clears the interruption, which would close the new channel too
-                    interrupted |= Thread.interrupted();
-                    file = FileChannel.open(path, StandardOpenOption.READ);
+                    interrupted |= reopen();
                 }
             }
         } finally {
@@ -468,6 +732,26 @@ public final class VertexFrameStore implements AutoCloseable {
                 Thread.currentThread().interrupt();
             }
         }
+    }
+
+    /**
+     * Opens the file again after an interruption has closed its channel. The interruption is cleared, as it would close
+     * the new channel too, and the caller must restore it.
+     *
+     * @return true if the thread was interrupted.
+     * @throws IOException if the file cannot be opened, in which case the thread is left interrupted.
+     */
+    private boolean reopen() throws IOException {
+        final var interrupted = Thread.interrupted();
+        try {
+            file = FileChannel.open(path, StandardOpenOption.READ);
+        } catch (final IOException e) {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            throw e;
+        }
+        return interrupted;
     }
 
     /**
@@ -536,5 +820,23 @@ public final class VertexFrameStore implements AutoCloseable {
             newer[newest] = slot;
         }
         newest = slot;
+    }
+
+    /**
+     * Maps part of a file for reading. It is only replaced by tests.
+     */
+    @FunctionalInterface
+    interface SectionMapper {
+
+        /**
+         * Maps part of a file.
+         *
+         * @param channel  the file.
+         * @param position position of the part.
+         * @param size     number of bytes of the part.
+         * @return the map.
+         * @throws IOException if the file cannot be mapped.
+         */
+        MappedByteBuffer map(FileChannel channel, long position, long size) throws IOException;
     }
 }
